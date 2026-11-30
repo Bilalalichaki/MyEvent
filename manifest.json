@@ -1,0 +1,9 @@
+{
+  "name": "MyEvent",
+  "short_name": "MyEvent",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f6f3ff",
+  "theme_color": "#7c3aed",
+  "icons": []
+}
