@@ -15,24 +15,8 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - name: Web files tayar karo
-        run: |
-          mkdir www
-          cp index.html app.js style.css manifest.json firebase-config.js www/
-      - name: Capacitor setup
-        run: |
-          npm init -y
-          npm i @capacitor/core @capacitor/cli @capacitor/android
-          cat > capacitor.config.json <<'EOT'
-          {"appId":"com.bilal.myevent","appName":"MyEvent","webDir":"www"}
-          EOT
-          npx cap add android
-          npx cap sync android
       - name: APK banao
-        run: |
-          cd android
-          chmod +x gradlew
-          ./gradlew assembleDebug
+        run: bash android.sh
       - uses: actions/upload-artifact@v4
         with:
           name: MyEvent-apk
