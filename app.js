@@ -581,27 +581,56 @@ async function pickContact(spec) {
     let p = await C.checkPermissions();
     if (p.contacts !== 'granted' && p.contacts !== 'limited') p = await C.requestPermissions();
     if (p.contacts !== 'granted' && p.contacts !== 'limited') return toast('Contacts ki ijazat nahi mili. Phone Settings mein MyEvent ko Contacts ki ijazat dein.');
-    const r = await C.pickContact({ projection: { name: true, phones: true, emails: true } });
-    const c = (r && r.contact) || {};
-    const name = (c.name && c.name.display) || '';
-    const phones = (c.phones || []).map(x => x.number).filter(Boolean), emails = (c.emails || []).map(x => (x.address || '').toLowerCase()).filter(Boolean);
-    set(nameId, name); set(phoneId, phones[0]);
-    let found = null;
-    try {
-      for (const em of emails) { found = await store.findUser({ email: em }); if (found) break; }
-      if (!found) for (const ph of phones) { found = await store.findUser({ phone: normPhone(ph) }); if (found) break; }
-    } catch { found = null; }
-    if (found && found.email === me.email) found = null;
-    if (found) {
-      if (emailId) set(emailId, found.email);
-      if (hint) { hint.className = 'hint okh'; hint.textContent = `${found.name || name} MyEvent app mein hain. Invite app mein jaye ga aur notification aaye gi.`; }
-    } else if (hint) {
-      hint.className = 'hint warnh'; hint.textContent = `${name || 'Ye contact'} abhi app mein nahi hain. Sirf contact save hoga. Save ke baad event kholkar Call ya WhatsApp se bata dein.`;
-    }
+    let c = null;
+    try { const r = await C.pickContact({ projection: { name: true, phones: true, emails: true } }); c = (r && r.contact) || null; }
+    catch (er0) { if (/cancel/i.test(String((er0 && er0.message) || er0))) return; c = await listPick(C, spec); }
+    if (c) await applyContact(c, spec);
   } catch (er) {
     const m = String((er && er.message) || er || '');
-    if (!/cancel/i.test(m)) toast('Contact nahi mil saka');
+    if (!/cancel/i.test(m)) toast('Contact nahi mil saka: ' + m.slice(0, 80));
   }
+}
+
+async function applyContact(c, spec) {
+  const [nameId, phoneId, emailId, hintId] = spec.split('|'), hint = $('#' + hintId), set = (id, v) => { const el = id && $('#' + id); if (el && v) el.value = v; };
+  const name = (c.name && (c.name.display || c.name.given)) || '';
+  const phones = (c.phones || []).map(x => x.number).filter(Boolean), emails = (c.emails || []).map(x => (x.address || '').toLowerCase()).filter(Boolean);
+  set(nameId, name); set(phoneId, phones[0]);
+  let found = null;
+  try {
+    for (const em of emails) { found = await store.findUser({ email: em }); if (found) break; }
+    if (!found) for (const ph of phones) { found = await store.findUser({ phone: normPhone(ph) }); if (found) break; }
+  } catch { found = null; }
+  if (found && found.email === me.email) found = null;
+  if (found) {
+    if (emailId) set(emailId, found.email);
+    if (hint) { hint.className = 'hint okh'; hint.textContent = `${found.name || name} MyEvent app mein hain. Invite app mein jaye ga aur notification aaye gi.`; }
+  } else if (hint) {
+    hint.className = 'hint warnh'; hint.textContent = `${name || 'Ye contact'} abhi app mein nahi hain. Sirf contact save hoga. Save ke baad event kholkar Call ya WhatsApp se bata dein.`;
+  }
+}
+
+// Phone ka picker na chale to app apni list dikhati hai
+async function listPick(C, spec) {
+  const r = await C.getContacts({ projection: { name: true, phones: true, emails: true } });
+  const all = ((r && r.contacts) || []).filter(x => (x.phones || []).length || (x.emails || []).length)
+    .sort((a, b) => String((a.name && a.name.display) || '').localeCompare(String((b.name && b.name.display) || '')));
+  if (!all.length) { toast('Phone mein koi contact nahi mila'); return null; }
+  return new Promise(res => {
+    const old = $('#cpanel'); if (old) old.remove();
+    const btn = document.querySelector(`[data-pick="${spec}"]`);
+    const box = document.createElement('div'); box.id = 'cpanel'; box.className = 'cpanel';
+    box.innerHTML = '<input class="search" id="cpq" placeholder="Naam ya number dhoondein"><div id="cpl"></div>';
+    btn.after(box);
+    const draw = q => {
+      q = q.toLowerCase();
+      const L = all.filter(c => !q || (((c.name && c.name.display) || '') + ' ' + (c.phones || []).map(p => p.number).join(' ')).toLowerCase().includes(q)).slice(0, 40);
+      $('#cpl').innerHTML = L.map(c => `<button type="button" class="nitem" data-ci="${all.indexOf(c)}"><b>${esc((c.name && c.name.display) || 'Bagair naam')}</b><small>${esc(((c.phones || [])[0] || {}).number || '')}</small></button>`).join('') || '<p class="hint">Kuch nahi mila</p>';
+    };
+    draw('');
+    $('#cpq').addEventListener('input', e => draw(e.target.value));
+    $('#cpl').addEventListener('click', e => { const b = e.target.closest('[data-ci]'); if (!b) return; box.remove(); res(all[+b.dataset.ci]); });
+  });
 }
 
 /* ================= settings ================= */
@@ -718,7 +747,7 @@ document.addEventListener('click', async ev => {
   if (d.act === 'save') return saveForm();
   if (d.act === 'share') return editing && shareEv(editing);
   if (d.act === 'readall') { const ids = notifs.filter(n => !n.read).map(n => n.id); if (ids.length) { try { await store.markRead(ids); } catch { /* ignore */ } } return showNotifs(); }
-  if (d.act === 'savephone') { const p = ($('#sPhone').value || '').trim(); lsSet('me_phone', p); try { await store.saveProfile({ email: me.email, name: me.name, phone: normPhone(p) }); toast('Number save ho gaya'); } catch { toast('Number save nahi hua'); } return; }
+  if (d.act === 'savephone') { const p = ($('#sPhone').value || '').trim(); lsSet('me_phone', p); try { await store.saveProfile({ email: me.email, name: me.name, phone: normPhone(p) }); toast('Number save ho gaya'); } catch (er) { const m = String((er && er.code) || (er && er.message) || ''); toast(/permission/i.test(m) ? 'Number save nahi hua: Firebase Rules publish karein' : 'Number save nahi hua: ' + m.slice(0, 60)); } return; }
   if (d.act === 'del') {
     if (await ask('Ye event delete kar dun? Wapas nahi aaye ga.', 'Delete karo', 'Nahi')) {
       const e = editing; try { await notify(e, 'deleted', others(e)); await store.remove(e.id); closeSheet(); toast('Delete ho gaya'); } catch (er) { toast('Delete nahi hua: ' + (er.message || er)); }
