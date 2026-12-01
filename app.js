@@ -133,9 +133,10 @@ function localStore() {
   return {
     mode: 'demo',
     onAuth(cb) { authCb = cb; const s = get('me_session', null); const u = s && get('me_users', {})[s]; cb(u ? { email: s, name: u.name } : null); },
-    async signUp(name, email, pass) {
+    async signUp(name, email, pass, username) {
       const u = get('me_users', {}); if (u[email]) throw new Error('Ye email pehle se mojood hai');
-      u[email] = { name, pass }; set('me_users', u); set('me_session', email); authCb({ email, name });
+      if (username && Object.keys(u).some(k => u[k].username === username)) throw new Error('Ye username kisi aur ne le liya hai');
+      u[email] = { name, pass, username: username || '' }; set('me_users', u); set('me_session', email); authCb({ email, name });
     },
     async signIn(email, pass) {
       const u = get('me_users', {})[email]; if (!u || u.pass !== pass) throw new Error('Email ya password ghalat hai');
@@ -149,8 +150,13 @@ function localStore() {
     async notify(n) { const a = get('me_notifs', []); a.push(n); set('me_notifs', a); emitN(); },
     async markRead(ids) { const a = get('me_notifs', []); a.forEach(n => { if (ids.includes(n.id)) n.read = true; }); set('me_notifs', a); emitN(); },
     async saveProfile(p) { const u = get('me_users', {}); if (u[p.email]) { u[p.email].phone = p.phone || ''; set('me_users', u); } },
-    async findUser({ email, phone }) {
+    async claimUsername(email, name) {
+      const u = get('me_users', {}); if (Object.keys(u).some(k => k !== email && u[k].username === name)) throw new Error('Ye username kisi aur ne le liya hai');
+      if (u[email]) { u[email].username = name; set('me_users', u); }
+    },
+    async findUser({ email, phone, username }) {
       const u = get('me_users', {});
+      if (username) { const k = Object.keys(u).find(x => u[x].username === username); return k ? { email: k, name: u[k].name, username } : null; }
       if (email && u[email]) return { email, name: u[email].name };
       if (phone) { const k = Object.keys(u).find(x => normPhone(u[x].phone) === phone); if (k) return { email: k, name: u[k].name }; }
       return null;
@@ -175,7 +181,17 @@ async function firebaseStore() {
   return {
     mode: 'online',
     onAuth(cb) { A.onAuthStateChanged(auth, u => cb(u ? { email: u.email.toLowerCase(), name: u.displayName || pendingName || u.email.split('@')[0] } : null)); },
-    async signUp(name, email, pass) { pendingName = name; const c = await A.createUserWithEmailAndPassword(auth, email, pass); await A.updateProfile(c.user, { displayName: name }); },
+    async signUp(name, email, pass, username) {
+      if (username) { const t = await F.getDoc(F.doc(db, 'usernames', username)); if (t.exists()) throw new Error('Ye username kisi aur ne le liya hai'); }
+      pendingName = name; const c = await A.createUserWithEmailAndPassword(auth, email, pass); await A.updateProfile(c.user, { displayName: name });
+      if (username) { try { await this.claimUsername(email, username); } catch { /* baad mein Account se le sakte hain */ } }
+    },
+    async claimUsername(email, name) {
+      const r = F.doc(db, 'usernames', name), t = await F.getDoc(r);
+      if (t.exists() && t.data().email !== email) throw new Error('Ye username kisi aur ne le liya hai');
+      await F.setDoc(r, { email });
+      await F.setDoc(F.doc(db, 'users', email), { email, name: (auth.currentUser && auth.currentUser.displayName) || '', username: name }, { merge: true });
+    },
     async signIn(email, pass) { await A.signInWithEmailAndPassword(auth, email, pass); },
     async signOut() { await A.signOut(auth); },
     onEvents(cb, errCb) {
@@ -191,7 +207,8 @@ async function firebaseStore() {
     async notify(n) { await F.setDoc(F.doc(db, 'notifs', n.id), n); },
     async markRead(ids) { await Promise.all(ids.map(id => F.updateDoc(F.doc(db, 'notifs', id), { read: true }))); },
     async saveProfile(p) { await F.setDoc(F.doc(db, 'users', p.email), { email: p.email, name: p.name, phone: p.phone || '' }, { merge: true }); },
-    async findUser({ email, phone }) {
+    async findUser({ email, phone, username }) {
+      if (username) { const t = await F.getDoc(F.doc(db, 'usernames', username)); if (t.exists()) { const s = await F.getDoc(F.doc(db, 'users', t.data().email)); return s.exists() ? s.data() : { email: t.data().email, name: username, username }; } return null; }
       if (email) { const s = await F.getDoc(F.doc(db, 'users', email)); if (s.exists()) return s.data(); }
       if (phone) { const s = await F.getDocs(F.query(F.collection(db, 'users'), F.where('phone', '==', phone))); if (!s.empty) return s.docs[0].data(); }
       return null;
@@ -374,7 +391,7 @@ function person(o, own) {
   return `${fld(o.name, o.nameLabel, o.vName, `placeholder="${o.ph || ''}" ${A}`)}
     ${own ? `<button class="btn-tonal pick" data-pick="${o.name}|${o.phone}|${o.email || ''}|${o.hint}">${ic('person', 's')}Phone ke contacts se chunein</button>` : ''}
     ${fld(o.phone, 'Phone number', o.vPhone, `type="tel" inputmode="tel" placeholder="03xx xxxxxxx" ${A}`)}
-    ${o.email ? fld(o.email, 'Email (agar us ke paas MyEvent app hai)', o.vEmail, `type="email" inputmode="email" placeholder="behan@email.com" ${A}`) : ''}
+    ${o.email ? fld(o.email, 'Username ya email (agar us ke paas MyEvent app hai)', o.vEmail, `type="text" inputmode="email" autocapitalize="none" placeholder="@behan ya behan@email.com" ${A}`) : ''}
     <p class="hint" id="${o.hint}"></p>`;
 }
 
@@ -502,11 +519,12 @@ async function saveForm() {
   const g = id => (($('#' + id) || {}).value || '').trim();
   const kind = formKind, old = editing;
   const warns = [];
-  let invite = kind === 'given' ? g('fInvite').toLowerCase() : '';
+  const resolve = async v => { v = v.trim().toLowerCase().replace(/^@/, ''); if (!v || v.includes('@')) return v; try { const f = await store.findUser({ username: v }); if (f && f.email) return f.email; } catch { /* ignore */ } warns.push('Username "' + v + '" nahi mila'); return ''; };
+  let invite = kind === 'given' ? await resolve(g('fInvite')) : '';
   if (invite && !validEmail(invite)) { invite = ''; warns.push('Invite ki email sahi nahi thi'); }
   else if (invite === me.email) { invite = ''; warns.push('Apni hi email nahi likh sakte'); }
   const hold = !!($('#fHold') && $('#fHold').checked);
-  let watch = hold ? g('fWatch').toLowerCase() : '';
+  let watch = hold ? await resolve(g('fWatch')) : '';
   if (watch && (!validEmail(watch) || watch === me.email)) { watch = ''; warns.push('Hold wali email sahi nahi thi'); }
   const checks = {}; CHECKS.forEach((c, i) => { const el = document.querySelector(`[data-ck="${i}"]`); checks[c] = !!(el && el.checked); });
   const remEl = $('#fRemind');
@@ -640,6 +658,9 @@ function showSettings() {
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Account</div></div>
     <div class="sh-body">
       <div class="prof"><div class="avatar big">${esc(ini)}</div><div><b>${esc(me.name)}</b><div class="muted">${esc(me.email)}</div></div></div>
+      ${sec('Mera username')}
+      ${fld('sUser', 'Username (doston ko mujhe dhoondne ke liye)', lsGet('me_username', ''), 'autocapitalize="none" placeholder="maslan: bilal.ali"')}
+      <button class="btn-tonal" data-act="saveuser">Username save karo</button>
       ${sec('Mera number')}
       ${fld('sPhone', 'Phone number (doston ko mujhe dhoondne ke liye)', lsGet('me_phone', ''), 'type="tel" inputmode="tel" placeholder="03xx xxxxxxx"')}
       <button class="btn-tonal" data-act="savephone">Number save karo</button>
@@ -747,6 +768,12 @@ document.addEventListener('click', async ev => {
   if (d.act === 'save') return saveForm();
   if (d.act === 'share') return editing && shareEv(editing);
   if (d.act === 'readall') { const ids = notifs.filter(n => !n.read).map(n => n.id); if (ids.length) { try { await store.markRead(ids); } catch { /* ignore */ } } return showNotifs(); }
+  if (d.act === 'saveuser') {
+    const n = cleanUser($('#sUser').value); if (!n) return toast('Username 3 se 20 harf: a-z, 0-9, . _');
+    try { await store.claimUsername(me.email, n); lsSet('me_username', n); $('#sUser').value = n; toast('Username save ho gaya: @' + n); }
+    catch (er) { const m = String((er && er.code) || (er && er.message) || ''); toast(/permission/i.test(m) ? 'Firebase Rules publish karein' : (er.message || 'Username save nahi hua')); }
+    return;
+  }
   if (d.act === 'savephone') { const p = ($('#sPhone').value || '').trim(); lsSet('me_phone', p); try { await store.saveProfile({ email: me.email, name: me.name, phone: normPhone(p) }); toast('Number save ho gaya'); } catch (er) { const m = String((er && er.code) || (er && er.message) || ''); toast(/permission/i.test(m) ? 'Number save nahi hua: Firebase Rules publish karein' : 'Number save nahi hua: ' + m.slice(0, 60)); } return; }
   if (d.act === 'del') {
     if (await ask('Ye event delete kar dun? Wapas nahi aaye ga.', 'Delete karo', 'Nahi')) {
@@ -800,13 +827,14 @@ let authMode = 'in';
 function setAuthMode(m) {
   authMode = m;
   $('#tabIn').classList.toggle('on', m === 'in'); $('#tabUp').classList.toggle('on', m === 'up');
-  $('#aNameWrap').classList.toggle('hidden', m === 'in');
+  $('#aNameWrap').classList.toggle('hidden', m === 'in'); $('#aUserWrap').classList.toggle('hidden', m === 'in');
   $('#btnAuth').textContent = m === 'in' ? 'Login' : 'Account banao';
   $('#aPass').autocomplete = m === 'in' ? 'current-password' : 'new-password';
   $('#aErr').textContent = '';
 }
 $('#tabIn').onclick = () => setAuthMode('in');
 $('#tabUp').onclick = () => setAuthMode('up');
+const cleanUser = v => { v = String(v || '').trim().toLowerCase().replace(/^@/, ''); return /^[a-z0-9._]{3,20}$/.test(v) ? v : ''; };
 const AUTH_ERR = {
   'auth/invalid-credential': 'Email ya password ghalat hai', 'auth/wrong-password': 'Email ya password ghalat hai', 'auth/user-not-found': 'Ye account mojood nahi',
   'auth/email-already-in-use': 'Ye email pehle se mojood hai', 'auth/weak-password': 'Password kam az kam 6 harf ka rakhein', 'auth/invalid-email': 'Email sahi nahi hai',
@@ -818,12 +846,14 @@ $('#btnAuth').onclick = async () => {
   $('#aErr').textContent = '';
   if (!email || pass.length < 6) return ($('#aErr').textContent = 'Email aur kam az kam 6 harf ka password likhein');
   if (authMode === 'up' && !name) return ($('#aErr').textContent = 'Apna naam bhi likhein');
+  const uname = authMode === 'up' ? cleanUser($('#aUser').value) : '';
+  if (authMode === 'up' && !uname) return ($('#aErr').textContent = 'Username 3 se 20 harf ka ho: a-z, 0-9, . _');
   b.disabled = true;
-  try { authMode === 'up' ? await store.signUp(name, email, pass) : await store.signIn(email, pass); }
+  try { if (authMode === 'up') lsSet('me_username', uname); authMode === 'up' ? await store.signUp(name, email, pass, uname) : await store.signIn(email, pass); }
   catch (er) { $('#aErr').textContent = AUTH_ERR[er.code] || (er.message || 'Kuch masla hua').replace('Firebase: ', ''); }
   b.disabled = false;
 };
-['aName', 'aEmail', 'aPass'].forEach(id => $('#' + id).addEventListener('keydown', e => { if (e.key === 'Enter') $('#btnAuth').click(); }));
+['aName', 'aUser', 'aEmail', 'aPass'].forEach(id => $('#' + id).addEventListener('keydown', e => { if (e.key === 'Enter') $('#btnAuth').click(); }));
 
 /* user session (cached UI pehle, server baad mein: tez start) */
 let unsubE = () => {}, unsubN = () => {}, nativeInit = false;

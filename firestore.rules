@@ -22,6 +22,14 @@ service cloud.firestore {
                     && request.auth.token.email.lower() == resource.data.to;
     }
 
+    match /usernames/{name} {
+      allow get: if true;
+      allow create: if request.auth != null
+                    && request.auth.token.email.lower() == request.resource.data.email;
+      allow update: if request.auth != null
+                    && request.auth.token.email.lower() == resource.data.email;
+    }
+
     // Users: contacts se app wale dost dhoondne ke liye (naam, phone)
     match /users/{email} {
       allow read: if request.auth != null;
