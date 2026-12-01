@@ -34,7 +34,7 @@ npx cap add android
 
 # Notification, alarm aur contacts ki permissions
 M=android/app/src/main/AndroidManifest.xml
-for p in POST_NOTIFICATIONS USE_EXACT_ALARM SCHEDULE_EXACT_ALARM VIBRATE RECEIVE_BOOT_COMPLETED WAKE_LOCK READ_CONTACTS; do
+for p in POST_NOTIFICATIONS USE_EXACT_ALARM SCHEDULE_EXACT_ALARM VIBRATE RECEIVE_BOOT_COMPLETED WAKE_LOCK READ_CONTACTS WRITE_CONTACTS; do
   if ! grep -q "android.permission.$p" "$M"; then
     sed -i "s#<application#<uses-permission android:name=\"android.permission.$p\" />\n    <application#" "$M"
   fi
