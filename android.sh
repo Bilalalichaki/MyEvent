@@ -16,12 +16,25 @@ EOF
 
 npm init -y >/dev/null
 npm i @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 \
-      @capacitor/local-notifications@7 @capacitor/app@7 @capacitor/status-bar@7
+      @capacitor/local-notifications@7 @capacitor/app@7 @capacitor/status-bar@7 \
+      @capacitor-community/contacts@7
+
+# Firebase ko app ke andar bundle karo (internet se load nahi hota, is liye app tez khulti hai)
+(
+  npm i firebase@10.12.2 esbuild
+  cat > fb-entry.js <<'EOF'
+export * as app from 'firebase/app';
+export * as auth from 'firebase/auth';
+export * as firestore from 'firebase/firestore';
+EOF
+  npx esbuild fb-entry.js --bundle --format=esm --minify --outfile=www/fb.js
+) || echo "Firebase bundle skip ho gaya (app internet se load kare gi)"
+
 npx cap add android
 
-# Notification aur alarm ki permissions
+# Notification, alarm aur contacts ki permissions
 M=android/app/src/main/AndroidManifest.xml
-for p in POST_NOTIFICATIONS USE_EXACT_ALARM SCHEDULE_EXACT_ALARM VIBRATE RECEIVE_BOOT_COMPLETED WAKE_LOCK; do
+for p in POST_NOTIFICATIONS USE_EXACT_ALARM SCHEDULE_EXACT_ALARM VIBRATE RECEIVE_BOOT_COMPLETED WAKE_LOCK READ_CONTACTS; do
   if ! grep -q "android.permission.$p" "$M"; then
     sed -i "s#<application#<uses-permission android:name=\"android.permission.$p\" />\n    <application#" "$M"
   fi

@@ -20,3 +20,11 @@ Wedding photography events, crossing aur reminders ka app (web + Android APK).
 ```
 python3 -m http.server 8080
 ```
+
+## Naya in v1.2
+- Phone contacts se invite (permission ke saath); jis ke paas app nahi uska number save, call/WhatsApp
+- Bell notifications: invite, accept, decline, done, reject, cancel (date khud hat jati hai)
+- Date hold: Done / Reject, hold kab tak, dosray ko khabar (watcher)
+- Tez start: cached data + Firebase app ke andar bundle
+- Package/advance/baqi hisab, search, call/WhatsApp/map/share
+- Firestore rules update karna zaroori: firestore.rules
