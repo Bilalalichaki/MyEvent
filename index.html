@@ -1,103 +1,64 @@
 <!doctype html>
-<html lang="ur-Latn">
+<html lang="ur-Latn" data-theme="light">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#7c3aed">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<meta name="color-scheme" content="light dark">
+<script>try{var t=localStorage.getItem('me_theme')||'auto';var d=t==='dark'||(t==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=d?'dark':'light'}catch(e){}</script>
 <link rel="manifest" href="manifest.json">
 <title>MyEvent</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div>
+
+<div id="boot" class="boot"><div class="mark"><i data-ic="cal"></i></div></div>
 
 <!-- LOGIN -->
 <section id="auth" class="auth hidden">
-  <div class="card auth-card pop">
-    <div class="logo">📸</div>
-    <h1>MyEvent</h1>
-    <p class="sub">Wedding photography events, crossing aur reminders ek jagah</p>
-    <div id="modeNote" class="note"></div>
-    <input id="aName" placeholder="Aap ka naam (sirf naya account banate waqt)">
-    <input id="aEmail" type="email" placeholder="Email">
-    <input id="aPass" type="password" placeholder="Password (kam az kam 6 harf)">
-    <button id="btnLogin" class="btn">Login</button>
-    <button id="btnSignup" class="btn ghost">Naya account banao</button>
-    <div id="aErr" class="err"></div>
+  <div class="mark"><i data-ic="cal"></i></div>
+  <h1>MyEvent</h1>
+  <p class="muted">Wedding photography ke events, crossing aur reminders</p>
+  <div id="modeNote" class="note hidden"></div>
+  <div class="seg">
+    <button id="tabIn" class="on">Login</button>
+    <button id="tabUp">Naya account</button>
   </div>
+  <label class="f hidden" id="aNameWrap"><span>Aap ka naam</span><input id="aName" autocomplete="name" placeholder="Maslan: Bilal Ali"></label>
+  <label class="f"><span>Email</span><input id="aEmail" type="email" inputmode="email" autocomplete="email" placeholder="name@email.com"></label>
+  <label class="f"><span>Password</span><input id="aPass" type="password" autocomplete="current-password" placeholder="Kam az kam 6 harf"></label>
+  <div id="aErr" class="err"></div>
+  <button id="btnAuth" class="btn">Login</button>
 </section>
 
 <!-- APP -->
-<main id="app" class="hidden">
-  <header class="top">
-    <div>
-      <div class="hi" id="hi"></div>
-      <div class="muted" id="todayStr"></div>
+<div id="app" class="app hidden">
+  <header class="appbar" id="appbar">
+    <div class="ab-text">
+      <div class="ab-sub" id="abSub"></div>
+      <div class="ab-title" id="abTitle"></div>
     </div>
-    <button id="btnOut" class="chip">Logout</button>
+    <button id="btnAvatar" class="avatar" aria-label="Account"></button>
   </header>
 
-  <div id="banner" class="banner hidden"></div>
-  <div id="view"></div>
+  <main id="view" class="view"></main>
 
-  <button id="fab" class="fab" aria-label="Naya event">＋</button>
+  <button id="fab" class="fab" aria-label="Naya event"><i data-ic="add"></i><span>Naya event</span></button>
 
-  <nav class="tabs">
-    <button data-v="dash" class="on"><span>🏠</span>Dashboard</button>
-    <button data-v="cross"><span>🔀</span>Crossing</button>
-    <button data-v="mine"><span>🎬</span>Mere Events</button>
-    <button data-v="cal"><span>🗓️</span>Calendar</button>
+  <nav class="nav">
+    <button data-v="dash" class="on"><span class="pill"><i data-ic="home"></i></span><span class="lbl">Dashboard</span></button>
+    <button data-v="cross"><span class="pill"><i data-ic="swap"></i></span><span class="lbl">Crossing</span></button>
+    <button data-v="mine"><span class="pill"><i data-ic="camera"></i></span><span class="lbl">Mere events</span></button>
+    <button data-v="cal"><span class="pill"><i data-ic="calm"></i></span><span class="lbl">Calendar</span></button>
   </nav>
-</main>
-
-<!-- EVENT FORM -->
-<div id="modal" class="modal hidden">
-  <div class="sheet pop">
-    <div class="sheet-h"><h2 id="mTitle">Naya event</h2><button id="mClose" class="chip">✕</button></div>
-    <label>Event ka naam</label>
-    <input id="fTitle" placeholder="Maslan: Ali & Sara ki Barat">
-    <label>Event ki qism</label>
-    <select id="fType"></select>
-    <div class="row">
-      <div><label>Tareekh</label><input id="fDate" type="date"></div>
-      <div><label>Shuru</label><input id="fStart" type="time"></div>
-      <div><label>Khatam</label><input id="fEnd" type="time"></div>
-    </div>
-    <label>Jagah / Venue</label>
-    <input id="fVenue" placeholder="Hall ya address">
-    <label>Client ka naam / number</label>
-    <input id="fClient" placeholder="Naam aur phone">
-    <label>Event ka tareeqa</label>
-    <select id="fKind">
-      <option value="personal">Mera apna event</option>
-      <option value="crossing">Crossing (kisi aur ko bhejna)</option>
-    </select>
-    <div id="inviteBox">
-      <label>Invite karne wale ki email</label>
-      <input id="fInvite" type="email" placeholder="behan@email.com">
-    </div>
-    <label>Is event mein kis ko baithana / bhejna hai (naam)</label>
-    <input id="fAssigned" placeholder="Maslan: Behan, Ahmed (second shooter)">
-    <label>Reminder</label>
-    <select id="fRem">
-      <option value="1440">1 din pehle</option>
-      <option value="720">12 ghante pehle</option>
-      <option value="180">3 ghante pehle</option>
-      <option value="60">1 ghanta pehle</option>
-      <option value="30">30 minute pehle</option>
-      <option value="0">Reminder nahi</option>
-    </select>
-    <label>Photography checklist</label>
-    <div id="fChecks" class="checks"></div>
-    <label>Notes</label>
-    <textarea id="fNotes" rows="2" placeholder="Package, advance, khaas hidayat..."></textarea>
-    <div id="fErr" class="err"></div>
-    <button id="fSave" class="btn">Save karo</button>
-    <button id="fDel" class="btn danger hidden">Delete karo</button>
-  </div>
 </div>
 
+<!-- BOTTOM SHEET -->
+<div id="sheet" class="scrim hidden"><div id="sheetBody" class="sheet"></div></div>
+<!-- DIALOG -->
+<div id="dlg" class="dlg-scrim hidden"></div>
 <div id="toast" class="toast hidden"></div>
+
 <script type="module" src="app.js"></script>
 </body>
 </html>

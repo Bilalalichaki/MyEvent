@@ -3,7 +3,8 @@
   "short_name": "MyEvent",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#f6f3ff",
-  "theme_color": "#7c3aed",
+  "orientation": "portrait",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
   "icons": []
 }
