@@ -84,7 +84,7 @@ const validEmail = s => /^\S+@\S+\.\S+$/.test(s);
 const norm = e => ({ ...e, kind: e.kind === 'crossing' ? 'given' : (e.kind || 'personal'), phase: e.phase || 'confirmed', watchers: e.watchers || [], total: e.total || 0, advance: e.advance || 0 });
 
 const phaseOf = e => e.phase || 'confirmed';
-const live = e => phaseOf(e) !== 'cancelled' && e.status !== 'declined';
+const live = e => phaseOf(e) !== 'cancelled' && !(e.status === 'declined' && (e.kind !== 'personal' || !isMine(e)));
 const isMine = e => e.ownerEmail === me.email;
 const isIn = e => e.kind === 'received' ? isMine(e) : (e.inviteeEmail === me.email && !isMine(e));
 const isOut = e => isMine(e) && e.kind === 'given';
@@ -157,8 +157,8 @@ function localStore() {
     async findUser({ email, phone, username }) {
       const u = get('me_users', {});
       if (username) { const k = Object.keys(u).find(x => u[x].username === username); return k ? { email: k, name: u[k].name, username } : null; }
-      if (email && u[email]) return { email, name: u[email].name };
-      if (phone) { const k = Object.keys(u).find(x => normPhone(u[x].phone) === phone); if (k) return { email: k, name: u[k].name }; }
+      if (email && u[email]) return { email, name: u[email].name, username: u[email].username || '' };
+      if (phone) { const k = Object.keys(u).find(x => phone.length >= 7 && normPhone(u[x].phone) === phone); if (k) return { email: k, name: u[k].name, username: u[k].username || '' }; }
       return null;
     }
   };
@@ -182,7 +182,7 @@ async function firebaseStore() {
     mode: 'online',
     onAuth(cb) { A.onAuthStateChanged(auth, u => cb(u ? { email: u.email.toLowerCase(), name: u.displayName || pendingName || u.email.split('@')[0] } : null)); },
     async signUp(name, email, pass, username) {
-      if (username) { const t = await F.getDoc(F.doc(db, 'usernames', username)); if (t.exists()) throw new Error('Ye username kisi aur ne le liya hai'); }
+      if (username) { let t = null; try { t = await F.getDoc(F.doc(db, 'usernames', username)); } catch { /* rules abhi publish nahi hui: account phir bhi banega */ } if (t && t.exists()) throw new Error('Ye username kisi aur ne le liya hai'); }
       pendingName = name; const c = await A.createUserWithEmailAndPassword(auth, email, pass); await A.updateProfile(c.user, { displayName: name });
       if (username) { try { await this.claimUsername(email, username); } catch { /* baad mein Account se le sakte hain */ } }
     },
@@ -388,10 +388,12 @@ const fld = (id, label, val, attrs = '') => `<label class="f"><span>${label}</sp
 
 function person(o, own) {
   const A = own ? '' : 'disabled';
+  const W = own ? `data-who="${o.email || ''}|${o.phone}|${o.hint}"` : '';
   return `${fld(o.name, o.nameLabel, o.vName, `placeholder="${o.ph || ''}" ${A}`)}
     ${own ? `<button class="btn-tonal pick" data-pick="${o.name}|${o.phone}|${o.email || ''}|${o.hint}">${ic('person', 's')}Phone ke contacts se chunein</button>` : ''}
-    ${fld(o.phone, 'Phone number', o.vPhone, `type="tel" inputmode="tel" placeholder="03xx xxxxxxx" ${A}`)}
-    ${o.email ? fld(o.email, 'Username ya email (agar us ke paas MyEvent app hai)', o.vEmail, `type="text" inputmode="email" autocapitalize="none" placeholder="@behan ya behan@email.com" ${A}`) : ''}
+    ${fld(o.phone, 'Phone number', o.vPhone, `type="tel" inputmode="tel" placeholder="03xx xxxxxxx" ${A} ${W}`)}
+    ${o.email ? fld(o.email, 'Username, email ya phone (agar us ke paas MyEvent app hai)', o.vEmail, `type="text" inputmode="email" autocapitalize="none" placeholder="@behan, behan@email.com ya 0300..." ${A} ${W}`) : ''}
+    <div class="who hidden" id="who_${o.hint}"></div>
     <p class="hint" id="${o.hint}"></p>`;
 }
 
@@ -426,7 +428,7 @@ function showForm(e, kind) {
   const hold = e ? phaseOf(e) === 'hold' : false;
   let extra = '';
   if (own) {
-    if (formKind === 'personal') extra = fld('fAssigned', 'Kis ko baithana / bhejna hai (naam)', v('assigned'), 'placeholder="Maslan: Ahmed (second shooter)"');
+    if (formKind === 'personal') extra = person({ name: 'fAssigned', nameLabel: 'Kis ko baithana / bhejna hai (naam)', phone: 'fPhone', email: 'fInvite', hint: 'hInv', vName: v('assigned'), vPhone: v('assignedPhone'), vEmail: v('inviteeEmail'), ph: 'Maslan: Ahmed (second shooter)' }, true) + '<p class="hint">Username, email ya number likhein. Agar us ke paas MyEvent hai to usay invite jaye ga, warna sirf number save hoga.</p>';
     if (formKind === 'received') extra = person({ name: 'fFrom', nameLabel: 'Crossing kis ne di (naam)', phone: 'fFromC', hint: 'hFrom', vName: v('fromName'), vPhone: v('fromContact'), ph: 'Maslan: Behan' }, true);
     if (formKind === 'given') extra = person({ name: 'fAssigned', nameLabel: 'Kis ko di (naam)', phone: 'fPhone', email: 'fInvite', hint: 'hInv', vName: v('assigned'), vPhone: v('assignedPhone'), vEmail: v('inviteeEmail'), ph: 'Maslan: Behan' }, true) + '<p class="hint">Agar us ke paas MyEvent app hai to email se invite jaye ga aur bell mein notification aaye gi. Nahi hai to sirf number save hoga, aap call ya WhatsApp se bata dein.</p>';
   } else {
@@ -462,6 +464,7 @@ function showForm(e, kind) {
     ${incoming && pendingIn(e) ? `<div class="acts" style="margin-top:18px"><button class="btn-s fill" data-ans="accepted" data-id="${e.id}">Qubool karo</button><button class="btn-s tonal" data-ans="declined" data-id="${e.id}">Radd karo</button></div>` : ''}
     ${own && e ? '<button class="btn-del" data-act="del">Event delete karo</button>' : ''}`;
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${e ? (own ? 'Event theek karo' : 'Event ki tafseel') : 'Naya event'}</div>${own ? '<button class="btn-text strong" data-act="save">Save</button>' : ''}</div><div class="sh-body">${body}</div>`, 'tall');
+  setTimeout(whoAll, 60);
 }
 
 function overlap(a, b) {
@@ -519,12 +522,19 @@ async function saveForm() {
   const g = id => (($('#' + id) || {}).value || '').trim();
   const kind = formKind, old = editing;
   const warns = [];
-  const resolve = async v => { v = v.trim().toLowerCase().replace(/^@/, ''); if (!v || v.includes('@')) return v; try { const f = await store.findUser({ username: v }); if (f && f.email) return f.email; } catch { /* ignore */ } warns.push('Username "' + v + '" nahi mila'); return ''; };
-  let invite = kind === 'given' ? await resolve(g('fInvite')) : '';
+  const resolve = async (v, ph) => {
+    v = (v || '').trim().toLowerCase().replace(/^@/, '');
+    if (v.includes('@')) return v;
+    if (!v && ph && normPhone(ph).length >= 7) { const f = await whoFind(ph); if (f && f.email) return f.email; return ''; }
+    if (!v) return '';
+    const f = await whoFind(v); if (f && f.email) return f.email;
+    warns.push((/^\+?[\d\s-]{7,}$/.test(v) ? 'Is number par' : 'Username "' + v + '"') + ' app account nahi mila'); return '';
+  };
+  let invite = kind !== 'received' ? await resolve(g('fInvite'), g('fPhone')) : '';
   if (invite && !validEmail(invite)) { invite = ''; warns.push('Invite ki email sahi nahi thi'); }
   else if (invite === me.email) { invite = ''; warns.push('Apni hi email nahi likh sakte'); }
   const hold = !!($('#fHold') && $('#fHold').checked);
-  let watch = hold ? await resolve(g('fWatch')) : '';
+  let watch = hold ? await resolve(g('fWatch'), g('fWatchPhone')) : '';
   if (watch && (!validEmail(watch) || watch === me.email)) { watch = ''; warns.push('Hold wali email sahi nahi thi'); }
   const checks = {}; CHECKS.forEach((c, i) => { const el = document.querySelector(`[data-ck="${i}"]`); checks[c] = !!(el && el.checked); });
   const remEl = $('#fRemind');
@@ -533,13 +543,13 @@ async function saveForm() {
     title: g('fTitle'), type: g('fType'), date: g('fDate'), start: g('fStart'), end: g('fEnd'),
     venue: g('fVenue'), client: g('fClient'), kind,
     ownerEmail: old ? old.ownerEmail : me.email, ownerName: old ? old.ownerName : me.name,
-    assigned: kind === 'received' ? '' : g('fAssigned'), assignedPhone: kind === 'given' ? g('fPhone') : '',
+    assigned: kind === 'received' ? '' : g('fAssigned'), assignedPhone: kind === 'received' ? '' : g('fPhone'),
     fromName: g('fFrom'), fromContact: g('fFromC'),
     inviteeEmail: invite, notes: g('fNotes'), checks, remind: remEl ? remEl.checked : true,
     total: num(g('fTotal')), advance: num(g('fAdvance')),
     phase: hold ? 'hold' : (old && phaseOf(old) === 'cancelled' ? 'cancelled' : 'confirmed'),
     holdUntil: hold ? g('fHoldUntil') : '', watchers: watch ? [watch] : [], watchName: hold ? g('fWatchName') : '', watchPhone: hold ? g('fWatchPhone') : '',
-    status: kind === 'given' ? (invite ? (old && old.inviteeEmail === invite ? (old.status || 'pending') : 'pending') : '') : (kind === 'received' ? 'accepted' : ''),
+    status: kind === 'received' ? 'accepted' : (invite ? (old && old.inviteeEmail === invite ? (old.status || 'pending') : 'pending') : ''),
     createdAt: old ? old.createdAt : new Date().toISOString(), updatedAt: new Date().toISOString()
   };
   ev.members = [...new Set([ev.ownerEmail, ...(invite ? [invite] : []), ...ev.watchers])];
@@ -590,6 +600,46 @@ async function shareEv(e) {
   location.href = 'https://wa.me/?text=' + encodeURIComponent(text);
 }
 
+/* ================= kisi ko dhoondna (username / email / phone) ================= */
+const whoCache = new Map();
+async function whoFind(raw) {
+  let v = String(raw || '').trim().toLowerCase().replace(/^@/, ''); if (!v) return null;
+  if (whoCache.has(v)) return whoCache.get(v);
+  let f = null;
+  try {
+    if (v.includes('@')) f = await store.findUser({ email: v });
+    else if (/^\+?[\d\s-]{7,}$/.test(v)) f = await store.findUser({ phone: normPhone(v) });
+    else f = await store.findUser({ username: v });
+  } catch { f = null; }
+  if (f && f.email === me.email) f = { ...f, self: true };
+  whoCache.set(v, f); setTimeout(() => whoCache.delete(v), 60000);
+  return f;
+}
+async function whoRefresh(hint) {
+  const box = $('#who_' + hint); if (!box) return;
+  const inp = document.querySelector(`[data-who$="|${hint}"]`); if (!inp) return;
+  const [eid, pid] = inp.dataset.who.split('|');
+  const ev = (eid && ($('#' + eid) || {}).value || '').trim(), pv = (($('#' + pid) || {}).value || '').trim();
+  const q = ev || (normPhone(pv).length >= 7 ? pv : '');
+  if (!q) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  const f = await whoFind(q);
+  const cur = (eid && ($('#' + eid) || {}).value || '').trim() || (($('#' + pid) || {}).value || '').trim();
+  if (cur !== q && cur) return;
+  box.classList.remove('hidden');
+  if (f && f.self) { box.className = 'who off'; box.innerHTML = '<span class="avatar sm off">?</span><div><b>Ye aap khud hain</b></div>'; return; }
+  if (f) {
+    const nm = f.name || f.username || f.email;
+    box.className = 'who on';
+    box.innerHTML = `<span class="avatar sm">${esc(nm.trim().charAt(0).toUpperCase())}</span><div><b>${esc(nm)}</b><small>${f.username ? '@' + esc(f.username) + ' &middot; ' : ''}${esc(f.email)}</small></div><span class="tag">App mein hain</span>`;
+  } else {
+    box.className = 'who off';
+    box.innerHTML = `<span class="avatar sm off">${ic('person', 's')}</span><div><b>App mein nahi mila</b><small>Sirf contact save hoga, call ya WhatsApp se bata dein</small></div>`;
+  }
+}
+let whoT = 0;
+document.addEventListener('input', ev => { const w = ev.target.dataset && ev.target.dataset.who; if (!w) return; clearTimeout(whoT); whoT = setTimeout(() => whoRefresh(w.split('|')[2]), 450); });
+const whoAll = () => document.querySelectorAll('#sheetBody [data-who]').forEach(el => whoRefresh(el.dataset.who.split('|')[2]));
+
 /* ================= contacts ================= */
 async function pickContact(spec) {
   const [nameId, phoneId, emailId, hintId] = spec.split('|');
@@ -626,6 +676,7 @@ async function applyContact(c, spec) {
   } else if (hint) {
     hint.className = 'hint warnh'; hint.textContent = `${name || 'Ye contact'} abhi app mein nahi hain. Sirf contact save hoga. Save ke baad event kholkar Call ya WhatsApp se bata dein.`;
   }
+  whoRefresh(hintId);
 }
 
 // Phone ka picker na chale to app apni list dikhati hai
@@ -651,6 +702,26 @@ async function listPick(C, spec) {
   });
 }
 
+/* ================= app update (GitHub Releases) ================= */
+const REPO = 'Bilalalichaki/MyEvent';
+async function checkUpdate(manual) {
+  if (!NATIVE && !manual) return;
+  const cur = Number(window.APP_BUILD || 0);
+  if (!manual && Date.now() - Number(lsGet('me_upd_t', 0)) < 3 * 3600e3) return;
+  try {
+    const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } });
+    if (!r.ok) throw new Error('x');
+    const j = await r.json(), n = parseInt(String(j.tag_name || '').replace(/\D/g, ''), 10) || 0;
+    lsSet('me_upd_t', String(Date.now()));
+    if (n > cur) {
+      if (!manual && lsGet('me_upd_skip') === String(n)) return;
+      const go = await ask(`Naya update tayar hai (version ${n}).<br>Download dabane par APK download hogi, phir "Install" dabayen. Purana data aur login wahin rahe ga.`, 'Download karo', 'Baad mein');
+      if (go) location.href = `https://github.com/${REPO}/releases/latest/download/MyEvent.apk`;
+      else lsSet('me_upd_skip', String(n));
+    } else if (manual) toast('Aap ke paas sab se naya version hai');
+  } catch { if (manual) toast('Update check nahi ho saka. Internet check karein'); }
+}
+
 /* ================= settings ================= */
 function showSettings() {
   const ini = (me.name || '?').trim().charAt(0).toUpperCase();
@@ -664,13 +735,15 @@ function showSettings() {
       ${sec('Mera number')}
       ${fld('sPhone', 'Phone number (doston ko mujhe dhoondne ke liye)', lsGet('me_phone', ''), 'type="tel" inputmode="tel" placeholder="03xx xxxxxxx"')}
       <button class="btn-tonal" data-act="savephone">Number save karo</button>
+      ${sec('App update')}
+      <button class="btn-tonal" data-act="upd">Update check karo</button>
       ${sec('Theme')}
       <div class="seg" id="thSeg" style="margin-top:0">${tb('auto', 'Auto')}${tb('light', 'Light')}${tb('dark', 'Dark')}</div>
       ${sec('Reminder ka waqt')}
       <div class="rem"><div>${ic('bell', 's')}Event se 1 din pehle, subah 9 baje</div><div>${ic('bell', 's')}Event wale din, raat 12 baje</div><div>${ic('bell', 's')}Event wale din, subah 9 baje</div><div>${ic('bell', 's')}Event wale din, dopahar 3 baje</div><div>${ic('hold', 's')}Hold ki aakhri tareekh, subah 9 baje</div></div>
       <button class="btn-tonal" data-act="testnote">Reminder test karo</button>
       <button class="btn-del" data-act="logout">Logout</button>
-      <div class="ver muted">MyEvent 1.2 ${store && store.mode === 'demo' ? '(demo mode)' : ''}</div>
+      <div class="ver muted">MyEvent 1.4 (build ${window.APP_BUILD || 0}) ${store && store.mode === 'demo' ? '(demo mode)' : ''}</div>
     </div>`);
 }
 
@@ -768,6 +841,7 @@ document.addEventListener('click', async ev => {
   if (d.act === 'save') return saveForm();
   if (d.act === 'share') return editing && shareEv(editing);
   if (d.act === 'readall') { const ids = notifs.filter(n => !n.read).map(n => n.id); if (ids.length) { try { await store.markRead(ids); } catch { /* ignore */ } } return showNotifs(); }
+  if (d.act === 'upd') { toast('Check ho raha hai...'); return checkUpdate(true); }
   if (d.act === 'saveuser') {
     const n = cleanUser($('#sUser').value); if (!n) return toast('Username 3 se 20 harf: a-z, 0-9, . _');
     try { await store.claimUsername(me.email, n); lsSet('me_username', n); $('#sUser').value = n; toast('Username save ho gaya: @' + n); }
@@ -898,6 +972,7 @@ function onUser(u) {
   catch { store = localStore(); toast('Firebase load nahi hua, demo mode chal raha hai'); }
   if (store.mode === 'demo') { const n = $('#modeNote'); n.textContent = 'Demo mode: data sirf isi device par rahe ga. Alag phones par chalane ke liye firebase-config.js bharein.'; n.classList.remove('hidden'); }
   store.onAuth(onUser);
+  setTimeout(() => checkUpdate(false), 4000);
   setInterval(() => { webReminders(); if (me && view === 'dash' && !sheetOpen()) render(); }, 30000);
   const App = Plug('App');
   if (App && App.addListener) App.addListener('backButton', () => {
