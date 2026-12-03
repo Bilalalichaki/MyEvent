@@ -236,3 +236,23 @@ a.btn-s{display:inline-flex;align-items:center;gap:6px;text-decoration:none;colo
 .who b{font-size:14px;font-weight:600}
 .who small{font-size:12px;color:var(--muted,#888);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .who .tag{font-size:11px;font-weight:600;padding:4px 10px;border-radius:999px;background:rgba(30,140,70,.16);color:#1e8c46}
+
+/* v1.5 */
+.ck input[type=checkbox],input[type=checkbox].tick{-webkit-appearance:none;appearance:none;width:24px;height:24px;min-width:24px;padding:0;margin:0;border-radius:7px;border:2px solid var(--muted);background:transparent;display:inline-grid;place-content:center;box-shadow:none;flex:none}
+.ck input[type=checkbox]:checked{background:var(--primary);border-color:var(--primary)}
+.ck input[type=checkbox]:checked::after{content:"";width:12px;height:7px;border-left:3px solid var(--on-primary);border-bottom:3px solid var(--on-primary);transform:rotate(-45deg) translate(1px,-2px)}
+.ck{gap:12px;min-height:44px}
+.ck.pay{margin-top:12px;padding:8px 14px;border-radius:16px;background:var(--surface);font-size:15px;font-weight:500}
+.accb{padding:0 14px 14px}
+.dayhd{margin:14px 4px 6px;font-size:13px;font-weight:600;color:var(--primary)}
+.swipehint{text-align:center;font-size:11px;color:var(--muted);margin-top:8px}
+@keyframes slL{from{transform:translateX(40px);opacity:.3}to{transform:none;opacity:1}}
+@keyframes slR{from{transform:translateX(-40px);opacity:.3}to{transform:none;opacity:1}}
+.cal.sl{animation:slL .3s both}.cal.sr{animation:slR .3s both}
+.kcard{display:flex;align-items:center;gap:12px;width:100%;text-align:left;margin-top:10px;padding:14px;border:0;border-radius:20px;background:var(--surface);color:var(--ink)}
+.kcard .kb{flex:1;min-width:0}.kcard .kb b{display:block;font-size:16px;font-weight:600}.kcard .kb small{display:block;color:var(--muted);font-size:12px;margin:2px 0 6px}
+.krow{display:flex;gap:12px;padding:12px 4px;border-bottom:1px solid var(--line)}
+.krow.off .t{text-decoration:line-through;opacity:.6}
+.kd{width:44px;text-align:center;flex:none}.kd b{display:block;font-size:20px;font-weight:500}.kd small{font-size:11px;color:var(--muted)}
+.kb2{flex:1;min-width:0}.kb2 .t{font-weight:600}
+.nav button .lbl{font-size:11px}

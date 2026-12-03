@@ -34,6 +34,7 @@ const IC = {
   share: 'M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z',
   search: 'M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z',
   money: 'M19 14V6c0-1.1-.9-2-2-2H3c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zm-9 1c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm13-6v11c0 1.1-.9 2-2 2H4v-2h17V9h2z',
+  wallet: 'M21 18v1c0 1.1-.9 2-2 2H5c-1.11 0-2-.9-2-2V5c0-1.1.89-2 2-2h14c1.1 0 2 .9 2 2v1h-9c-1.11 0-2 .9-2 2v8c0 1.1.89 2 2 2h9zm-9-2h10V8H12v8zm4-2.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z',
   hold: 'M9 16h2V8H9v8zm3-14C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm1-4h2V8h-2v8z'
 };
 const ic = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${IC[n]}"/></svg>`;
@@ -52,7 +53,7 @@ const KINDS = {
 
 let store, me = null, events = [], notifs = [], view = 'dash', crossF = 'in', calMonth = new Date(), calSel = null, editing = null, formKind = 'personal';
 let themePref = lsGet('me_theme', 'auto');
-const qs = { cross: '', mine: '' };
+const qs = { cross: '', mine: '', khata: '' };
 
 /* ================= theme ================= */
 const mq = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
@@ -81,9 +82,12 @@ const telNum = s => String(s || '').replace(/[^\d+]/g, '');
 const intl = s => { let d = String(s || '').replace(/\D/g, ''); if (d.startsWith('00')) d = d.slice(2); else if (d.startsWith('0')) d = '92' + d.slice(1); return d; };
 const findNum = s => ((/(\+?\d[\d\s\-()]{8,}\d)/.exec(s || '')) || [])[1] || '';
 const validEmail = s => /^\S+@\S+\.\S+$/.test(s);
-const norm = e => ({ ...e, kind: e.kind === 'crossing' ? 'given' : (e.kind || 'personal'), phase: e.phase || 'confirmed', watchers: e.watchers || [], total: e.total || 0, advance: e.advance || 0 });
+const norm = e => ({ ...e, kind: e.kind === 'crossing' ? 'given' : (e.kind || 'personal'), phase: e.phase || 'confirmed', watchers: e.watchers || [], total: e.total || 0, advance: e.advance || 0, paid: !!e.paid, hiredFee: e.hiredFee || 0 });
 
 const phaseOf = e => e.phase || 'confirmed';
+const isPaid = e => isMine(e) ? !!e.paid : !!(e.paidBy && e.paidBy[me.email]);
+const got = e => isPaid(e) ? Math.max(e.total, e.advance) : e.advance;
+const due = e => Math.max(0, e.total - got(e));
 const live = e => phaseOf(e) !== 'cancelled' && !(e.status === 'declined' && (e.kind !== 'personal' || !isMine(e)));
 const isMine = e => e.ownerEmail === me.email;
 const isIn = e => e.kind === 'received' ? isMine(e) : (e.inviteeEmail === me.email && !isMine(e));
@@ -139,7 +143,9 @@ function localStore() {
       u[email] = { name, pass, username: username || '' }; set('me_users', u); set('me_session', email); authCb({ email, name });
     },
     async signIn(email, pass) {
-      const u = get('me_users', {})[email]; if (!u || u.pass !== pass) throw new Error('Email ya password ghalat hai');
+      const all = get('me_users', {});
+      if (!email.includes('@')) { const k = Object.keys(all).find(x => all[x].username === email.replace(/^@/, '')); if (k) email = k; }
+      const u = all[email]; if (!u || u.pass !== pass) throw new Error('Email / username ya password ghalat hai');
       set('me_session', email); authCb({ email, name: u.name });
     },
     async signOut() { localStorage.removeItem('me_session'); authCb(null); },
@@ -192,7 +198,14 @@ async function firebaseStore() {
       await F.setDoc(r, { email });
       await F.setDoc(F.doc(db, 'users', email), { email, name: (auth.currentUser && auth.currentUser.displayName) || '', username: name }, { merge: true });
     },
-    async signIn(email, pass) { await A.signInWithEmailAndPassword(auth, email, pass); },
+    async signIn(email, pass) {
+      if (!email.includes('@')) {
+        const t = await F.getDoc(F.doc(db, 'usernames', email.replace(/^@/, '')));
+        if (!t.exists()) { const er = new Error('Ye username nahi mila'); er.code = 'auth/user-not-found'; throw er; }
+        email = t.data().email;
+      }
+      await A.signInWithEmailAndPassword(auth, email, pass);
+    },
     async signOut() { await A.signOut(auth); },
     onEvents(cb, errCb) {
       const q = F.query(F.collection(db, 'events'), F.where('members', 'array-contains', mail()));
@@ -240,7 +253,7 @@ function evItem(e, i = 0, acts = false, past = false) {
   if (!isMine(e) && !isIn(e)) chips.push(`<span class="chip">${ic('person', 's')}${esc(nameOf(e))} ki date</span>`);
   if (incoming) chips.push(st === 'accepted' ? '<span class="chip ok">Qubool</span>' : st === 'declined' ? '<span class="chip bad">Radd</span>' : '<span class="chip warn">Jawab ka intezar</span>');
   else if (isOut(e) && e.inviteeEmail) chips.push(st === 'accepted' ? '<span class="chip ok">Unhon ne qubool ki</span>' : st === 'declined' ? '<span class="chip bad">Unhon ne radd ki</span>' : '<span class="chip warn">Jawab ka intezar</span>');
-  if (e.total) { const bal = e.total - e.advance; chips.push(bal > 0 ? `<span class="chip warn">${ic('money', 's')}Baqi ${rs(bal)}</span>` : `<span class="chip ok">${ic('money', 's')}Raqam poori</span>`); }
+  if (e.total || isPaid(e)) { const bal = due(e); chips.push(bal > 0 ? `<span class="chip warn">${ic('money', 's')}Baqi ${rs(bal)}</span>` : `<span class="chip ok">${ic('money', 's')}Payment mil gayi</span>`); }
   const done = Object.values(e.checks || {}).filter(Boolean).length;
   if (done) chips.push(`<span class="chip">${ic('check', 's')}${done}/${CHECKS.length}</span>`);
   const btn = [];
@@ -264,6 +277,39 @@ function evItem(e, i = 0, acts = false, past = false) {
 const list = (l, acts = true) => l.map((e, i) => evItem(e, i, acts)).join('');
 const searchBar = v => `<div class="search">${ic('search')}<input id="qIn" type="search" placeholder="Naam, jagah ya client dhoondein" value="${esc(v)}"></div>`;
 
+const hhmm = t => { const x = t12(t).split(' '); return `<b>${x[0]}</b><small>${x[1]}</small>`; };
+function roleLine(e) {
+  const b = [];
+  if (isOut(e)) b.push(`<span class="mi">${ic('out', 's')}${esc(e.assigned || e.inviteeEmail || 'Kisi ko')} ko di</span>`);
+  else if (isPersonal(e)) b.push(`<span class="mi">${ic('person', 's')}${e.assigned ? esc(e.assigned) + ' ko bhejna hai' : 'Abhi kisi ko nahi diya'}</span>`);
+  else { const f = e.fromName || (!isMine(e) ? nameOf(e) : ''); b.push(`<span class="mi">${ic('inn', 's')}Mujhe jana hai${f ? ' · ' + esc(f) + ' ki taraf se' : ''}</span>`); }
+  if (e.hiredName) b.push(`<span class="mi">${ic('person', 's')}${esc(e.hiredName)} ko karwaya</span>`);
+  return b.join('');
+}
+function agendaRow(e, i) {
+  const ph = phaseOf(e), ph1 = (isOut(e) || isPersonal(e)) ? e.assignedPhone : (e.hiredName ? e.hiredPhone : '');
+  return `<div class="item k-${e.kind}${ph === 'hold' ? ' hold' : ''}" style="--i:${Math.min(i, 8)}" data-open="${e.id}">
+    <div class="lead">${e.start ? hhmm(e.start) : ic('cal')}</div>
+    <div class="ibody"><div class="t">${esc(titleOf(e))}</div>
+      <div class="m">${roleLine(e)}</div>
+      ${e.venue ? `<div class="m"><span class="mi">${ic('pin', 's')}${esc(e.venue)}</span></div>` : ''}
+      ${ph === 'hold' ? `<div class="chips"><span class="chip warn">${ic('hold', 's')}Hold</span></div>` : ''}
+      ${ph1 ? `<div class="acts"><a class="btn-s tonal" href="tel:${telNum(ph1)}">${ic('call', 's')}Call</a><a class="btn-s tonal" href="https://wa.me/${intl(ph1)}">${ic('chat', 's')}WhatsApp</a></div>` : ''}
+    </div><span class="chev">${ic('chev')}</span></div>`;
+}
+const byTime = l => [...l].sort((a, b) => (a.start || '99') < (b.start || '99') ? -1 : 1);
+function agendaHtml() {
+  const t = today(), all = events.filter(e => live(e) && e.date && (attending(e) || isOut(e) || isPersonal(e)));
+  const td = byTime(all.filter(e => e.date === t));
+  const end = ymd(new Date(Date.now() + 7 * 864e5)), nx = all.filter(e => e.date > t && e.date <= end).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  let n = 0, h = sec('Aaj ka schedule (kis ko kahan bhejna / jana hai)', `<span class="muted">${td.length}</span>`) + (td.length ? td.map(e => agendaRow(e, n++)).join('') : empty('check', 'Aaj koi event nahi'));
+  if (nx.length) {
+    const g = {}; nx.forEach(e => (g[e.date] = g[e.date] || []).push(e));
+    h += sec('Agle 7 din') + Object.keys(g).map(d => `<div class="dayhd">${fmtDate(d)}</div>` + byTime(g[d]).map(e => agendaRow(e, n++)).join('')).join('');
+  }
+  return h;
+}
+
 function rDash() {
   const t = today(), agenda = events.filter(e => attending(e) && live(e));
   const wk = ymd(new Date(Date.now() + 6 * 864e5)), ym = t.slice(0, 7);
@@ -273,7 +319,7 @@ function rDash() {
   const mineUp = sortUp(events.filter(e => isPersonal(e) && live(e) && phaseOf(e) !== 'hold' && isUp(e)));
   const nx = sortUp(agenda.filter(e => isUp(e) && phaseOf(e) !== 'hold')).find(e => e.date);
   const mm = agenda.filter(e => phaseOf(e) !== 'hold' && e.date && e.date.slice(0, 7) === ym);
-  const tot = mm.reduce((s, e) => s + e.total, 0), adv = mm.reduce((s, e) => s + e.advance, 0);
+  const tot = mm.reduce((s, e) => s + e.total, 0), adv = mm.reduce((s, e) => s + got(e), 0);
   const stat = (n, l, c, i) => `<div class="stat" style="--i:${i}"><b style="color:${c}">${n}</b><span>${l}</span></div>`;
   return `<div class="stats">
       ${stat(agenda.filter(e => e.date === t && phaseOf(e) !== 'hold').length, 'Aaj ke events', 'var(--primary)', 0)}
@@ -284,12 +330,11 @@ function rDash() {
     ${pend.length ? `<button class="alert" data-v="cross">${ic('bell')}<span>${pend.length} crossing ka jawab dena baqi hai</span>${ic('chev')}</button>` : ''}
     ${nx ? `<div class="hero" data-open="${nx.id}"><small>AGLA EVENT</small><div class="h-t">${esc(titleOf(nx))}</div>
       <div class="h-m">${fmtDate(nx.date)}${nx.start ? ' · ' + t12(nx.start) : ''}</div><div class="h-c">${ic('clock', 's')}${countdown(nx)}</div></div>` : ''}
+    ${agendaHtml()}
     ${tot ? `<div class="money"><div class="mh">${ic('money', 's')}Is mahine (${MONTHS[new Date().getMonth()]}) ka hisab</div><div class="mg"><div><b>${rs(tot)}</b><span>Kul package</span></div><div><b style="color:var(--ok)">${rs(adv)}</b><span>Advance mila</span></div><div><b style="color:var(--warn)">${rs(Math.max(0, tot - adv))}</b><span>Baqi</span></div></div></div>` : ''}
     ${holds.length ? sec('Hold par dates (advance ka intezar)', holds.length > 3 ? '<button class="link" data-v="cross" data-cf="hold">Sab dekho</button>' : '') + list(holds.slice(0, 3)) : ''}
     ${sec('Meri crossing (jahan mujhe jana hai)', inc.length > 4 ? '<button class="link" data-v="cross">Sab dekho</button>' : '')}
-    ${inc.length ? list(inc.slice(0, 4)) : empty('swap', 'Abhi koi crossing nahi aayi')}
-    ${sec('Mere events', mineUp.length > 4 ? '<button class="link" data-v="mine">Sab dekho</button>' : '')}
-    ${mineUp.length ? list(mineUp.slice(0, 4), false) : empty('camera', 'Naya event banane ke liye neeche &ldquo;Naya event&rdquo; dabayein')}`;
+    ${inc.length ? list(inc.slice(0, 4)) : empty('swap', 'Abhi koi crossing nahi aayi')}`;
 }
 
 function crossList() {
@@ -320,21 +365,110 @@ const rMine = () => `${searchBar(qs.mine)}<div class="muted" style="margin:0 4px
 
 function rCal() {
   const y = calMonth.getFullYear(), m = calMonth.getMonth();
-  const first = new Date(y, m, 1).getDay(), total = new Date(y, m + 1, 0).getDate(), t = today();
-  let cells = ['It', 'Pe', 'Ma', 'Bu', 'Ju', 'Jm', 'Ha'].map(d => `<div class="dn">${d}</div>`).join('') + '<div class="day out"></div>'.repeat(first);
+  const first = (new Date(y, m, 1).getDay() + 6) % 7, total = new Date(y, m + 1, 0).getDate(), t = today();
+  let cells = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<div class="dn">${d}</div>`).join('') + '<div class="day out"></div>'.repeat(first);
   for (let d = 1; d <= total; d++) {
     const k = ymd(new Date(y, m, d)), l = events.filter(e => e.date === k && live(e));
     const mix = l.some(e => !isMine(e) || phaseOf(e) === 'hold');
     cells += `<button class="day${l.length ? ' busy' : ''}${mix ? ' mix' : ''}${k === t ? ' today' : ''}${k === calSel ? ' sel' : ''}" data-day="${k}">${d}</button>`;
   }
   const sel = calSel ? sortUp(events.filter(e => e.date === calSel && live(e))) : [];
+  const ym = ymd(new Date(y, m, 1)).slice(0, 7), mon = sortUp(events.filter(e => e.date && e.date.slice(0, 7) === ym && live(e)));
+  let n = 0, last = '';
+  const monHtml = mon.length ? mon.map(e => { const hd = e.date !== last ? `<div class="dayhd">${fmtDate(e.date)}</div>` : ''; last = e.date; return hd + evItem(e, n++, false); }).join('') : empty('calm', 'Is mahine koi event ya crossing nahi');
   return `<div class="cal"><div class="cal-h"><button class="icon-btn" data-nav="-1" aria-label="Pichla mahina">${ic('left')}</button><span>${MONTHS[m]} ${y}</span><button class="icon-btn" data-nav="1" aria-label="Agla mahina">${ic('right')}</button></div>
     <div class="grid">${cells}</div>
-    <div class="legend"><span><i style="background:var(--primary)"></i>Pakki booking</span><span><i style="background:var(--warn)"></i>Hold / kisi aur ki date</span></div></div>
-    ${calSel ? sec(fmtDate(calSel)) + (sel.length ? list(sel, false) : `<div class="empty">${ic('check', 'big')}<div>Ye tareekh khali hai, koi booking ya hold nahi</div></div>`) : sec('Tareekh dabayein') + empty('calm', 'Kisi bhi tareekh par dabayein, pata chal jaye ga ke khali hai, hold hai ya booked')}`;
+    <div class="legend"><span><i style="background:var(--primary)"></i>Pakki booking</span><span><i style="background:var(--warn)"></i>Hold / kisi aur ki date</span></div>
+    <div class="swipehint">Mahina badalne ke liye left / right swipe karein</div></div>
+    ${calSel ? sec(fmtDate(calSel)) + (sel.length ? list(sel, false) : `<div class="empty">${ic('check', 'big')}<div>Ye tareekh khali hai, koi booking ya hold nahi</div></div>`) : ''}
+    ${sec(`${MONTHS[m]} ${y} ke sab events (${mon.length})`)}${monHtml}`;
 }
 
-const TITLES = { dash: null, cross: 'Crossing', mine: 'Mere events', cal: 'Calendar' };
+
+/* ================= khata (studio / log ka hisab) ================= */
+const KROLE = { from: 'Se mili', to: 'Ko di', hired: 'Hire kiya' };
+const khKey = n => String(n).trim().toLowerCase();
+function khataData() {
+  const map = new Map();
+  const add = (name, phone, role, e) => {
+    name = String(name || '').trim(); if (!name) return;
+    const k = khKey(name); let o = map.get(k);
+    if (!o) { o = { key: k, name, phone: '', roles: new Set(), items: [] }; map.set(k, o); }
+    if (phone && !o.phone) o.phone = phone; o.roles.add(role); o.items.push({ e, role });
+  };
+  for (const e of events) {
+    if (isMine(e)) {
+      if (e.kind === 'received') add(e.fromName, findNum(e.fromContact || ''), 'from', e);
+      else add(e.assigned, e.assignedPhone, 'to', e);
+      if (e.hiredName) add(e.hiredName, e.hiredPhone, 'hired', e);
+    } else if (isIn(e)) add(e.ownerName || e.ownerEmail, '', 'from', e);
+  }
+  const L = [...map.values()];
+  L.forEach(o => { o.items.sort((a, b) => (b.e.date || '') < (a.e.date || '') ? -1 : 1); o.st = khStat(o); });
+  return L.sort((a, b) => (b.st.owe + b.st.recv) - (a.st.owe + a.st.recv) || a.name.localeCompare(b.name));
+}
+function khStat(o) {
+  const st = { live: 0, cancel: 0, recv: 0, owe: 0, pend: 0 };
+  o.items.forEach(({ e, role }) => {
+    if (!live(e)) { st.cancel++; return; }
+    st.live++;
+    if (role === 'hired') { if (!e.hiredPaid) st.owe += e.hiredFee || 0; return; }
+    if (phaseOf(e) === 'hold' || isPaid(e)) return;
+    if (e.total) st.recv += due(e); else st.pend++;
+  });
+  return st;
+}
+function khAmt(st) {
+  const p = [];
+  if (st.recv) p.push(`<span class="chip warn">${ic('money', 's')}Milna baqi ${rs(st.recv)}</span>`);
+  if (st.pend) p.push(`<span class="chip warn">${st.pend} ki payment baqi</span>`);
+  if (st.owe) p.push(`<span class="chip bad">${ic('money', 's')}Dena baqi ${rs(st.owe)}</span>`);
+  if (!p.length) p.push('<span class="chip ok">Hisab saaf</span>');
+  return p.join('');
+}
+function khataList() {
+  const q = qs.khata.trim().toLowerCase();
+  const L = khataData().filter(o => !q || o.name.toLowerCase().includes(q));
+  if (!L.length) return empty('wallet', q ? 'Koi nateeja nahi mila' : 'Abhi koi khata nahi. Event mein &ldquo;Crossing kis ne di&rdquo; ya &ldquo;Kis ko baithana hai&rdquo; ka naam likhein, khata khud ban jaye ga.');
+  return L.map((o, i) => `<button class="kcard" style="--i:${Math.min(i, 8)}" data-kh="${esc(o.key)}"><span class="avatar sm">${esc(o.name.charAt(0).toUpperCase())}</span>
+    <div class="kb"><b>${esc(o.name)}</b><small>${[...o.roles].map(r => KROLE[r]).join(' · ')} · ${o.st.live} event${o.st.cancel ? ' · ' + o.st.cancel + ' cancel' : ''}</small><div class="chips">${khAmt(o.st)}</div></div><span class="chev">${ic('chev')}</span></button>`).join('');
+}
+function rKhata() {
+  const L = khataData(), tr = L.reduce((x, o) => x + o.st.recv, 0), to = L.reduce((x, o) => x + o.st.owe, 0);
+  return `<div class="stats"><div class="stat"><b style="color:var(--warn)">${rs(tr)}</b><span>Mujhe milna baqi</span></div><div class="stat"><b style="color:var(--bad,#d93025)">${rs(to)}</b><span>Mujhe dena baqi</span></div></div>
+    <div class="muted" style="margin:14px 4px 0;font-size:13px">Har studio / banday ka hisab: kitne events, kitne cancel, aur payment mili ya nahi.</div>
+    ${searchBar(qs.khata)}<div id="lst">${khataList()}</div>`;
+}
+let khCur = '';
+function khBody(o) {
+  const st = o.st, r = o.items.map(({ e, role }) => {
+    const off = !live(e), ph = phaseOf(e), d = e.date ? new Date(e.date + 'T00:00') : null, hired = role === 'hired';
+    const chips = [`<span class="chip">${KROLE[role]}</span>`];
+    if (off) chips.push(`<span class="chip bad">${ph === 'cancelled' ? 'Cancel hua' + (e.cancelledAt ? ' · ' + shortDate(e.cancelledAt.slice(0, 10)) : '') : 'Radd hua'}</span>`);
+    else chips.push(ph === 'hold' ? '<span class="chip warn">Hold</span>' : '<span class="chip pri">Pakki</span>');
+    if (!off) chips.push(hired ? (e.hiredFee ? `<span class="chip">Dena ${rs(e.hiredFee)}</span>` : '') : (e.total ? `<span class="chip">Package ${rs(e.total)}${!isPaid(e) && due(e) ? ' · Baqi ' + rs(due(e)) : ''}</span>` : ''));
+    const ck = off ? '' : `<label class="ck"><input type="checkbox" data-pay="${e.id}|${role}" ${(hired ? e.hiredPaid : isPaid(e)) ? 'checked' : ''}><span>${hired ? 'Un ko payment de di' : 'Payment mil gayi'}</span></label>`;
+    return `<div class="krow${off ? ' off' : ''}"><div class="kd">${d ? `<b>${d.getDate()}</b><small>${MS[d.getMonth()]}</small>` : ic('cal')}</div><div class="kb2"><div class="t">${esc(titleOf(e))}</div><div class="chips">${chips.join('')}</div>${ck}</div></div>`;
+  }).join('');
+  return `<div class="chips" style="margin:4px 0 10px">${khAmt(st)}</div>
+    <div class="muted" style="font-size:13px;margin:0 2px 8px">${st.live} chalu event · ${st.cancel} cancel / radd</div>${r}`;
+}
+function showKhata(key) {
+  const o = khataData().find(x => x.key === key); if (!o) return;
+  khCur = key;
+  const call = o.phone ? `<div class="qrow"><a class="btn-s tonal" href="tel:${telNum(o.phone)}">${ic('call', 's')}Call</a><a class="btn-s tonal" href="https://wa.me/${intl(o.phone)}">${ic('chat', 's')}WhatsApp</a></div>` : '';
+  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${esc(o.name)}</div></div><div class="sh-body">${call}<div id="khb">${khBody(o)}</div></div>`, 'tall');
+}
+async function setPay(id, role, on) {
+  const e = events.find(x => x.id === id); if (!e) return;
+  const ev = role === 'hired' ? { ...e, hiredPaid: on } : isMine(e) ? { ...e, paid: on } : { ...e, paidBy: { ...(e.paidBy || {}), [me.email]: on } };
+  ev.updatedAt = new Date().toISOString();
+  events = events.map(x => x.id === id ? ev : x);
+  const o = khataData().find(x => x.key === khCur), b = $('#khb'); if (o && b) b.innerHTML = khBody(o);
+  try { await store.save(ev); } catch (er) { toast('Save nahi hua: ' + (er.message || er)); }
+}
+
+const TITLES = { dash: null, cross: 'Crossing', mine: 'Mere events', cal: 'Calendar', khata: 'Khata' };
 function setBar() {
   if (!me) return;
   const first = (me.name || '').split(' ')[0], n = new Date();
@@ -350,7 +484,7 @@ function updateBell() {
 
 function render() {
   if (!me) return;
-  const fn = { dash: rDash, cross: rCross, mine: rMine, cal: rCal }[view];
+  const fn = { dash: rDash, cross: rCross, mine: rMine, cal: rCal, khata: rKhata }[view];
   $('#view').innerHTML = fn();
   document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('on', b.dataset.v === view));
   setBar();
@@ -404,7 +538,8 @@ function quickActs(e) {
   addP('Client' + (e.client ? ': ' + e.client.replace(findNum(e.client), '').trim() : ''), findNum(e.client), false);
   addP(e.assigned || 'Crossing wala', e.assignedPhone, true);
   addP(e.fromName ? e.fromName + ' (jis ne di)' : 'Jis ne di', findNum(e.fromContact || ''), false);
-  addP(e.watchName ? e.watchName + ' (hold ki khabar)' : 'Hold ki khabar', e.watchPhone, false);
+  addP(e.watchName ? e.watchName + ' (date ki khabar)' : 'Date ki khabar', e.watchPhone, false);
+  addP(e.hiredName ? e.hiredName + ' (hire kiya)' : 'Hire kiya', e.hiredPhone, true);
   const extra = [];
   if (e.venue) extra.push(`<a class="btn-s tonal" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(e.venue)}">${ic('pin', 's')}Map</a>`);
   extra.push(`<button class="btn-s tonal" data-act="share">${ic('share', 's')}Details bhejein</button>`);
@@ -451,13 +586,20 @@ function showForm(e, kind) {
     ${extra}
     ${fld('fClient', 'Client ka naam / number', v('client'), `placeholder="Maslan: Ali 0300 1234567" ${A}`)}
     <div class="two">${fld('fTotal', 'Package (Rs)', v('total', '') || '', `inputmode="numeric" placeholder="0" ${A}`)}${fld('fAdvance', 'Advance mila (Rs)', v('advance', '') || '', `inputmode="numeric" placeholder="0" ${A}`)}</div>
+    <label class="ck pay"><input type="checkbox" id="fPaid" ${(e && isPaid(e)) ? 'checked' : ''} ${own ? '' : 'data-paidin="1"'}><span>Payment mil gayi</span></label>
     ${own ? `<div class="row-sw"><div class="tx"><b>Date hold par hai</b><small>Client ka advance aana baqi hai</small></div><label class="sw"><input type="checkbox" id="fHold" ${hold ? 'checked' : ''}><i></i></label></div>
     <div id="holdBox" class="${hold ? '' : 'hidden'}">
       ${fld('fHoldUntil', 'Hold kab tak (aakhri tareekh)', v('holdUntil'), 'type="date"')}
       <p class="hint">Is tareekh ki subah 9 baje yaad-dehani aaye gi ke Done ya Reject karein.</p>
-      <div class="sub">Is date ki khabar kis ko dein? (taake wo is din event na le)</div>
-      ${person({ name: 'fWatchName', nameLabel: 'Naam', phone: 'fWatchPhone', email: 'fWatch', hint: 'hWatch', vName: v('watchName'), vPhone: v('watchPhone'), vEmail: (v('watchers', [])[0] || '') }, true)}
-    </div>` : ''}
+    </div>
+    <div class="sub">Partner / dost ko is date ki khabar dein (taake wo is din event na le)</div>
+    ${person({ name: 'fWatchName', nameLabel: 'Naam', phone: 'fWatchPhone', email: 'fWatch', hint: 'hWatch', vName: v('watchName'), vPhone: v('watchPhone'), vEmail: (v('watchers', [])[0] || '') }, true)}
+    <details class="acc"><summary>Kisi aur se karwaya (hire) <span class="cnt">${v('hiredName') ? esc(v('hiredName')) : 'zaroori nahi'}</span></summary><div class="accb">
+      <p class="hint">Agar us date par aap busy the aur kaam kisi aur se karwaya, to yahan likh dein. Khata mein is ka hisab rahe ga.</p>
+      ${person({ name: 'fHName', nameLabel: 'Kis ko hire kiya (naam)', phone: 'fHPhone', hint: 'hHire', vName: v('hiredName'), vPhone: v('hiredPhone') }, true)}
+      ${fld('fHFee', 'Un ko kitna dena hai (Rs)', v('hiredFee', '') || '', 'inputmode="numeric" placeholder="0"')}
+      <label class="ck"><input type="checkbox" id="fHPaid" ${v('hiredPaid') ? 'checked' : ''}><span>Un ko payment de di</span></label>
+    </div></details>` : ''}
     <label class="f"><span>Notes</span><textarea id="fNotes" rows="3" placeholder="Package, advance, khaas hidayat..." ${A}>${esc(v('notes'))}</textarea></label>
     ${showChecks ? `<details class="acc"><summary>Photography checklist <span class="cnt" id="ckCnt">${doneN}/${CHECKS.length}</span></summary><div class="cks">${CHECKS.map((c, i) => `<label class="ck"><input type="checkbox" data-ck="${i}" ${checks[c] ? 'checked' : ''}><span>${c}</span></label>`).join('')}</div></details>` : ''}
     ${showRem ? `<div class="row-sw"><div class="tx"><b>Reminder</b><small>1 din pehle subah 9 baje, phir event wale din raat 12, subah 9 aur dopahar 3 baje</small></div><label class="sw"><input type="checkbox" id="fRemind" ${e && e.remind === false ? '' : 'checked'}><i></i></label></div>` : ''}
@@ -480,7 +622,7 @@ async function notify(ev, type, to) {
   const t = titleOf(ev), d = ev.date ? fmtDate(ev.date) : 'tareekh nahi';
   const T = {
     invite: `${me.name} ne aap ko crossing di: ${t}, ${d}${phaseOf(ev) === 'hold' ? ' (date hold par hai)' : ''}`,
-    watch: `${me.name} ki ${d} ki date hold hai (${t}). Is din event na lein.`,
+    watch: `${me.name} ki ${d} ki date ${phaseOf(ev) === 'hold' ? 'hold hai' : 'booked hai'} (${t}). Is din event na lein.`,
     accepted: `${me.name} ne aap ki crossing qubool kar li: ${t}`,
     declined: `${me.name} ne aap ki crossing radd kar di: ${t}`,
     done: `${me.name} ne ${t} pakka kar diya (Done), ${d}`,
@@ -534,8 +676,8 @@ async function saveForm() {
   if (invite && !validEmail(invite)) { invite = ''; warns.push('Invite ki email sahi nahi thi'); }
   else if (invite === me.email) { invite = ''; warns.push('Apni hi email nahi likh sakte'); }
   const hold = !!($('#fHold') && $('#fHold').checked);
-  let watch = hold ? await resolve(g('fWatch'), g('fWatchPhone')) : '';
-  if (watch && (!validEmail(watch) || watch === me.email)) { watch = ''; warns.push('Hold wali email sahi nahi thi'); }
+  let watch = await resolve(g('fWatch'), g('fWatchPhone'));
+  if (watch && (!validEmail(watch) || watch === me.email)) { watch = ''; warns.push('Partner ki email sahi nahi thi'); }
   const checks = {}; CHECKS.forEach((c, i) => { const el = document.querySelector(`[data-ck="${i}"]`); checks[c] = !!(el && el.checked); });
   const remEl = $('#fRemind');
   const ev = {
@@ -548,7 +690,9 @@ async function saveForm() {
     inviteeEmail: invite, notes: g('fNotes'), checks, remind: remEl ? remEl.checked : true,
     total: num(g('fTotal')), advance: num(g('fAdvance')),
     phase: hold ? 'hold' : (old && phaseOf(old) === 'cancelled' ? 'cancelled' : 'confirmed'),
-    holdUntil: hold ? g('fHoldUntil') : '', watchers: watch ? [watch] : [], watchName: hold ? g('fWatchName') : '', watchPhone: hold ? g('fWatchPhone') : '',
+    holdUntil: hold ? g('fHoldUntil') : '', watchers: watch ? [watch] : [], watchName: g('fWatchName'), watchPhone: g('fWatchPhone'),
+    paid: !!($('#fPaid') && $('#fPaid').checked), paidBy: old ? old.paidBy || {} : {}, cancelledAt: old ? old.cancelledAt || '' : '',
+    hiredName: g('fHName'), hiredPhone: g('fHPhone'), hiredFee: num(g('fHFee')), hiredPaid: !!($('#fHPaid') && $('#fHPaid').checked),
     status: kind === 'received' ? 'accepted' : (invite ? (old && old.inviteeEmail === invite ? (old.status || 'pending') : 'pending') : ''),
     createdAt: old ? old.createdAt : new Date().toISOString(), updatedAt: new Date().toISOString()
   };
@@ -585,7 +729,7 @@ async function setPhase(e, ph) {
   const was = phaseOf(e);
   const text = ph === 'cancelled' ? (was === 'hold' ? 'Ye hold reject kar dun? Date khali ho jaye gi aur sab ko khabar jaye gi.' : 'Ye event cancel kar dun? Date khali ho jaye gi aur sab ko khabar jaye gi.') : '';
   if (text && !(await ask(text, ph === 'cancelled' && was === 'hold' ? 'Reject karo' : 'Cancel karo', 'Nahi'))) return;
-  const ev = { ...e, phase: ph, updatedAt: new Date().toISOString() };
+  const ev = { ...e, phase: ph, updatedAt: new Date().toISOString(), cancelledAt: ph === 'cancelled' ? new Date().toISOString() : '' };
   try {
     await store.save(ev);
     if (sheetOpen()) closeSheet();
@@ -827,7 +971,7 @@ async function testNote() {
 /* ================= wiring ================= */
 document.addEventListener('click', async ev => {
   if (ev.target.closest('a[href]')) return;   // tel:, WhatsApp, Map links
-  const t = ev.target.closest('[data-act],[data-ans],[data-ph],[data-open],[data-nopen],[data-day],[data-nav],[data-v],[data-kind],[data-cf],[data-th],[data-pick]'); if (!t) return;
+  const t = ev.target.closest('[data-act],[data-ans],[data-ph],[data-open],[data-nopen],[data-day],[data-nav],[data-v],[data-kind],[data-cf],[data-th],[data-pick],[data-kh]'); if (!t) return;
   const d = t.dataset;
   if (!store) return toast('Thora ruken, app tayar ho rahi hai');
   if (d.ans) {
@@ -869,6 +1013,7 @@ document.addEventListener('click', async ev => {
   }
   if (d.cf) { crossF = d.cf; if (d.v) view = 'cross'; return d.v ? setView('cross') : render(); }
   if (d.open) { const e = events.find(x => x.id === d.open); if (e) showForm(e); return; }
+  if (d.kh) return showKhata(d.kh);
   if (d.day) { calSel = d.day; return render(); }
   if (d.nav) { calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + +d.nav, 1); return render(); }
   if (d.v) return setView(d.v);
@@ -877,6 +1022,8 @@ document.addEventListener('click', async ev => {
 document.addEventListener('change', async ev => {
   const t = ev.target;
   if (t.id === 'fHold') { $('#holdBox').classList.toggle('hidden', !t.checked); return; }
+  if (t.dataset.pay) { const [id, role] = t.dataset.pay.split('|'); return setPay(id, role, t.checked); }
+  if (t.dataset.paidin && editing) { const ev = { ...editing, paidBy: { ...(editing.paidBy || {}), [me.email]: t.checked }, updatedAt: new Date().toISOString() }; editing = ev; try { await store.save(ev); } catch { /* ignore */ } return; }
   if (t.dataset.ck === undefined || !editing) return;
   const checks = {}; CHECKS.forEach((c, i) => { const el = document.querySelector(`[data-ck="${i}"]`); checks[c] = !!(el && el.checked); });
   const n = Object.values(checks).filter(Boolean).length; const cnt = $('#ckCnt'); if (cnt) cnt.textContent = `${n}/${CHECKS.length}`;
@@ -886,8 +1033,18 @@ document.addEventListener('change', async ev => {
 document.addEventListener('input', ev => {
   if (ev.target.id !== 'qIn') return;
   qs[view] = ev.target.value;
-  const l = $('#lst'); if (l) l.innerHTML = view === 'cross' ? crossList() : mineList();
+  const l = $('#lst'); if (l) l.innerHTML = view === 'cross' ? crossList() : view === 'khata' ? khataList() : mineList();
 });
+
+let tX = 0, tY = 0;
+$('#view').addEventListener('touchstart', e => { tX = e.touches[0].clientX; tY = e.touches[0].clientY; }, { passive: true });
+$('#view').addEventListener('touchend', e => {
+  if (view !== 'cal') return;
+  const dx = e.changedTouches[0].clientX - tX, dy = e.changedTouches[0].clientY - tY;
+  if (Math.abs(dx) < 70 || Math.abs(dy) > 60) return;
+  calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + (dx < 0 ? 1 : -1), 1); calSel = null; render();
+  const c = $('.cal'); if (c) { c.classList.add(dx < 0 ? 'sl' : 'sr'); setTimeout(() => c.classList.remove('sl', 'sr'), 320); }
+}, { passive: true });
 
 $('#fab').onclick = () => { if (store) showPicker(); };
 $('#btnAvatar').onclick = () => { if (store) showSettings(); };
@@ -918,7 +1075,8 @@ $('#btnAuth').onclick = async () => {
   if (!store) return ($('#aErr').textContent = 'Thora ruken, app tayar ho rahi hai');
   const name = $('#aName').value.trim(), email = $('#aEmail').value.trim().toLowerCase(), pass = $('#aPass').value, b = $('#btnAuth');
   $('#aErr').textContent = '';
-  if (!email || pass.length < 6) return ($('#aErr').textContent = 'Email aur kam az kam 6 harf ka password likhein');
+  if (!email || pass.length < 6) return ($('#aErr').textContent = 'Email ya username aur kam az kam 6 harf ka password likhein');
+  if (authMode === 'up' && !email.includes('@')) return ($('#aErr').textContent = 'Sahi email likhein');
   if (authMode === 'up' && !name) return ($('#aErr').textContent = 'Apna naam bhi likhein');
   const uname = authMode === 'up' ? cleanUser($('#aUser').value) : '';
   if (authMode === 'up' && !uname) return ($('#aErr').textContent = 'Username 3 se 20 harf ka ho: a-z, 0-9, . _');
