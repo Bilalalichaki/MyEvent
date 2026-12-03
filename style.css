@@ -256,3 +256,22 @@ a.btn-s{display:inline-flex;align-items:center;gap:6px;text-decoration:none;colo
 .kd{width:44px;text-align:center;flex:none}.kd b{display:block;font-size:20px;font-weight:500}.kd small{font-size:11px;color:var(--muted)}
 .kb2{flex:1;min-width:0}.kb2 .t{font-weight:600}
 .nav button .lbl{font-size:11px}
+
+.upd-scrim{position:fixed;inset:0;z-index:300;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:20px;animation:fade .2s both}
+.upd{width:100%;max-width:420px;background:var(--surface);color:var(--ink);border-radius:28px;padding:22px;box-shadow:0 20px 60px rgba(0,0,0,.4);max-height:90vh;overflow:auto}
+.upd-h{display:flex;align-items:center;gap:14px}.upd-h b{display:block;font-size:19px;font-weight:700}.upd-h small{color:var(--primary);font-weight:600}
+.upd-ic{width:52px;height:52px;border-radius:50%;background:var(--primary-soft);color:var(--primary);display:grid;place-items:center}
+.upd-v{margin:16px 0 4px;padding:12px 14px;border-radius:16px;background:var(--bg);font-size:15px;color:var(--muted)}.upd-v b{color:var(--primary)}.upd-v span{color:var(--primary);margin:0 4px}
+.upd-t{margin:16px 2px 6px;font-size:12px;font-weight:700;letter-spacing:.8px;color:var(--muted)}
+.upd-n{margin:0;padding:12px 14px 12px 34px;max-height:190px;overflow:auto;border-radius:16px;border:1.5px solid var(--line);font-size:14.5px;line-height:1.5}
+.upd-n li::marker{color:var(--primary);font-weight:700}.upd-n li{margin-bottom:6px}
+.upd-p{margin-top:16px}.upd-l{display:flex;justify-content:space-between;font-size:14px;color:var(--muted)}.upd-l b{color:var(--primary)}
+.upd-bar{height:8px;border-radius:6px;background:var(--bg);margin-top:8px;overflow:hidden}.upd-bar i{display:block;height:100%;width:0;background:var(--primary);border-radius:6px;transition:width .2s}
+.upd-mb{text-align:right;font-size:12px;color:var(--muted);margin-top:6px}
+.upd-f{display:flex;align-items:center;gap:8px;margin-top:18px}.upd-f .link{display:inline-flex;align-items:center;gap:6px;background:none;border:0;color:var(--primary);font-weight:600;padding:8px 6px}
+.upd-f #updGo{margin-left:auto;height:46px;padding:0 20px;border-radius:23px}
+
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.stu{display:flex;align-items:center;gap:6px;margin:3px 0 2px;color:var(--on-soft);font-size:13.5px}.stu b{font-weight:700}.stu span{color:var(--muted)}
+.stchips{display:flex;flex-wrap:wrap;gap:6px;margin:-4px 0 10px}.stchips .chip{border:0;font:inherit;font-size:12.5px;cursor:pointer}
+.btn-tonal.bad{color:var(--bad)}
