@@ -1,3 +1,6 @@
-1. Mahine aur din ke naam ab English mein (January, Monday...).
-2. Naya event mein studio ka naam likhte hi mil'te julte naam neeche aate hain, ek tap se chun lein.
-3. App ka version sahi dikhta hai (Settings mein bhi 1.6.build).
+1. Notification ka naya icon (calendar), aur invite ki notification mein Qubool / Radd ke buttons.
+2. Dashboard par ab invite (qubool ho ya na ho), hold dates aur doosron ki dates sab nazar aati hain. Pending invite par wahin Qubool / Radd.
+3. Dashboard ke Aaj, Is hafte, Meri crossing, Hold wale boxes dabane par events ki list khulti hai.
+4. Payment mil gayi ka tick ab event ki tareekh guzarne ke baad hi lagta hai. Aane wale events khata mein "Aane wala" dikhte hain.
+5. Battery "Unrestricted" karne ka option, taake Android app band na kare.
+6. Mile hue invite phone ke Calendar mein bhi save hote hain (Account se on / off).

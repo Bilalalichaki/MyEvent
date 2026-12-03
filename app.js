@@ -90,6 +90,7 @@ const phaseOf = e => e.phase || 'confirmed';
 const studioOf = e => ((e.kind === 'received' ? e.fromName : e.studio) || '').trim();
 const takerOf = e => isMine(e) ? (e.kind === 'received' ? (e.hiredName || 'Aap') : (e.assigned || (e.inviteeEmail ? 'Partner' : ''))) : 'Aap';
 const studioTag = e => { const st = studioOf(e); if (!st) return ''; const t = takerOf(e); return `<div class="stu">${ic('wallet', 's')}<b>${esc(st)}</b>${t ? `<span>(${esc(t)})</span>` : ''}</div>`; };
+const payOK = e => !e.date || e.date < today();
 const isPaid = e => isMine(e) ? !!e.paid : !!(e.paidBy && e.paidBy[me.email]);
 const got = e => isPaid(e) ? Math.max(e.total, e.advance) : e.advance;
 const due = e => Math.max(0, e.total - got(e));
@@ -299,6 +300,7 @@ function roleLine(e) {
   const b = [];
   if (isOut(e)) b.push(`<span class="mi">${ic('out', 's')}${esc(e.assigned || e.inviteeEmail || 'Kisi ko')} ko di</span>`);
   else if (isPersonal(e)) b.push(`<span class="mi">${ic('person', 's')}${e.assigned ? esc(e.assigned) + ' ko bhejna hai' : 'Abhi kisi ko nahi diya'}</span>`);
+  else if (!isMine(e) && !isIn(e)) b.push(`<span class="mi">${ic('person', 's')}${esc(nameOf(e))} ki date. Is din event na lein</span>`);
   else { const f = e.fromName || (!isMine(e) ? nameOf(e) : ''); b.push(`<span class="mi">${ic('inn', 's')}Mujhe jana hai${f ? ' · ' + esc(f) + ' ki taraf se' : ''}</span>`); }
   if (e.hiredName) b.push(`<span class="mi">${ic('person', 's')}${esc(e.hiredName)} ko karwaya</span>`);
   return b.join('');
@@ -311,13 +313,14 @@ function agendaRow(e, i) {
       ${studioTag(e)}
       <div class="m">${roleLine(e)}</div>
       ${e.venue ? `<div class="m"><span class="mi">${ic('pin', 's')}${esc(e.venue)}</span></div>` : ''}
-      ${ph === 'hold' ? `<div class="chips"><span class="chip warn">${ic('hold', 's')}Hold</span></div>` : ''}
+      ${(() => { const c = []; if (ph === 'hold') c.push(`<span class="chip warn">${ic('hold', 's')}Hold${e.holdUntil ? ' · ' + shortDate(e.holdUntil) + ' tak' : ''}</span>`); if (isIn(e) && !isMine(e)) c.push(e.status === 'accepted' ? '<span class="chip ok">Qubool</span>' : '<span class="chip warn">Jawab ka intezar</span>'); return c.length ? `<div class="chips">${c.join('')}</div>` : ''; })()}
+      ${isIn(e) && !isMine(e) && pendingIn(e) ? `<div class="acts"><button class="btn-s fill" data-ans="accepted" data-id="${e.id}">Qubool</button><button class="btn-s tonal" data-ans="declined" data-id="${e.id}">Radd</button></div>` : ''}
       ${ph1 ? `<div class="acts"><a class="btn-s tonal" href="tel:${telNum(ph1)}">${ic('call', 's')}Call</a><a class="btn-s tonal" href="https://wa.me/${intl(ph1)}">${ic('chat', 's')}WhatsApp</a></div>` : ''}
     </div><span class="chev">${ic('chev')}</span></div>`;
 }
 const byTime = l => [...l].sort((a, b) => (a.start || '99') < (b.start || '99') ? -1 : 1);
 function agendaHtml() {
-  const t = today(), all = events.filter(e => live(e) && e.date && (attending(e) || isOut(e) || isPersonal(e)));
+  const t = today(), all = events.filter(e => live(e) && e.date);
   const td = byTime(all.filter(e => e.date === t));
   const end = ymd(new Date(Date.now() + 7 * 864e5)), nx = all.filter(e => e.date > t && e.date <= end).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
   let n = 0, h = sec('Aaj ka schedule (kis ko kahan bhejna / jana hai)', `<span class="muted">${td.length}</span>`) + (td.length ? td.map(e => agendaRow(e, n++)).join('') : empty('check', 'Aaj koi event nahi'));
@@ -328,8 +331,20 @@ function agendaHtml() {
   return h;
 }
 
+function statItems(k) {
+  const t = today(), wk = ymd(new Date(Date.now() + 6 * 864e5)), ag = events.filter(e => (attending(e) || pendingIn(e)) && live(e));
+  if (k === 'today') return [ 'Aaj ke events', sortUp(ag.filter(e => e.date === t && phaseOf(e) !== 'hold')) ];
+  if (k === 'week') return [ 'Is hafte ke events', sortUp(ag.filter(e => e.date && e.date >= t && e.date <= wk && phaseOf(e) !== 'hold')) ];
+  if (k === 'cross') return [ 'Meri crossing', sortUp(events.filter(e => isIn(e) && live(e) && phaseOf(e) !== 'hold' && isUp(e))) ];
+  return [ 'Hold par dates', sortUp(events.filter(e => live(e) && phaseOf(e) === 'hold' && isUp(e))) ];
+}
+function showStat(k) {
+  const [title, l] = statItems(k);
+  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${title} (${l.length})</div></div><div class="sh-body">${l.length ? l.map((e, i) => evItem(e, i, true)).join('') : empty('check', 'Abhi kuch nahi')}</div>`, 'tall');
+}
+
 function rDash() {
-  const t = today(), agenda = events.filter(e => attending(e) && live(e));
+  const t = today(), agenda = events.filter(e => (attending(e) || pendingIn(e)) && live(e));
   const wk = ymd(new Date(Date.now() + 6 * 864e5)), ym = t.slice(0, 7);
   const inc = sortUp(events.filter(e => isIn(e) && live(e) && phaseOf(e) !== 'hold' && isUp(e)));
   const holds = sortUp(events.filter(e => live(e) && phaseOf(e) === 'hold' && isUp(e)));
@@ -338,12 +353,12 @@ function rDash() {
   const nx = sortUp(agenda.filter(e => isUp(e) && phaseOf(e) !== 'hold')).find(e => e.date);
   const mm = agenda.filter(e => phaseOf(e) !== 'hold' && e.date && e.date.slice(0, 7) === ym);
   const tot = mm.reduce((s, e) => s + e.total, 0), adv = mm.reduce((s, e) => s + got(e), 0);
-  const stat = (n, l, c, i) => `<div class="stat" style="--i:${i}"><b style="color:${c}">${n}</b><span>${l}</span></div>`;
+  const stat = (n, l, c, i, k) => `<div class="stat tap" data-stat="${k}" style="--i:${i}"><b style="color:${c}">${n}</b><span>${l}</span></div>`;
   return `<div class="stats">
-      ${stat(agenda.filter(e => e.date === t && phaseOf(e) !== 'hold').length, 'Aaj ke events', 'var(--primary)', 0)}
-      ${stat(agenda.filter(e => e.date && e.date >= t && e.date <= wk && phaseOf(e) !== 'hold').length, 'Is hafte ke events', 'var(--ink)', 1)}
-      ${stat(inc.length, 'Meri crossing', 'var(--out)', 2)}
-      ${stat(holds.length, 'Hold par dates', 'var(--warn)', 3)}
+      ${stat(agenda.filter(e => e.date === t && phaseOf(e) !== 'hold').length, 'Aaj ke events', 'var(--primary)', 0, 'today')}
+      ${stat(agenda.filter(e => e.date && e.date >= t && e.date <= wk && phaseOf(e) !== 'hold').length, 'Is hafte ke events', 'var(--ink)', 1, 'week')}
+      ${stat(inc.length, 'Meri crossing', 'var(--out)', 2, 'cross')}
+      ${stat(holds.length, 'Hold par dates', 'var(--warn)', 3, 'hold')}
     </div>
     ${pend.length ? `<button class="alert" data-v="cross">${ic('bell')}<span>${pend.length} crossing ka jawab dena baqi hai</span>${ic('chev')}</button>` : ''}
     ${nx ? `<div class="hero" data-open="${nx.id}"><small>AGLA EVENT</small><div class="h-t">${esc(titleOf(nx))}</div>
@@ -428,14 +443,16 @@ function khataData() {
 }
 const crossRecv = e => e.kind === 'received' && e.crossFee > 0;
 function khStat(o) {
-  const st = { live: 0, cancel: 0, recv: 0, owe: 0, pend: 0 };
+  const st = { live: 0, cancel: 0, recv: 0, owe: 0, pend: 0, up: 0 };
   o.items.forEach(({ e, role }) => {
     if (!live(e)) { st.cancel++; return; }
     st.live++;
-    if (role === 'hired') { if (!e.hiredPaid) st.owe += e.hiredFee || 0; return; }
-    if (role === 'to') { if (e.crossFee && !e.feePaid) st.owe += e.crossFee; return; }
+    const future = !payOK(e);
+    if (role === 'hired') { if (!e.hiredPaid) { if (future) st.up += e.hiredFee || 0; else st.owe += e.hiredFee || 0; } return; }
+    if (role === 'to') { if (e.crossFee && !e.feePaid) { if (future) st.up += e.crossFee; else st.owe += e.crossFee; } return; }
     if (phaseOf(e) === 'hold' || isPaid(e)) return;
-    if (crossRecv(e)) st.recv += e.crossFee; else if (e.total) st.recv += due(e); else st.pend++;
+    const amt = crossRecv(e) ? e.crossFee : e.total ? due(e) : 0;
+    if (future) st.up += amt; else if (amt) st.recv += amt; else st.pend++;
   });
   return st;
 }
@@ -444,7 +461,8 @@ function khAmt(st) {
   if (st.recv) p.push(`<span class="chip warn">${ic('money', 's')}Milna baqi ${rs(st.recv)}</span>`);
   if (st.pend) p.push(`<span class="chip warn">${st.pend} ki payment baqi</span>`);
   if (st.owe) p.push(`<span class="chip bad">${ic('money', 's')}Dena baqi ${rs(st.owe)}</span>`);
-  if (!p.length) p.push('<span class="chip ok">Hisab saaf</span>');
+  if (st.up) p.push(`<span class="chip">Aane wala ${rs(st.up)}</span>`);
+  if (!st.recv && !st.pend && !st.owe && !st.up) p.push('<span class="chip ok">Hisab saaf</span>');
   return p.join('');
 }
 function khataList() {
@@ -484,7 +502,7 @@ function khBody(o) {
     else chips.push(ph === 'hold' ? '<span class="chip warn">Hold</span>' : '<span class="chip pri">Pakki</span>');
     const done = hired ? e.hiredPaid : role === 'to' ? e.feePaid : isPaid(e);
     if (!off) chips.push(hired ? (e.hiredFee ? `<span class="chip">Dena ${rs(e.hiredFee)}</span>` : '') : role === 'to' ? (e.crossFee ? `<span class="chip">Crossing Dena ${rs(e.crossFee)}</span>` : '') : crossRecv(e) ? `<span class="chip">Crossing ${rs(e.crossFee)}</span>` : (e.total ? `<span class="chip">Package ${rs(e.total)}${!done && due(e) ? ' · Baqi ' + rs(due(e)) : ''}</span>` : ''));
-    const ck = off ? '' : `<label class="ck"><input type="checkbox" data-pay="${e.id}|${role}" ${done ? 'checked' : ''}><span>${hired || role === 'to' ? 'Maine payment de di' : 'Payment mil gayi'}</span></label>`;
+    const ck = off ? '' : `<label class="ck"><input type="checkbox" data-pay="${e.id}|${role}" ${done ? 'checked' : ''} ${payOK(e) ? '' : 'disabled'}><span>${hired || role === 'to' ? 'Maine payment de di' : 'Payment mil gayi'}${payOK(e) ? '' : ' (event ke baad)'}</span></label>`;
     return `<div class="krow${off ? ' off' : ''}"><div class="kd">${d ? `<b>${d.getDate()}</b><small>${MS[d.getMonth()]}</small>` : ic('cal')}</div><div class="kb2"><div class="t">${esc(titleOf(e))}</div><div class="chips">${chips.join('')}</div>${ck}</div></div>`;
   }).join('');
   return `<div class="chips" style="margin:4px 0 10px">${khAmt(st)}</div>
@@ -634,7 +652,7 @@ function showForm(e, kind) {
     ${extra}
     ${fld('fClient', 'Client ka naam / number', v('client'), `placeholder="Maslan: Ali 0300 1234567" ${A}`)}
     <div class="two">${fld('fTotal', 'Package (Rs)', v('total', '') || '', `inputmode="numeric" placeholder="0" ${A}`)}${fld('fAdvance', 'Advance mila (Rs)', v('advance', '') || '', `inputmode="numeric" placeholder="0" ${A}`)}</div>
-    <label class="ck pay"><input type="checkbox" id="fPaid" ${(e && isPaid(e)) ? 'checked' : ''} ${own ? '' : 'data-paidin="1"'}><span>Payment mil gayi</span></label>
+    <label class="ck pay"><input type="checkbox" id="fPaid" ${(e && isPaid(e)) ? 'checked' : ''} ${(e ? payOK(e) : false) ? '' : 'disabled'} ${own ? '' : 'data-paidin="1"'}><span id="fPaidT">Payment mil gayi</span></label><p class="hint" id="fPaidH" ${(e ? payOK(e) : false) ? 'hidden' : ''}>Ye tick event ki tareekh guzarne ke baad hi lagta hai.</p>
     ${own ? `<div class="row-sw"><div class="tx"><b>Date hold par hai</b><small>Client ka advance aana baqi hai</small></div><label class="sw"><input type="checkbox" id="fHold" ${hold ? 'checked' : ''}><i></i></label></div>
     <div id="holdBox" class="${hold ? '' : 'hidden'}">
       ${fld('fHoldUntil', 'Hold kab tak (aakhri tareekh)', v('holdUntil'), 'type="date"')}
@@ -691,9 +709,9 @@ function showNotifs() {
     <div class="sh-body">${notifs.length ? notifs.map(n => `<button class="nitem${n.read ? '' : ' un'}" data-nopen="${n.id}"><span class="ni t-${n.type}">${ic(NIC[n.type] || 'bell')}</span><span class="nt"><b>${esc(n.text)}</b><small>${fmtStamp(n.createdAt)}</small></span>${n.read ? '' : '<i class="dot"></i>'}</button>`).join('') : empty('bell', 'Abhi koi notification nahi')}</div>`, 'tall');
 }
 
-function pushLocal(title, body, id) {
+function pushLocal(title, body, id, eventId) {
   const LN = Plug('LocalNotifications');
-  if (LN) LN.schedule({ notifications: [{ id: hash(id) % 2000000000, title, body, schedule: { at: new Date(Date.now() + 1500), allowWhileIdle: true }, channelId: 'events' }] }).catch(() => {});
+  if (LN) LN.schedule({ notifications: [{ id: hash(id) % 2000000000, title, body, schedule: { at: new Date(Date.now() + 1500), allowWhileIdle: true }, channelId: 'events', ...(eventId ? { actionTypeId: 'INVITE', extra: { eventId } } : {}) }] }).catch(() => {});
   else toast(body);
 }
 function alertNew() {
@@ -701,7 +719,13 @@ function alertNew() {
   const fresh = notifs.filter(n => !n.read && !shown.has(n.id));
   if (!fresh.length) return;
   fresh.forEach(n => shown.add(n.id)); lsSet('me_nshown', JSON.stringify([...shown].slice(-200)));
-  fresh.slice(0, 5).forEach(n => pushLocal(n.fromName || 'MyEvent', n.text, n.id));
+  fresh.slice(0, 5).forEach(n => { const ev = n.type === 'invite' && events.find(x => x.id === n.eventId); pushLocal(n.fromName || 'MyEvent', n.text, n.id, ev && pendingIn(ev) ? n.eventId : ''); });
+}
+
+async function answerInvite(id, ans) {
+  const e = events.find(x => x.id === id); if (!e) return false;
+  try { await store.save({ ...e, status: ans }); if (sheetOpen()) closeSheet(); toast(ans === 'accepted' ? 'Crossing qubool kar li' : 'Crossing radd kar di'); await notify({ ...e, status: ans }, ans, others(e)); return true; }
+  catch (er) { toast('Nahi hua: ' + (er.message || er)); return false; }
 }
 
 /* ================= save / phase ================= */
@@ -740,7 +764,7 @@ async function saveForm() {
     phase: hold ? 'hold' : (old && phaseOf(old) === 'cancelled' ? 'cancelled' : 'confirmed'),
     holdUntil: hold ? g('fHoldUntil') : '', watchers: watch ? [watch] : [], watchName: g('fWatchName'), watchPhone: g('fWatchPhone'),
     studio: kind === 'received' ? '' : g('fStudio'), crossFee: num(g('fCross')), feePaid: !!($('#fFeePaid') && $('#fFeePaid').checked),
-    paid: !!($('#fPaid') && $('#fPaid').checked), paidBy: old ? old.paidBy || {} : {}, cancelledAt: old ? old.cancelledAt || '' : '',
+    paid: !!($('#fPaid') && $('#fPaid').checked && (!g('fDate') || g('fDate') < today())), paidBy: old ? old.paidBy || {} : {}, cancelledAt: old ? old.cancelledAt || '' : '',
     hiredName: g('fHName'), hiredPhone: g('fHPhone'), hiredFee: num(g('fHFee')), hiredPaid: !!($('#fHPaid') && $('#fHPaid').checked),
     status: kind === 'received' ? 'accepted' : (invite ? (old && old.inviteeEmail === invite ? (old.status || 'pending') : 'pending') : ''),
     createdAt: old ? old.createdAt : new Date().toISOString(), updatedAt: new Date().toISOString()
@@ -960,6 +984,9 @@ function showSettings() {
       ${sec('Mera number')}
       ${fld('sPhone', 'Phone number (doston ko mujhe dhoondne ke liye)', lsGet('me_phone', ''), 'type="tel" inputmode="tel" placeholder="03xx xxxxxxx"')}
       <button class="btn-tonal" data-act="savephone">Number save karo</button>
+      ${sec('Battery aur calendar')}
+      <button class="btn-tonal" data-act="batt">Battery restriction hatao (reminder pakke)</button>
+      <button class="btn-tonal" data-act="calsync" style="margin-top:8px">Invite phone ke calendar mein save: ${lsGet('me_cal', '1') === '1' && lsGet('me_cal_ok') === '1' ? 'ON' : 'OFF (tap karke on karein)'}</button>
       ${sec('App update')}
       <button class="btn-tonal" data-act="upd">Update check karo</button>
       ${sec('Theme')}
@@ -1019,7 +1046,59 @@ async function initNative() {
     await LN.createChannel({ id: 'events', name: 'Event reminders', description: 'Event aur crossing ki yaad-dehani', importance: 4, visibility: 1, vibration: true });
     const p = await LN.checkPermissions();
     if (p.display !== 'granted') await LN.requestPermissions();
+    await LN.registerActionTypes({ types: [{ id: 'INVITE', actions: [{ id: 'accept', title: 'Qubool' }, { id: 'decline', title: 'Radd' }] }] });
+    LN.addListener('localNotificationActionPerformed', async ev => {
+      const id = ev && ev.notification && ev.notification.extra && ev.notification.extra.eventId;
+      if (!id || (ev.actionId !== 'accept' && ev.actionId !== 'decline')) return;
+      for (let i = 0; i < 30 && !events.some(x => x.id === id); i++) await new Promise(r => setTimeout(r, 500));
+      await answerInvite(id, ev.actionId === 'accept' ? 'accepted' : 'declined');
+      try { await LN.cancel({ notifications: [{ id: ev.notification.id }] }); } catch { /* ignore */ }
+    });
   } catch { /* ignore */ }
+  setTimeout(batteryAsk, 6000);
+}
+/* ================= battery ================= */
+async function batteryAsk(force) {
+  const AU = Plug('ApkUpdater'); if (!AU || !AU.isIgnoringBattery) return;
+  try {
+    const r = await AU.isIgnoringBattery(); if (r && r.ignoring) { if (force) toast('Battery pehle se Unrestricted hai'); return; }
+    if (!force && lsGet('me_batt_asked')) return;
+    lsSet('me_batt_asked', '1');
+    if (await ask('Reminder aur notification pakke waqt par aane ke liye battery ko "Unrestricted" karna hota hai, warna Android app band kar deta hai. Abhi allow karein?', 'Haan, allow karo', 'Baad mein')) await AU.requestIgnoreBattery();
+  } catch { /* ignore */ }
+}
+/* ================= mobile calendar ================= */
+let calBusy = false, calT = 0;
+const queueCal = () => { clearTimeout(calT); calT = setTimeout(syncDeviceCalendar, 2500); };
+const calSig = e => [e.date, e.start, e.end, e.title, e.venue, studioOf(e)].join('|');
+async function calEnable(ask1) {
+  const CAL = Plug('CapacitorCalendar'); if (!CAL) return false;
+  if (lsGet('me_cal_ok') === '1') return true;
+  if (ask1 && lsGet('me_cal_ask')) return false;
+  if (ask1) { lsSet('me_cal_ask', '1'); if (!(await ask('Jo invite ya date aap ko mile use phone ke Calendar mein bhi save kar dun (qubool karein ya na karein)?', 'Haan, save karo', 'Nahi'))) return false; }
+  try { await CAL.requestFullCalendarAccess(); lsSet('me_cal_ok', '1'); lsSet('me_cal', '1'); return true; }
+  catch { lsSet('me_cal_ok', '0'); toast('Calendar ki ijazat nahi mili'); return false; }
+}
+async function syncDeviceCalendar() {
+  const CAL = Plug('CapacitorCalendar'); if (!NATIVE || !CAL || !me || calBusy || lsGet('me_cal', '1') !== '1') return;
+  const want = events.filter(e => !isMine(e) && e.date && phaseOf(e) !== 'cancelled');
+  const map = jget('me_calmap', {});
+  if (!want.length && !Object.keys(map).length) return;
+  if (lsGet('me_cal_ok') !== '1' && !(await calEnable(true))) return;
+  calBusy = true;
+  try {
+    const keep = new Set(want.map(e => e.id)), rm = Object.keys(map).filter(k => !keep.has(k) || map[k].sig !== calSig(events.find(x => x.id === k) || {}));
+    for (const k of rm) { try { await CAL.deleteEventsById({ ids: [map[k].id] }); } catch { /* ignore */ } delete map[k]; }
+    for (const e of want) {
+      if (map[e.id]) continue;
+      const d0 = new Date(e.date + 'T' + (e.start || '00:00')), d1 = e.start ? new Date(e.date + 'T' + (e.end || e.start)) : new Date(d0.getTime() + 864e5);
+      if (e.start && d1 <= d0) d1.setTime(d0.getTime() + 2 * 3600e3);
+      const r = await CAL.createEvent({ title: (studioOf(e) ? studioOf(e) + ' - ' : '') + titleOf(e), location: e.venue || '', description: `MyEvent: ${nameOf(e)} ki taraf se${isIn(e) ? ' (invite)' : ' (date ki khabar)'}`, startDate: d0.getTime(), endDate: d1.getTime(), isAllDay: !e.start });
+      if (r && r.id) map[e.id] = { id: r.id, sig: calSig(e) };
+    }
+    lsSet('me_calmap', JSON.stringify(map));
+  } catch (er) { if (/permission|denied/i.test(String((er && er.message) || er))) lsSet('me_cal_ok', '0'); }
+  calBusy = false;
 }
 
 function webReminders() {
@@ -1052,14 +1131,10 @@ async function testNote() {
 /* ================= wiring ================= */
 document.addEventListener('click', async ev => {
   if (ev.target.closest('a[href]')) return;   // tel:, WhatsApp, Map links
-  const t = ev.target.closest('[data-act],[data-ans],[data-ph],[data-open],[data-nopen],[data-day],[data-nav],[data-v],[data-kind],[data-cf],[data-th],[data-pick],[data-kh],[data-stfill]'); if (!t) return;
+  const t = ev.target.closest('[data-act],[data-ans],[data-ph],[data-open],[data-nopen],[data-day],[data-nav],[data-v],[data-kind],[data-cf],[data-th],[data-pick],[data-kh],[data-stfill],[data-stat]'); if (!t) return;
   const d = t.dataset;
   if (!store) return toast('Thora ruken, app tayar ho rahi hai');
-  if (d.ans) {
-    const e = events.find(x => x.id === d.id); if (!e) return;
-    try { await store.save({ ...e, status: d.ans }); if (sheetOpen()) closeSheet(); toast(d.ans === 'accepted' ? 'Crossing qubool kar li' : 'Crossing radd kar di'); await notify({ ...e, status: d.ans }, d.ans, others(e)); } catch (er) { toast('Nahi hua: ' + (er.message || er)); }
-    return;
-  }
+  if (d.ans) return answerInvite(d.id, d.ans);
   if (d.ph) { const e = events.find(x => x.id === d.id); if (e) await setPhase(e, d.ph); return; }
   if (d.act === 'close') return closeSheet();
   if (d.act === 'picker') return showPicker();
@@ -1070,6 +1145,8 @@ document.addEventListener('click', async ev => {
   if (d.act === 'editst') return showStudioForm(d.id);
   if (d.act === 'savest') return saveStudio(d.id);
   if (d.act === 'delst') { if (await ask('Ye khata hata dun? Events wahin rahen ge.', 'Hatao', 'Nahi')) { try { await store.delStudio(d.id); studios = studios.filter(y => y.id !== d.id); closeSheet(); render(); } catch { toast('Nahi hua'); } } return; }
+  if (d.act === 'batt') return batteryAsk(true);
+  if (d.act === 'calsync') { if (lsGet('me_cal', '1') === '1' && lsGet('me_cal_ok') === '1') { lsSet('me_cal', '0'); lsSet('me_cal_ok', '0'); toast('Calendar sync band'); } else { lsSet('me_cal', '1'); lsSet('me_cal_ask', '1'); if (await calEnable(false)) { toast('Calendar sync on'); queueCal(); } } return; }
   if (d.act === 'upd') { toast('Check ho raha hai...'); return checkUpdate(true); }
   if (d.act === 'saveuser') {
     const n = cleanUser($('#sUser').value); if (!n) return toast('Username 3 se 20 harf: a-z, 0-9, . _');
@@ -1100,6 +1177,7 @@ document.addEventListener('click', async ev => {
   if (d.open) { const e = events.find(x => x.id === d.open); if (e) showForm(e); return; }
   if (d.stfill) { const [nid, pid] = d.stfill.split('|'), a = $('#' + nid), b = pid && $('#' + pid); if (a) a.value = d.n; if (b && d.p && !b.value) b.value = d.p; const bx = t.closest('.stchips'); if (bx) bx.innerHTML = ''; if (a) a.dispatchEvent(new Event('input', { bubbles: true })); return; }
   if (d.kh) return showKhata(d.kh);
+  if (d.stat) return showStat(d.stat);
   if (d.day) { calSel = d.day; return render(); }
   if (d.nav) { calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + +d.nav, 1); return render(); }
   if (d.v) return setView(d.v);
@@ -1108,6 +1186,7 @@ document.addEventListener('click', async ev => {
 document.addEventListener('change', async ev => {
   const t = ev.target;
   if (t.id === 'fHold') { $('#holdBox').classList.toggle('hidden', !t.checked); return; }
+  if (t.id === 'fDate') { const pd = $('#fPaid'), ok = !t.value || t.value < today(); if (pd) { pd.disabled = !ok; if (!ok) pd.checked = false; const h = $('#fPaidH'); if (h) h.hidden = ok; } return; }
   if (t.dataset.pay) { const [id, role] = t.dataset.pay.split('|'); return setPay(id, role, t.checked); }
   if (t.dataset.paidin && editing) { const ev = { ...editing, paidBy: { ...(editing.paidBy || {}), [me.email]: t.checked }, updatedAt: new Date().toISOString() }; editing = ev; try { await store.save(ev); } catch { /* ignore */ } return; }
   if (t.dataset.ck === undefined || !editing) return;
@@ -1195,7 +1274,7 @@ function connect(u) {
   unsubE = store.onEvents(l => {
     events = l.map(norm).filter(e => (e.members || []).includes(u.email));
     lsSet('me_ev_' + u.email, JSON.stringify(events));
-    render(); queueSync(); webReminders();
+    render(); queueSync(); webReminders(); queueCal();
   }, er => toast(er && er.code === 'permission-denied' ? 'Database ki ijazat nahi mili. Firestore Rules publish karein.' : 'Data load nahi hua')) || (() => {});
   try { studios = JSON.parse(lsGet('me_st_' + u.email, '[]')) || []; } catch { studios = []; }
   unsubS = (store.onStudios && store.onStudios(l => { studios = l; lsSet('me_st_' + u.email, JSON.stringify(l)); if (view === 'khata') render(); }, () => {})) || (() => {});

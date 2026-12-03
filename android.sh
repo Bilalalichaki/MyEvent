@@ -11,14 +11,17 @@ cat > capacitor.config.json <<'EOF'
   "appId": "com.bilal.myevent",
   "appName": "MyEvent",
   "webDir": "www",
-  "backgroundColor": "#ffffff"
+  "backgroundColor": "#ffffff",
+  "plugins": {
+    "LocalNotifications": { "smallIcon": "ic_stat_myevent", "iconColor": "#1A73E8" }
+  }
 }
 EOF
 
 npm init -y >/dev/null
 npm i @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 \
       @capacitor/local-notifications@7 @capacitor/app@7 @capacitor/status-bar@7 \
-      @capacitor-community/contacts@7
+      @capacitor-community/contacts@7 @ebarooni/capacitor-calendar@7.5.0
 
 # Firebase ko app ke andar bundle karo (internet se load nahi hota, is liye app tez khulti hai)
 (
@@ -37,9 +40,17 @@ npx cap add android
 J=android/app/src/main/java/com/bilal/myevent
 cp ApkUpdaterPlugin.java MainActivity.java "$J/"
 
+# Status bar notification ka chhota icon (calendar-tick), warning wala icon nahi
+mkdir -p android/app/src/main/res/drawable
+cat > android/app/src/main/res/drawable/ic_stat_myevent.xml <<'XML'
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+  <path android:fillColor="#FFFFFFFF" android:pathData="M16.53,11.06L15.47,10l-4.88,4.88l-2.12,-2.12l-1.06,1.06L10.59,17l5.94,-5.94zM19,4h-1V2h-2v2H8V2H6v2H5c-1.11,0 -1.99,0.9 -1.99,2L3,20c0,1.1 0.89,2 2,2h14c1.1,0 2,-0.9 2,-2V6c0,-1.1 -0.9,-2 -2,-2zM19,20H5V9h14v11z"/>
+</vector>
+XML
+
 # Notification, alarm aur contacts ki permissions
 M=android/app/src/main/AndroidManifest.xml
-for p in POST_NOTIFICATIONS USE_EXACT_ALARM SCHEDULE_EXACT_ALARM VIBRATE RECEIVE_BOOT_COMPLETED WAKE_LOCK READ_CONTACTS WRITE_CONTACTS REQUEST_INSTALL_PACKAGES; do
+for p in POST_NOTIFICATIONS USE_EXACT_ALARM SCHEDULE_EXACT_ALARM VIBRATE RECEIVE_BOOT_COMPLETED WAKE_LOCK READ_CONTACTS WRITE_CONTACTS REQUEST_INSTALL_PACKAGES REQUEST_IGNORE_BATTERY_OPTIMIZATIONS READ_CALENDAR WRITE_CALENDAR; do
   if ! grep -q "android.permission.$p" "$M"; then
     sed -i "s#<application#<uses-permission android:name=\"android.permission.$p\" />\n    <application#" "$M"
   fi

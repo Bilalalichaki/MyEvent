@@ -2,7 +2,9 @@ package com.bilal.myevent;
 
 import android.content.Intent;
 import android.net.Uri;
+import android.content.Context;
 import android.os.Build;
+import android.os.PowerManager;
 import android.provider.Settings;
 import androidx.core.content.FileProvider;
 import com.getcapacitor.JSObject;
@@ -99,6 +101,37 @@ public class ApkUpdaterPlugin extends Plugin {
             call.resolve();
         } catch (Exception e) {
             call.reject("Install nahi hua: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void isIgnoringBattery(PluginCall call) {
+        boolean ok = true;
+        if (Build.VERSION.SDK_INT >= 23) {
+            PowerManager pm = (PowerManager) getContext().getSystemService(Context.POWER_SERVICE);
+            ok = pm.isIgnoringBatteryOptimizations(getContext().getPackageName());
+        }
+        JSObject r = new JSObject();
+        r.put("ignoring", ok);
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void requestIgnoreBattery(PluginCall call) {
+        try {
+            Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getContext().getPackageName()));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+            call.resolve();
+        } catch (Exception e) {
+            try {
+                Intent s = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                s.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(s);
+                call.resolve();
+            } catch (Exception e2) {
+                call.reject("Battery setting nahi khuli: " + e2.getMessage());
+            }
         }
     }
 }

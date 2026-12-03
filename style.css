@@ -275,3 +275,5 @@ a.btn-s{display:inline-flex;align-items:center;gap:6px;text-decoration:none;colo
 .stu{display:flex;align-items:center;gap:6px;margin:3px 0 2px;color:var(--on-soft);font-size:13.5px}.stu b{font-weight:700}.stu span{color:var(--muted)}
 .stchips{display:flex;flex-wrap:wrap;gap:6px;margin:-4px 0 10px}.stchips .chip{border:0;font:inherit;font-size:12.5px;cursor:pointer}
 .btn-tonal.bad{color:var(--bad)}
+
+.stat.tap{cursor:pointer;transition:transform .12s}.stat.tap:active{transform:scale(.97)}
