@@ -42,9 +42,9 @@ const IC = {
 const ic = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${IC[n]}"/></svg>`;
 const hydrate = () => document.querySelectorAll('i[data-ic]').forEach(el => { el.outerHTML = ic(el.dataset.ic); });
 
-const MONTHS = ['Janwari', 'Farwari', 'March', 'April', 'May', 'June', 'July', 'August', 'Sitambar', 'Aktoobar', 'Novambar', 'Disambar'];
-const MS = ['Jan', 'Far', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sit', 'Akt', 'Nov', 'Dis'];
-const DAYS = ['Itwar', 'Peer', 'Mangal', 'Budh', 'Jumerat', 'Juma', 'Hafta'];
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const MS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const TYPES = ['Nikah', 'Mehndi', 'Barat', 'Walima', 'Pre-wedding shoot', 'Engagement', 'Bridal portrait', 'Dosra event'];
 const CHECKS = ['Camera + lenses', 'Extra batteries', 'Memory cards', 'Flash / lights', 'Drone', 'Gimbal / video', 'Shot list (couple, family)', 'Ring aur dress details', 'Advance / payment', 'Backup storage'];
 const KINDS = {
@@ -557,7 +557,14 @@ function showPicker() {
 
 const fld = (id, label, val, attrs = '') => `<label class="f"><span>${label}</span><input id="${id}" value="${esc(val)}" ${attrs}></label>`;
 
-const stuChips = (nameId, phoneId) => studios.length ? `<div class="stchips">${studios.map(x => `<button type="button" class="chip pri" data-stfill="${nameId}|${phoneId}" data-n="${esc(x.name)}" data-p="${esc(x.phone || '')}">${esc(x.name)}</button>`).join('')}</div>` : '';
+const stuChips = (nameId, phoneId) => `<div class="stchips" data-sug="${nameId}|${phoneId}"></div>`;
+function showSug(inp) {
+  const box = document.querySelector(`.stchips[data-sug^="${inp.id}|"]`); if (!box) return;
+  const q = inp.value.trim().toLowerCase(), pid = box.dataset.sug.split('|')[1];
+  if (!q) { box.innerHTML = ''; return; }
+  const L = khataData().filter(o => o.name.toLowerCase().includes(q) && o.name.toLowerCase() !== q).slice(0, 6);
+  box.innerHTML = L.map(x => `<button type="button" class="chip pri" data-stfill="${inp.id}|${pid}" data-n="${esc(x.name)}" data-p="${esc(x.phone || '')}">${esc(x.name)}</button>`).join('');
+}
 function person(o, own) {
   const A = own ? '' : 'disabled';
   const W = own ? `data-who="${o.email || ''}|${o.phone}|${o.hint}"` : '';
@@ -823,7 +830,8 @@ async function whoRefresh(hint) {
   }
 }
 let whoT = 0;
-document.addEventListener('input', ev => { const w = ev.target.dataset && ev.target.dataset.who; if (!w) return; clearTimeout(whoT); whoT = setTimeout(() => whoRefresh(w.split('|')[2]), 450); });
+document.addEventListener('input', ev => { if (ev.target.id && ev.target.closest('#sheetBody')) showSug(ev.target);
+   const w = ev.target.dataset && ev.target.dataset.who; if (!w) return; clearTimeout(whoT); whoT = setTimeout(() => whoRefresh(w.split('|')[2]), 450); });
 const whoAll = () => document.querySelectorAll('#sheetBody [data-who]').forEach(el => whoRefresh(el.dataset.who.split('|')[2]));
 
 /* ================= contacts ================= */
@@ -960,7 +968,7 @@ function showSettings() {
       <div class="rem"><div>${ic('bell', 's')}Event se 1 din pehle, subah 9 baje</div><div>${ic('bell', 's')}Event wale din, raat 12 baje</div><div>${ic('bell', 's')}Event wale din, subah 9 baje</div><div>${ic('bell', 's')}Event wale din, dopahar 3 baje</div><div>${ic('hold', 's')}Hold ki aakhri tareekh, subah 9 baje</div></div>
       <button class="btn-tonal" data-act="testnote">Reminder test karo</button>
       <button class="btn-del" data-act="logout">Logout</button>
-      <div class="ver muted">MyEvent 1.4 (build ${window.APP_BUILD || 0}) ${store && store.mode === 'demo' ? '(demo mode)' : ''}</div>
+      <div class="ver muted">MyEvent 1.6 (build ${window.APP_BUILD || 0}) ${store && store.mode === 'demo' ? '(demo mode)' : ''}</div>
     </div>`);
 }
 
@@ -1090,7 +1098,7 @@ document.addEventListener('click', async ev => {
   }
   if (d.cf) { crossF = d.cf; if (d.v) view = 'cross'; return d.v ? setView('cross') : render(); }
   if (d.open) { const e = events.find(x => x.id === d.open); if (e) showForm(e); return; }
-  if (d.stfill) { const [nid, pid] = d.stfill.split('|'), a = $('#' + nid), b = pid && $('#' + pid); if (a) a.value = d.n; if (b && d.p && !b.value) b.value = d.p; if (a) a.dispatchEvent(new Event('input', { bubbles: true })); return; }
+  if (d.stfill) { const [nid, pid] = d.stfill.split('|'), a = $('#' + nid), b = pid && $('#' + pid); if (a) a.value = d.n; if (b && d.p && !b.value) b.value = d.p; const bx = t.closest('.stchips'); if (bx) bx.innerHTML = ''; if (a) a.dispatchEvent(new Event('input', { bubbles: true })); return; }
   if (d.kh) return showKhata(d.kh);
   if (d.day) { calSel = d.day; return render(); }
   if (d.nav) { calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + +d.nav, 1); return render(); }
