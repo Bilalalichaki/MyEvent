@@ -1539,7 +1539,7 @@ $('#btnAuth').onclick = async () => {
   catch (er) { $('#aErr').textContent = AUTH_ERR[er.code] || (er.message || 'Kuch masla hua').replace('Firebase: ', ''); }
   b.disabled = false;
 };
-['aName', 'aStudio', 'aUser', 'aEmail', 'aPass'].forEach(id => $('#' + id).addEventListener('keydown', e => { if (e.key === 'Enter') $('#btnAuth').click(); }));
+['aName', 'aStudio', 'aUser', 'aEmail', 'aPass'].forEach(id => { const el = $('#' + id); if (el) el.addEventListener('keydown', e => { if (e.key === 'Enter') $('#btnAuth').click(); }); });
 
 /* user session (cached UI pehle, server baad mein: tez start) */
 let unsubE = () => {}, unsubN = () => {}, unsubS = () => {}, nativeInit = false;
