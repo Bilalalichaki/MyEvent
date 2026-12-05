@@ -23,6 +23,9 @@ npm i @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 \
       @capacitor/local-notifications@7 @capacitor/app@7 @capacitor/status-bar@7 \
       @capacitor-community/contacts@7 @ebarooni/capacitor-calendar@7.5.0
 
+# Push (FCM): sirf tab jab google-services.json repo mein ho (warna plugin hi nahi lagta, app crash nahi hoti)
+if [ -f google-services.json ]; then npm i @capacitor/push-notifications@7; fi
+
 # Firebase ko app ke andar bundle karo (internet se load nahi hota, is liye app tez khulti hai)
 (
   npm i firebase@10.12.2 esbuild
@@ -63,11 +66,12 @@ done
   npx --yes @capacitor/assets@3 generate --android
 ) || echo "Icon step skip ho gaya"
 
+if [ -f google-services.json ]; then cp google-services.json android/app/google-services.json; echo "FCM: google-services.json laga diya"; else echo "FCM: google-services.json nahi mili, push band"; fi
 npx cap sync android
 
 # Har build ek hi key se sign ho aur versionCode barhe, taake nayi APK purani par update ho jaye
 G=android/app/build.gradle
-sed -i "s/versionCode [0-9]*/versionCode ${GITHUB_RUN_NUMBER:-1}/; s/versionName \"[^\"]*\"/versionName \"1.6.${GITHUB_RUN_NUMBER:-0}\"/" "$G"
+sed -i "s/versionCode [0-9]*/versionCode ${GITHUB_RUN_NUMBER:-1}/; s/versionName \"[^\"]*\"/versionName \"1.8.${GITHUB_RUN_NUMBER:-0}\"/" "$G"
 sed -i "0,/^android {/s//android {\n    signingConfigs {\n        debug {\n            storeFile file('..\/..\/myevent.keystore')\n            storePassword 'myevent123'\n            keyAlias 'myevent'\n            keyPassword 'myevent123'\n        }\n    }/" "$G"
 grep -n "versionCode\|storeFile" "$G"
 
