@@ -820,7 +820,7 @@ function overlap(a, b) {
 
 /* ================= notifications (bell) ================= */
 /* Cloudflare Worker: notification likhne ke baad phone par push bhejne ko kehta hai (app band ho tab bhi) */
-const PUSH_URL = '';
+const PUSH_URL = 'https://myevent-push.bilalalichaki.workers.dev/';
 async function pushPing(ids) {
   if (!PUSH_URL || !store || !store.idToken) return;
   try {
