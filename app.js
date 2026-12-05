@@ -163,6 +163,11 @@ function localStore() {
       set('me_session', email); authCb({ email, name: u.name });
     },
     async signOut() { localStorage.removeItem('me_session'); authCb(null); },
+    async createMember({ name, username, pass, studio, admin }) {
+      const u = get('me_users', {}), email = username + '@member.myevent.app';
+      if (u[email] || Object.keys(u).some(k => u[k].username === username)) throw new Error('Ye username kisi aur ne le liya hai');
+      u[email] = { name, pass, username, studio: studio || '', role: 'member', team: [admin] }; set('me_users', u); return { email, name, username };
+    },
     async setToken() { /* demo mein push nahi */ },
     async idToken() { return null; },
     onEvents(cb) { evCb = cb; emit(); return () => {}; },
@@ -175,7 +180,7 @@ function localStore() {
     async notify(n) { const a = get('me_notifs', []); a.push(n); set('me_notifs', a); emitN(); },
     async markRead(ids) { const a = get('me_notifs', []); a.forEach(n => { if (ids.includes(n.id)) n.read = true; }); set('me_notifs', a); emitN(); },
     async saveProfile(p) { const u = get('me_users', {}); if (u[p.email]) { ['phone', 'studio', 'team'].forEach(k => { if (p[k] !== undefined) u[p.email][k] = p[k]; }); set('me_users', u); } },
-    async getProfile(email) { const x = get('me_users', {})[email]; return x ? { email, name: x.name, phone: x.phone || '', studio: x.studio || '', team: x.team || [], username: x.username || '' } : null; },
+    async getProfile(email) { const x = get('me_users', {})[email]; return x ? { email, name: x.name, phone: x.phone || '', studio: x.studio || '', team: x.team || [], username: x.username || '', role: x.role || '' } : null; },
     async claimUsername(email, name) {
       const u = get('me_users', {}); if (Object.keys(u).some(k => k !== email && u[k].username === name)) throw new Error('Ye username kisi aur ne le liya hai');
       if (u[email]) { u[email].username = name; set('me_users', u); }
@@ -228,6 +233,17 @@ async function firebaseStore() {
       await A.signInWithEmailAndPassword(auth, email, pass);
     },
     async signOut() { await A.signOut(auth); },
+    async createMember({ name, username, pass, studio, admin }) {
+      const t = await F.getDoc(F.doc(db, 'usernames', username)); if (t.exists()) throw new Error('Ye username kisi aur ne le liya hai');
+      const email = username + '@member.myevent.app', sapp = app.initializeApp(firebaseConfig, 'm' + Date.now()), sauth = A.getAuth(sapp), sdb = F.getFirestore(sapp);
+      try {
+        const c = await A.createUserWithEmailAndPassword(sauth, email, pass); await A.updateProfile(c.user, { displayName: name });
+        await F.setDoc(F.doc(sdb, 'users', email), { email, name, username, studio: studio || '', role: 'member', team: [admin] }, { merge: true });
+        await F.setDoc(F.doc(sdb, 'usernames', username), { email });
+        await A.signOut(sauth);
+      } finally { try { await app.deleteApp(sapp); } catch { /* ignore */ } }
+      return { email, name, username };
+    },
     onEvents(cb, errCb) {
       const q = F.query(F.collection(db, 'events'), F.where('members', 'array-contains', mail()));
       return F.onSnapshot(q, s => cb(s.docs.map(d => d.data())), er => errCb && errCb(er));
@@ -483,16 +499,53 @@ function khAmt(st) {
   if (!st.recv && !st.pend && !st.owe && !st.up) p.push('<span class="chip ok">Hisab saaf</span>');
   return p.join('');
 }
+function khRight(st) {
+  const p = [];
+  if (st.recv) p.push(`<span class="kl">Milna baqi</span><b class="warn">${rs(st.recv)}</b>`);
+  if (st.owe) p.push(`<span class="kl">Dena baqi</span><b class="bad">${rs(st.owe)}</b>`);
+  if (!p.length) p.push(st.pend ? `<span class="kl">Payment</span><b class="warn">${st.pend} baqi</b>` : st.up ? `<span class="kl">Aane wala</span><b>${rs(st.up)}</b>` : `<span class="kl">Hisab</span><b class="ok">Saaf</b>`);
+  return p.join('');
+}
+const khMini = st => [st.pend && (st.recv || st.owe) ? `<span class="chip warn">${st.pend} ki payment baqi</span>` : '', st.up && (st.recv || st.owe || st.pend) ? `<span class="chip">Aane wala ${rs(st.up)}</span>` : ''].join('');
 function khataList() {
   const q = qs.khata.trim().toLowerCase();
   const L = khataData().filter(o => !q || o.name.toLowerCase().includes(q));
   if (!L.length) return empty('wallet', q ? 'Koi nateeja nahi mila' : 'Abhi koi khata nahi. Upar &ldquo;Naya khata&rdquo; se studio ka khata banayen, ya event mein studio ka naam likhein, khata khud ban jaye ga.');
   return L.map((o, i) => `<button class="kcard" style="--i:${Math.min(i, 8)}" data-kh="${esc(o.key)}"><span class="avatar sm">${esc(o.name.charAt(0).toUpperCase())}</span>
-    <div class="kb"><b>${esc(o.name)}</b><small>${[...o.roles].map(r => KROLE[r]).join(' · ') || 'Naya khata'} · ${o.st.live} event${o.st.cancel ? ' · ' + o.st.cancel + ' cancel' : ''}</small><div class="chips">${khAmt(o.st)}</div></div><span class="chev">${ic('chev')}</span></button>`).join('');
+    <div class="kb"><b>${esc(o.name)}</b><small>${[...o.roles].map(r => KROLE[r]).join(' · ') || 'Naya khata'} · ${o.st.live} event${o.st.cancel ? ' · ' + o.st.cancel + ' cancel' : ''}</small><div class="chips">${khMini(o.st)}</div></div><div class="kr">${khRight(o.st)}</div></button>`).join('');
+}
+const ACCP = [['month', 'Is mahine'], ['prev', 'Pichla mahina'], ['year', 'Is saal'], ['all', 'Sab']];
+const ymOf = (back = 0) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - back); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+function acct(inP) {
+  const r = { earn: 0, got: 0, cost: 0, paid: 0, n: 0 };
+  events.filter(e => isMine(e) && live(e) && phaseOf(e) !== 'hold' && inP(e)).forEach(e => {
+    r.n++;
+    if (e.kind === 'given') { const c = e.crossFee || 0; r.cost += c; r.paid += e.feePaid ? c : Math.min(e.advance || 0, c); }
+    else { const inc = e.total || e.crossFee || 0; r.earn += inc; r.got += Math.min(inc, got(e)); }
+    hiresOf(e).forEach(h => { r.cost += h.fee || 0; if (h.paid) r.paid += h.fee || 0; });
+  });
+  return r;
 }
 function rKhata() {
   const L = khataData(), tr = L.reduce((x, o) => x + o.st.recv, 0), to = L.reduce((x, o) => x + o.st.owe, 0);
-  return `<div class="stats"><div class="stat"><b style="color:var(--warn)">${rs(tr)}</b><span>Mujhe milna baqi</span></div><div class="stat"><b style="color:var(--bad,#d93025)">${rs(to)}</b><span>Mujhe dena baqi</span></div></div>
+  const p = lsGet('me_accp', 'month'), t = today(), ym = ymOf(0), pm = ymOf(1), yr = t.slice(0, 4);
+  const inP = e => p === 'all' || (!!e.date && (p === 'month' ? e.date.slice(0, 7) === ym : p === 'prev' ? e.date.slice(0, 7) === pm : e.date.slice(0, 4) === yr));
+  const a = acct(inP), profit = a.earn - a.cost, cash = a.got - a.paid;
+  const mons = [5, 4, 3, 2, 1, 0].map(b => { const k = ymOf(b), r = acct(e => !!e.date && e.date.slice(0, 7) === k); return { l: MS[Number(k.slice(5)) - 1], ...r }; });
+  const mx = Math.max(1, ...mons.map(m => Math.max(m.earn, m.cost)));
+  const lbl = (ACCP.find(x => x[0] === p) || ACCP[0])[1];
+  return `<div class="acc-p">${ACCP.map(([k, l]) => `<button data-accp="${k}" class="${p === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="big"><small>MUNAFA (${esc(lbl).toUpperCase()})</small><b>${profit < 0 ? '-' : ''}${rs(Math.abs(profit))}</b><div class="bm"><span>Kamai <b>${rs(a.earn)}</b></span><span>Kharcha <b>${rs(a.cost)}</b></span><span>${a.n} event</span></div></div>
+    <div class="stats s3" style="margin-top:10px">
+      <div class="stat"><b class="sm" style="color:var(--ok)">${rs(a.got)}</b><span>Mil chuka</span></div>
+      <div class="stat"><b class="sm" style="color:var(--warn)">${rs(Math.max(0, a.earn - a.got))}</b><span>Is muddat ka baqi milna</span></div>
+      <div class="stat"><b class="sm" style="color:var(--bad,#d93025)">${rs(a.paid)}</b><span>Maine diya (hire / crossing)</span></div>
+      <div class="stat"><b class="sm">${cash < 0 ? '-' : ''}${rs(Math.abs(cash))}</b><span>Haath mein (mila - diya)</span></div>
+    </div>
+    <div class="bars">${mons.map(m => `<div class="bc"><div class="bp"><i class="a" style="height:${Math.round(m.earn / mx * 100)}%"></i><i class="b" style="height:${Math.round(m.cost / mx * 100)}%"></i></div><small>${m.l}</small></div>`).join('')}</div>
+    <div class="lgd"><span><i style="background:var(--ok)"></i>Kamai</span><span><i style="background:var(--warn)"></i>Kharcha</span><span>pichle 6 mahine</span></div>
+    ${sec('Sab khaton ka baqi')}
+    <div class="stats"><div class="stat"><b style="color:var(--warn)">${rs(tr)}</b><span>Mujhe milna baqi</span></div><div class="stat"><b style="color:var(--bad,#d93025)">${rs(to)}</b><span>Mujhe dena baqi</span></div></div>
     <button class="btn-tonal" data-act="newst" style="margin-top:14px">${ic('add', 's')}Naya khata (studio)</button>
     ${searchBar(qs.khata)}<div id="lst">${khataList()}</div>`;
 }
@@ -545,10 +598,9 @@ const TITLES = { dash: null, cross: 'Crossing', mine: 'Mere events', cal: 'Calen
 let rotI = 0, countNext = true;
 function rotTick(first) {
   if (!me || view !== 'dash') return;
-  const n = new Date(), names = [...new Set([me.name, ...team.map(t => t.name)])].filter(Boolean);
-  const list = names.length > 1 ? names : [me.name, `${DAYS[n.getDay()]}, ${n.getDate()} ${MONTHS[n.getMonth()]}`];
   if (!first) rotI++;
-  const k = list[rotI % list.length], html = `<span class="rot"><i class="live"></i>${esc(k)}${names.length > 1 && k === me.name ? ' <em>(aap)</em>' : ''}</span>`, el = $('#abSub');
+  const role = me.role === 'member' ? 'Member' : 'Admin';
+  const html = rotI % 2 === 0 ? `<span class="rot"><i class="live"></i>${esc(me.name)}</span>` : `<span class="rot"><i class="live"></i><span class="role">${role}</span></span>`, el = $('#abSub');
   if (el && el.dataset.k !== html) { el.dataset.k = html; el.innerHTML = html; }
 }
 function setBar() {
@@ -581,7 +633,7 @@ function countUp() {
 }
 function setView(v) {
   view = v;
-  countNext = true; const el = $('#view'); el.classList.add('enter'); render(); el.scrollTop = 0;
+  countNext = true; const el = $('#view'); el.classList.add('enter'); render(); el.scrollTop = 0; fabShow();
   clearTimeout(setView.t); setView.t = setTimeout(() => el.classList.remove('enter'), 700);
 }
 
@@ -777,7 +829,7 @@ function showForm(e, kind) {
     </div>
     <label class="f"><span>Note</span><textarea id="fNotes" rows="3" placeholder="Khaas hidayat, package, kuch bhi...">${esc(v('notes'))}</textarea></label>
     ${!X ? `<details class="acc"><summary>Photography checklist <span class="cnt" id="ckCnt">${doneN}/${CHECKS.length}</span></summary><div class="cks">${CHECKS.map((c, i) => `<label class="ck"><input type="checkbox" data-ck="${i}" ${checks[c] ? 'checked' : ''}><span>${c}</span></label>`).join('')}</div></details>` : ''}
-    <div class="row-sw"><div class="tx"><b>Reminder</b><small>1 din pehle subah 9 baje, phir event wale din raat 12, subah 9 aur dopahar 3 baje</small></div><label class="sw"><input type="checkbox" id="fRemind" ${e && e.remind === false ? '' : 'checked'}><i></i></label></div>
+    <div class="row-sw"><div class="tx"><b>Reminder</b><small>Settings mein jo waqt chune hain, us hisab se yaad-dehani aaye gi</small></div><label class="sw"><input type="checkbox" id="fRemind" ${e && e.remind === false ? '' : 'checked'}><i></i></label></div>
     <div class="hint" style="margin-top:14px">${team.length ? 'Save karte hi teammates ko notification jaye gi aur ye event un ko bhi nazar aaye ga.' : 'Teammates add karein (Dashboard par Team) to naya event unhen bhi nazar aaye ga aur notification jaye gi.'}</div>
     ${e ? '<button class="btn-del" data-act="del">Dustbin mein daalo</button>' : ''}`;
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${e ? 'Event theek karo' : (X ? 'Nayi crossing' : 'Naya event')}</div><button class="btn-text strong" data-act="save">Save</button></div><div class="sh-body">${body}</div>`, 'tall');
@@ -1019,7 +1071,13 @@ function showTeam() {
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Team (${esc(me.studio || 'studio')})</div></div><div class="sh-body">
     <p class="hint" style="margin-top:0">Jo bhi team ka banda event ya crossing dale ga, baqi sab ko notification jaye gi aur event sab ko nazar aaye ga. Sirf wahi banda usay badal sakta hai jis ne dala.</p>
     ${team.length ? team.map(t => `<div class="tmrow">${avatarOf(t.name)}<div><b>${esc(t.name)}</b><small>${t.username ? '@' + esc(t.username) + ' &middot; ' : ''}${esc(t.email)}</small></div><button class="btn-s tonal" data-act="rmteam" data-id="${esc(t.email)}">Hatao</button></div>`).join('') : empty('person', 'Abhi koi teammate nahi')}
-    ${sec('Naya teammate')}
+    ${sec('Naye member ka login banayen')}
+    <p class="hint" style="margin-top:0">Apne banday ka username aur password yahan se banayen. Wo apni app mein isi se login kare ga aur seedha aap ki team mein hoga.</p>
+    ${fld('mbName', 'Member ka naam', '', 'autocapitalize="words" autocomplete="off"')}
+    ${fld('mbUser', 'Username (a-z, 0-9, . _)', '', 'autocapitalize="none" autocomplete="off" placeholder="maslan: waqas"')}
+    ${fld('mbPass', 'Password (kam az kam 6)', '', 'autocapitalize="none" autocomplete="off"')}
+    <button class="btn-tonal" data-act="mkmember" style="background:var(--primary);color:var(--on-primary)">${ic('add', 's')}Member ka account banao</button>
+    ${sec('Pehle se MyEvent wala teammate')}
     ${fld('tmIn', 'Username, email ya phone (jis ke paas MyEvent hai)', '', 'autocapitalize="none" placeholder="@behan, behan@email.com ya 0300..." data-who="tmIn|tmPh|hTeam"')}
     <input type="hidden" id="tmPh">
     <div class="who hidden" id="who_hTeam"></div><p class="hint" id="hTeam"></p>
@@ -1027,6 +1085,25 @@ function showTeam() {
     <button class="btn-tonal" data-act="addteam" style="background:var(--primary);color:var(--on-primary)">${ic('add', 's')} Team mein add karo</button>
   </div>`, 'tall');
   setTimeout(whoAll, 60);
+}
+async function makeMember() {
+  const name = val('mbName').trim(), user = cleanUser(val('mbUser')), pass = val('mbPass');
+  if (!name) return toast('Member ka naam likhein');
+  if (!user) return toast('Username 3-20 harf ka ho: a-z, 0-9, . ya _');
+  if (pass.length < 6) return toast('Password kam az kam 6 harf ka rakhein');
+  if (!me.studio) return toast('Pehle Settings mein studio ka naam likhein');
+  const b = document.querySelector('[data-act=mkmember]'); if (b) { b.disabled = true; b.textContent = 'Account ban raha hai...'; }
+  try {
+    const m = await store.createMember({ name, username: user, pass, studio: me.studio, admin: { email: me.email, name: me.name, username: lsGet('me_username', '') } });
+    team = [...team, { email: m.email, name: m.name, username: m.username }]; saveTeam();
+    await sendNotif([m.email], 'team_add', `${me.name} ne aap ko ${me.studio} ki team mein add kiya.`, null);
+    syncMembers(); showTeam(); render();
+    ask(`<b>${esc(name)} ka account ban gaya.</b><br>Username: <b>${esc(user)}</b><br>Password: <b>${esc(pass)}</b><br><span class="muted">Ye dono us ko de dein. Wo MyEvent mein isi se login kare ga.</span>`, 'Theek hai', 'Band karo');
+  } catch (er) {
+    if (b) { b.disabled = false; b.textContent = 'Member ka account banao'; }
+    const c = String((er && er.code) || ''), msg = String((er && er.message) || '');
+    toast(/permission/i.test(c + msg) ? 'Firebase Rules publish karein' : c === 'auth/weak-password' ? 'Password kamzor hai' : msg.length < 80 ? msg : 'Account nahi ban saka');
+  }
 }
 async function addTeam() {
   const raw = val('tmIn') || val('tmPh'); if (!raw) return toast('Username, email ya number likhein');
@@ -1181,7 +1258,11 @@ async function checkUpdate(manual) {
     const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest?t=${Date.now()}`, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' });
     if (!r.ok) throw new Error('x');
     const j = await r.json(), n = parseInt(String(j.tag_name || '').replace(/\D/g, ''), 10) || 0;
-    if (n > cur) showUpdate(cur, n, String(j.body || ''));
+    if (n > cur) {
+      let seen = 0; try { seen = Number(localStorage.getItem('me_upd_n') || 0); } catch { /* ignore */ }
+      if (!manual && seen !== n) { try { localStorage.setItem('me_upd_n', String(n)); } catch { /* ignore */ } pushLocal('MyEvent ka naya update aa gaya', 'Update karne ke liye yahan tap karein', 'upd' + n); }
+      showUpdate(cur, n, String(j.body || ''));
+    }
     else if (manual) toast('Aap ke paas sab se naya version hai');
   } catch { if (manual) toast('Update check nahi ho saka. Internet check karein'); }
 }
@@ -1218,10 +1299,12 @@ function showUpdate(cur, n, body) {
 }
 
 /* ================= settings ================= */
+const remChips = () => { const cur = remList(), all = [...new Set([...REM_PRE.map(x => x[0]), ...cur])].sort((a, b) => a - b); return all.map(m => `<button type="button" data-rem="${m}" class="${cur.includes(m) ? 'on' : ''}">${cur.includes(m) ? ic('check', 's') : ''}${remLbl(m)}</button>`).join(''); };
+function remSave(list) { lsSet('me_rem', JSON.stringify(list)); const c = $('#remChips'); if (c) c.innerHTML = remChips(); schedSig = ''; queueSync(); }
 function showSettings() {
   const ini = (me.name || '?').trim().charAt(0).toUpperCase();
   const tb = (k, l) => `<button data-th="${k}" class="${themePref === k ? 'on' : ''}">${l}</button>`;
-  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Account</div></div>
+  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Settings</div></div>
     <div class="sh-body">
       <div class="prof"><div class="avatar big">${esc(ini)}</div><div><b>${esc(me.name)}</b><div class="muted">${esc(me.email)}</div></div></div>
       ${sec('Studio')}
@@ -1242,32 +1325,34 @@ function showSettings() {
       <button class="btn-tonal" data-act="upd">Update check karo</button>
       ${sec('Theme')}
       <div class="seg" id="thSeg" style="margin-top:0">${tb('auto', 'Auto')}${tb('light', 'Light')}${tb('dark', 'Dark')}</div>
-      ${sec('Reminder ka waqt')}
-      <div class="rem"><div>${ic('bell', 's')}Event se 1 din pehle, subah 9 baje</div><div>${ic('bell', 's')}Event wale din, raat 12 baje</div><div>${ic('bell', 's')}Event wale din, subah 9 baje</div><div>${ic('bell', 's')}Event wale din, dopahar 3 baje</div><div>${ic('hold', 's')}Hold ki aakhri tareekh, subah 9 baje</div></div>
+      ${sec('Notification ka waqt')}
+      <p class="hint" style="margin-top:0">Google Calendar ki tarah chunein ke event se kitna pehle yaad-dehani aaye. Jitne chahein chun lein.</p>
+      <div class="remchips" id="remChips">${remChips()}</div>
+      <div class="remadd"><input id="remN" type="number" inputmode="numeric" min="1" max="99" placeholder="30"><select id="remU"><option value="1">minute pehle</option><option value="60">ghante pehle</option><option value="1440">din pehle</option></select><button type="button" class="btn-s fill" data-act="remadd">Add</button></div>
+      <p class="hint">Jis event mein start time nahi, us ka waqt subah 9 baje maana jata hai.</p>
       <button class="btn-tonal" data-act="testnote">Reminder test karo</button>
       <button class="btn-del" data-act="logout">Logout</button>
-      <div class="ver muted">MyEvent 1.8 (build ${window.APP_BUILD || 0}) ${store && store.mode === 'demo' ? '(demo mode)' : ''}</div>
+      <div class="ver muted">MyEvent 1.9 (build ${window.APP_BUILD || 0}) ${store && store.mode === 'demo' ? '(demo mode)' : ''}</div>
     </div>`);
 }
 
 /* ================= reminders ================= */
+const REM_PRE = [[0, 'Event ke waqt'], [10, '10 minute pehle'], [30, '30 minute pehle'], [60, '1 ghanta pehle'], [120, '2 ghante pehle'], [180, '3 ghante pehle'], [720, '12 ghante pehle'], [1440, '1 din pehle'], [2880, '2 din pehle'], [10080, '1 hafta pehle']];
+const remList = () => { try { const a = JSON.parse(lsGet('me_rem', '')); if (Array.isArray(a)) return [...new Set(a.map(Number).filter(n => n >= 0 && n <= 20160))].sort((x, y) => y - x).slice(0, 8); } catch { /* default */ } return [1440, 60]; };
+const remLbl = m => m === 0 ? 'Event ke waqt' : m % 10080 === 0 ? `${m / 10080} hafta pehle` : m % 1440 === 0 ? `${m / 1440} din pehle` : m % 60 === 0 ? `${m / 60} ghanta pehle` : `${m} minute pehle`;
+const remBody = m => m === 0 ? 'Abhi shuru hai' : m === 1440 ? 'Kal ka event' : m > 1440 ? `${Math.round(m / 1440)} din baad event` : `Event ${m % 60 === 0 ? m / 60 + ' ghante' : m + ' minute'} mein`;
 function slots(e) {
   if (!e.date || e.remind === false) return [];
-  const [y, m, d] = e.date.split('-').map(Number);
-  const hold = phaseOf(e) === 'hold';
+  const [y, m, d] = e.date.split('-').map(Number), [sh, sm] = (e.start || '09:00').split(':').map(Number);
+  const base = new Date(y, m - 1, d, sh, sm || 0), hold = phaseOf(e) === 'hold';
   const when = e.start ? ` (${t12(e.start)})` : '', at = e.venue ? ` - ${e.venue}` : '', name = (hold ? 'HOLD: ' : '') + titleOf(e);
-  const out = [
-    { k: 0, at: new Date(y, m - 1, d - 1, 9, 0), title: name, body: `Kal ka event${when}${at}` },
-    { k: 1, at: new Date(y, m - 1, d, 0, 0), title: name, body: `Aaj ka event${when}${at}` },
-    { k: 2, at: new Date(y, m - 1, d, 9, 0), title: name, body: `Aaj ka event${when}${at}` },
-    { k: 3, at: new Date(y, m - 1, d, 15, 0), title: name, body: `Aaj ka event${when}${at}` }
-  ];
-  if (hold && e.holdUntil && canPhase(e)) { const [hy, hm, hd] = e.holdUntil.split('-').map(Number); out.push({ k: 4, at: new Date(hy, hm - 1, hd, 9, 0), title: `Hold ki muddat: ${titleOf(e)}`, body: 'Aaj hold ki aakhri tareekh hai. Done ya Reject karein.' }); }
+  const out = remList().map((min, i) => ({ k: i, at: new Date(base.getTime() - min * 60000), title: name, body: `${remBody(min)}${when}${at}` }));
+  if (hold && e.holdUntil && canPhase(e)) { const [hy, hm, hd] = e.holdUntil.split('-').map(Number); out.push({ k: 9, at: new Date(hy, hm - 1, hd, 9, 0), title: `Hold ki muddat: ${titleOf(e)}`, body: 'Aaj hold ki aakhri tareekh hai. Done ya Reject karein.' }); }
   return out;
 }
 window.__slots = slots;
 const hash = s => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
-const nid = (id, k) => (hash(id) % 400000000) * 5 + k;
+const nid = (id, k) => (hash(id) % 190000000) * 10 + k;
 
 let schedSig = '';
 async function syncNotifications() {
@@ -1338,7 +1423,7 @@ async function batteryAsk(force) {
 /* ================= mobile calendar ================= */
 let calBusy = false, calT = 0;
 const queueCal = () => { clearTimeout(calT); calT = setTimeout(syncDeviceCalendar, 2500); };
-const calSig = e => [e.date, e.start, e.end, e.title, e.venue, studioOf(e), phaseOf(e)].join('|');
+const calSig = e => ['v2', e.date, e.start, e.end, e.title, e.venue, studioOf(e), phaseOf(e)].join('|');
 async function calEnable(ask1) {
   const CAL = Plug('CapacitorCalendar'); if (!CAL) return false;
   if (lsGet('me_cal_ok') === '1') return true;
@@ -1359,7 +1444,7 @@ async function syncDeviceCalendar() {
     for (const k of rm) { try { await CAL.deleteEventsById({ ids: [map[k].id] }); } catch { /* ignore */ } delete map[k]; }
     for (const e of want) {
       if (map[e.id]) continue;
-      const d0 = new Date(e.date + 'T' + (e.start || '00:00')), d1 = e.start ? new Date(e.date + 'T' + (e.end || e.start)) : new Date(d0.getTime() + 864e5);
+      const d0 = new Date(e.date + 'T' + (e.start || '00:00')), d1 = e.start ? new Date(e.date + 'T' + (e.end || e.start)) : new Date(d0.getTime() + 12 * 3600e3);   // sara din: plugin ka end shamil (inclusive) hota hai, isliye usi din
       if (e.start && d1 <= d0) d1.setTime(d0.getTime() + 2 * 3600e3);
       const r = await CAL.createEvent({ title: (phaseOf(e) === 'hold' ? 'HOLD: ' : '') + (studioOf(e) ? studioOf(e) + ' - ' : '') + titleOf(e), location: e.venue || '', description: `MyEvent${isMine(e) ? '' : ' · ' + nameOf(e) + ' ' + (VERB[e.kind] || '')}${e.client ? '\nClient: ' + e.client + (e.clientPhone ? ' ' + e.clientPhone : '') : ''}${e.notes ? '\n' + e.notes : ''}`, startDate: d0.getTime(), endDate: d1.getTime(), isAllDay: !e.start });
       if (r && r.id) map[e.id] = { id: r.id, sig: calSig(e) };
@@ -1399,7 +1484,7 @@ async function testNote() {
 /* ================= wiring ================= */
 document.addEventListener('click', async ev => {
   if (ev.target.closest('a[href]')) return;   // tel:, WhatsApp, Map links
-  const t = ev.target.closest('[data-act],[data-ans],[data-ph],[data-open],[data-nopen],[data-day],[data-nav],[data-v],[data-kind],[data-cf],[data-th],[data-pick],[data-kh],[data-stfill],[data-stat],[data-hap],[data-padd],[data-vfill],[data-xk]'); if (!t) return;
+  const t = ev.target.closest('[data-act],[data-ans],[data-ph],[data-open],[data-nopen],[data-day],[data-nav],[data-v],[data-kind],[data-cf],[data-th],[data-pick],[data-kh],[data-stfill],[data-stat],[data-hap],[data-padd],[data-vfill],[data-xk],[data-rem],[data-accp]'); if (!t) return;
   const d = t.dataset;
   if (!store) return toast('Thora ruken, app tayar ho rahi hai');
   if (d.ans) return answerInvite(d.id, d.ans);
@@ -1407,6 +1492,9 @@ document.addEventListener('click', async ev => {
   if (d.hap) return answerHappened(d.id, d.hap === 'yes');
   if (d.padd) return addProg(d.padd);
   if (d.xk) return setXK(d.xk);
+  if (d.rem !== undefined) { const m = Number(d.rem), cur = remList(); return remSave(cur.includes(m) ? cur.filter(x => x !== m) : [...cur, m].sort((a, b) => b - a)); }
+  if (d.accp) { lsSet('me_accp', d.accp); return render(); }
+  if (d.act === 'remadd') { const n = parseInt(val('remN'), 10), u = parseInt(($('#remU') || {}).value, 10) || 1, m = n * u; if (!(n > 0) || m > 20160) return toast('Sahi number likhein (zyada se zyada 2 hafte)'); const cur = remList(); if (cur.length >= 8 && !cur.includes(m)) return toast('Zyada se zyada 8 yaad-dehaniyan'); $('#remN').value = ''; return remSave([...new Set([...cur, m])].sort((a, b) => b - a)); }
   if (d.vfill) { const inp = $('#fVenue'); if (inp) { inp.value = d.vfill; const ml = $('#mapLink'); if (ml) ml.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(d.vfill); } const b = $('#vSug'); if (b) b.innerHTML = ''; return; }
   if (d.act === 'addprog') return addProg(val('fProgIn'));
   if (d.act === 'rmprog') { readProgs(); FS.programs.splice(+d.i, 1); return drawProgs(); }
@@ -1418,6 +1506,7 @@ document.addEventListener('click', async ev => {
   if (d.act === 'purge') return purgeEv(d.id);
   if (d.act === 'team') return showTeam();
   if (d.act === 'addteam') return addTeam();
+  if (d.act === 'mkmember') return makeMember();
   if (d.act === 'rmteam') return rmTeam(d.id);
   if (d.act === 'savestudio') { const n = val('sStudio'); if (n.length < 2) return toast('Studio ka naam likhein'); await setStudio(n); return toast('Studio ka naam save ho gaya'); }
   if (d.act === 'close') return closeSheet();
@@ -1498,9 +1587,13 @@ $('#view').addEventListener('touchend', e => {
 }, { passive: true });
 
 $('#fab').onclick = () => { if (store) showPicker(); };
+let fabT = 0, fabTop = 0;
+const fabShow = () => { const f = $('#fab'); f.classList.remove('mini'); clearTimeout(fabT); fabT = setTimeout(() => f.classList.add('mini'), 3200); };
+fabShow();
+$('#view').addEventListener('scroll', () => { const f = $('#fab'), t = $('#view').scrollTop; clearTimeout(fabT); if (t > fabTop + 8 && t > 60) f.classList.add('mini'); else if (t < fabTop - 8 || t < 20) f.classList.remove('mini'); fabTop = t; }, { passive: true });
 $('#btnAvatar').onclick = () => { if (store) showSettings(); };
 $('#btnBell').onclick = () => showNotifs();
-setInterval(() => { if (!document.hidden) rotTick(); }, 3000);
+setInterval(() => { if (!document.hidden) rotTick(); }, 5000);
 $('#sheet').addEventListener('click', ev => { if (ev.target.id === 'sheet') closeSheet(); });
 $('#view').addEventListener('scroll', () => $('#appbar').classList.toggle('scrolled', $('#view').scrollTop > 4), { passive: true });
 if (NATIVE) document.addEventListener('contextmenu', e => e.preventDefault());
@@ -1553,7 +1646,7 @@ function showAuth() {
 }
 function showUser(u) {
   const first = !me || me.email !== u.email;
-  me = { ...u, studio: lsGet('me_studio_' + u.email, '') };
+  me = { ...u, studio: lsGet('me_studio_' + u.email, ''), role: lsGet('me_role_' + u.email, 'admin') };
   $('#auth').classList.add('hidden'); $('#app').classList.remove('hidden');
   if (first) {
     team = jget('me_team_' + u.email, []); evSig = '';
@@ -1576,6 +1669,7 @@ async function loadProfile(u) {
   try {
     const p = await store.getProfile(u.email);
     if (p) {
+      if (p.role && p.role !== me.role) { me.role = p.role; lsSet('me_role_' + u.email, p.role); }
       if (p.studio && p.studio !== me.studio) { me.studio = p.studio; lsSet('me_studio_' + u.email, p.studio); }
       if (Array.isArray(p.team) && JSON.stringify(p.team) !== JSON.stringify(team)) { team = p.team; lsSet('me_team_' + u.email, JSON.stringify(team)); }
       if (p.username) lsSet('me_username', p.username);

@@ -328,3 +328,59 @@ a.btn-s{display:inline-flex;align-items:center;gap:6px;text-decoration:none;colo
 .view{scroll-behavior:smooth}
 .btn-tonal{display:flex;align-items:center;justify-content:center;gap:8px}
 .toast{pointer-events:none}
+
+/* ===== v1.9 ===== */
+/* dark mode: hero ka text hamesha saaf */
+.hero,.hero .h-t,.hero .h-m,.hero small{color:#fff}
+.hero small{opacity:.9}
+:root[data-theme=dark] .hero .h-c,.hero .h-c{background:rgba(255,255,255,.22);color:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .hero,:root:not([data-theme=light]) .hero .h-t,:root:not([data-theme=light]) .hero .h-m{color:#fff}:root:not([data-theme=light]) .hero .h-c{background:rgba(255,255,255,.22);color:#fff}}
+/* studio ka naam upar, neeche banda + role (5 sec) */
+.ab-text{display:flex;flex-direction:column}
+.ab-title{order:1}.ab-sub{order:2;margin-top:2px;min-height:20px;font-size:14px}
+.ab-sub .rot{animation:rotIn .5s cubic-bezier(.2,0,0,1) both}
+.rot .role{padding:1px 9px;border-radius:10px;background:var(--primary-soft);color:var(--on-soft);font-size:12px;font-weight:600}
+/* neeche floating nav */
+.view{padding-bottom:calc(170px + var(--bot))}
+.nav{left:12px;right:12px;bottom:calc(10px + var(--bot));padding:7px;border-radius:34px;gap:2px;background:color-mix(in srgb,var(--surface) 80%,transparent);-webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4);box-shadow:0 8px 28px rgba(0,0,0,.28),inset 0 0 0 1px color-mix(in srgb,var(--ink) 9%,transparent)}
+.nav button{padding:7px 2px 6px;border-radius:26px;gap:3px;transition:background .25s,color .25s,transform .15s}
+.nav button:active{transform:scale(.94)}
+.nav .pill{width:auto;height:auto;background:none!important;transform:none!important}
+.nav .on{background:var(--primary-soft);color:var(--on-soft)}
+.nav .on .pill{color:var(--on-soft)}
+.nav button .lbl{font-size:10.5px;font-weight:500;white-space:nowrap}
+.nav .on .lbl{font-weight:700}
+.nav .on .pill svg{animation:pop .35s cubic-bezier(.2,.9,.3,1.4)}
+@keyframes pop{0%{transform:scale(.7)}100%{transform:scale(1)}}
+/* WhatsApp jaisa FAB: khulte hi lamba, phir chota + */
+.fab{bottom:calc(96px + var(--bot));right:18px;height:58px;overflow:hidden;padding:0 20px 0 17px;transition:padding .3s cubic-bezier(.2,0,0,1),gap .3s,transform .15s,box-shadow .2s;border-radius:20px}
+.fab span{display:inline-block;max-width:140px;white-space:nowrap;overflow:hidden;transition:max-width .3s cubic-bezier(.2,0,0,1),opacity .2s}
+.fab.mini{padding:0 17px;gap:0}
+.fab.mini span{max-width:0;opacity:0}
+/* khata */
+.kcard .kr{text-align:right;flex:none;max-width:44%;display:flex;flex-direction:column;gap:3px;align-items:flex-end}
+.kcard .kr .kl{font-size:11px;color:var(--muted);line-height:1.1}
+.kcard .kr b{font-size:16px;font-weight:700;line-height:1.15;white-space:nowrap}
+.kcard .kr .ok{color:var(--ok)}.kcard .kr .warn{color:var(--warn)}.kcard .kr .bad{color:var(--bad,#d93025)}
+.acc-p{display:flex;gap:8px;overflow-x:auto;margin:6px 0 10px;scrollbar-width:none}.acc-p::-webkit-scrollbar{display:none}
+.acc-p button{flex:none;border:0;border-radius:18px;padding:8px 14px;background:var(--surface);color:var(--muted);font-weight:500;font-size:13px;transition:background .2s,color .2s}
+.acc-p button.on{background:var(--primary);color:var(--on-primary)}
+.big{border-radius:24px;padding:18px 20px;background:linear-gradient(135deg,var(--g1),var(--g2));color:#fff;box-shadow:0 8px 24px rgba(26,115,232,.25);animation:rise .4s both}
+.big small{display:block;font-size:12px;letter-spacing:.6px;opacity:.9}.big b{display:block;font-size:30px;font-weight:700;margin:2px 0 8px;letter-spacing:-.5px}
+.big .bm{display:flex;gap:16px;font-size:13px;opacity:.95;flex-wrap:wrap}.big .bm b{display:inline;font-size:13px;margin:0}
+.stats.s3{grid-template-columns:1fr 1fr}
+.stat b.sm{font-size:21px}
+.bars{display:flex;align-items:flex-end;gap:10px;height:112px;margin:8px 0 2px;padding:10px 12px 0;border-radius:20px;background:var(--surface)}
+.bars .bc{flex:1;display:flex;flex-direction:column;align-items:center;gap:5px;height:100%;justify-content:flex-end}
+.bars .bp{display:flex;align-items:flex-end;gap:3px;height:80px;width:100%;justify-content:center}
+.bars i{display:block;width:9px;border-radius:4px 4px 0 0;min-height:2px;transition:height .5s cubic-bezier(.2,0,0,1)}
+.bars i.a{background:var(--ok)}.bars i.b{background:var(--warn)}
+.bars small{font-size:10px;color:var(--muted)}
+.lgd{display:flex;gap:14px;font-size:12px;color:var(--muted);margin:4px 4px 0}.lgd i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px}
+/* settings: reminder times */
+.remchips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.remchips button{border:0;border-radius:16px;padding:9px 14px;background:var(--surface);color:var(--ink);font-size:13px;font-weight:500;display:inline-flex;gap:6px;align-items:center;transition:background .2s,color .2s,transform .12s}
+.remchips button.on{background:var(--primary-soft);color:var(--on-soft);box-shadow:inset 0 0 0 1.5px var(--primary)}
+.remchips button:active{transform:scale(.95)}
+.remadd{display:flex;gap:8px;align-items:center;margin-top:6px}.remadd input{width:84px;flex:none}.remadd select{flex:1;min-width:0;height:54px;border-radius:14px;border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:0 10px;font-size:15px}
+.remadd .btn-s{height:54px;border-radius:14px}
