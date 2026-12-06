@@ -384,3 +384,14 @@ a.btn-s{display:inline-flex;align-items:center;gap:6px;text-decoration:none;colo
 .remchips button:active{transform:scale(.95)}
 .remadd{display:flex;gap:8px;align-items:center;margin-top:6px}.remadd input{width:84px;flex:none}.remadd select{flex:1;min-width:0;height:54px;border-radius:14px;border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:0 10px;font-size:15px}
 .remadd .btn-s{height:54px;border-radius:14px}
+
+#btnAvatar{display:none}
+.navav{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--primary);color:#fff;font-size:12px;font-weight:700}
+.nav button .lbl{font-size:10px}
+.acc-p.kt{margin-top:14px}
+
+.sumr{background:var(--surface-2,var(--surface));border-radius:16px;padding:12px 14px;margin:0 0 10px}
+.sumr .sh{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px}
+.sumr .sg{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.sumr .sg span{font-size:11px;color:var(--muted);display:flex;flex-direction:column;gap:2px}
+.sumr .sg b{font-size:14px;color:var(--ink)}

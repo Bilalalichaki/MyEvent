@@ -386,7 +386,7 @@ function rDash() {
   const tot = mm.reduce((s, e) => s + e.total, 0), adv = mm.reduce((s, e) => s + got(e), 0);
   const stat = (n, l, c, i, k) => `<div class="stat tap s${i}" data-stat="${k}" style="--i:${i}"><b style="color:${c}" data-n="${n}">${n}</b><span>${l}</span></div>`;
   const past = pastQ().length;
-  return `${teamStrip()}<div class="stats">
+  return `<div class="stats">
       ${stat(agenda.filter(e => e.date === t && phaseOf(e) !== 'hold').length, 'Aaj ke events', 'var(--primary)', 0, 'today')}
       ${stat(agenda.filter(e => e.date && e.date >= t && e.date <= wk && phaseOf(e) !== 'hold').length, 'Is hafte ke events', 'var(--ink)', 1, 'week')}
       ${stat(inc.length, 'Meri crossing', 'var(--out)', 2, 'cross')}
@@ -482,11 +482,11 @@ function khStat(o) {
     if (!live(e)) { st.cancel++; return; }
     st.live++;
     const future = !payOK(e);
-    if (role === 'hired') { const h = hiresOf(e)[idx] || {}; if (!h.paid) { if (future) st.up += h.fee || 0; else st.owe += h.fee || 0; } return; }
-    if (role === 'to') { const o2 = Math.max(0, (e.crossFee || 0) - (e.advance || 0)); if (o2 && !e.feePaid) { if (future) st.up += o2; else st.owe += o2; } return; }
+    if (role === 'hired') { const h = hiresOf(e)[idx] || {}; if (!h.paid) st.owe += h.fee || 0; return; }
+    if (role === 'to') { const o2 = Math.max(0, (e.crossFee || 0) - (e.advance || 0)); if (o2 && !e.feePaid) st.owe += o2; return; }
     if (phaseOf(e) === 'hold' || isPaid(e)) return;
     const amt = e.total ? due(e) : (crossRecv(e) ? e.crossFee : 0);
-    if (future) st.up += amt; else if (amt) st.recv += amt; else st.pend++;
+    if (amt) st.recv += amt; else if (!future) st.pend++;
   });
   return st;
 }
@@ -506,10 +506,12 @@ function khRight(st) {
   if (!p.length) p.push(st.pend ? `<span class="kl">Payment</span><b class="warn">${st.pend} baqi</b>` : st.up ? `<span class="kl">Aane wala</span><b>${rs(st.up)}</b>` : `<span class="kl">Hisab</span><b class="ok">Saaf</b>`);
   return p.join('');
 }
+const KTAB = [['all', 'Sab'], ['recv', 'Mujhe milna'], ['owe', 'Mujhe dena']];
 const khMini = st => [st.pend && (st.recv || st.owe) ? `<span class="chip warn">${st.pend} ki payment baqi</span>` : '', st.up && (st.recv || st.owe || st.pend) ? `<span class="chip">Aane wala ${rs(st.up)}</span>` : ''].join('');
 function khataList() {
   const q = qs.khata.trim().toLowerCase();
-  const L = khataData().filter(o => !q || o.name.toLowerCase().includes(q));
+  const kt = lsGet('me_ktab', 'all');
+  const L = khataData().filter(o => (!q || o.name.toLowerCase().includes(q)) && (kt === 'all' || (kt === 'recv' ? o.st.recv > 0 || o.st.pend > 0 : o.st.owe > 0)));
   if (!L.length) return empty('wallet', q ? 'Koi nateeja nahi mila' : 'Abhi koi khata nahi. Upar &ldquo;Naya khata&rdquo; se studio ka khata banayen, ya event mein studio ka naam likhein, khata khud ban jaye ga.');
   return L.map((o, i) => `<button class="kcard" style="--i:${Math.min(i, 8)}" data-kh="${esc(o.key)}"><span class="avatar sm">${esc(o.name.charAt(0).toUpperCase())}</span>
     <div class="kb"><b>${esc(o.name)}</b><small>${[...o.roles].map(r => KROLE[r]).join(' · ') || 'Naya khata'} · ${o.st.live} event${o.st.cancel ? ' · ' + o.st.cancel + ' cancel' : ''}</small><div class="chips">${khMini(o.st)}</div></div><div class="kr">${khRight(o.st)}</div></button>`).join('');
@@ -526,13 +528,19 @@ function acct(inP) {
   });
   return r;
 }
+function showSummary() {
+  const t = today(), wk = ymd(new Date(Date.now() - 6 * 864e5)), yr = t.slice(0, 4);
+  const row = (l, inP) => { const a = acct(inP), pr = a.earn - a.cost; return `<div class="sumr"><div class="sh"><b>${esc(l)}</b><small>${a.n} event</small></div><div class="sg"><span>Kamai<b>${rs(a.earn)}</b></span><span>Kharcha<b>${rs(a.cost)}</b></span><span>Munafa<b style="color:${pr < 0 ? 'var(--bad,#d93025)' : 'var(--ok)'}">${pr < 0 ? '-' : ''}${rs(Math.abs(pr))}</b></span><span>Mil chuka<b>${rs(a.got)}</b></span><span>Baqi milna<b>${rs(Math.max(0, a.earn - a.got))}</b></span><span>Maine diya<b>${rs(a.paid)}</b></span></div></div>`; };
+  const ms = [0, 1, 2, 3, 4, 5].map(b => { const k = ymOf(b); return row(MONTHS[Number(k.slice(5)) - 1] + ' ' + k.slice(0, 4), e => !!e.date && e.date.slice(0, 7) === k); }).join('');
+  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Summary</div></div><div class="sh-body">
+    ${row('Aaj', e => e.date === t)}${row('Pichle 7 din', e => !!e.date && e.date >= wk && e.date <= t)}${row('Is saal (' + yr + ')', e => !!e.date && e.date.slice(0, 4) === yr)}${row('Ab tak sab', () => true)}
+    ${sec('Pichle 6 mahine')}${ms}</div>`, 'tall');
+}
 function rKhata() {
   const L = khataData(), tr = L.reduce((x, o) => x + o.st.recv, 0), to = L.reduce((x, o) => x + o.st.owe, 0);
   const p = lsGet('me_accp', 'month'), t = today(), ym = ymOf(0), pm = ymOf(1), yr = t.slice(0, 4);
   const inP = e => p === 'all' || (!!e.date && (p === 'month' ? e.date.slice(0, 7) === ym : p === 'prev' ? e.date.slice(0, 7) === pm : e.date.slice(0, 4) === yr));
   const a = acct(inP), profit = a.earn - a.cost, cash = a.got - a.paid;
-  const mons = [5, 4, 3, 2, 1, 0].map(b => { const k = ymOf(b), r = acct(e => !!e.date && e.date.slice(0, 7) === k); return { l: MS[Number(k.slice(5)) - 1], ...r }; });
-  const mx = Math.max(1, ...mons.map(m => Math.max(m.earn, m.cost)));
   const lbl = (ACCP.find(x => x[0] === p) || ACCP[0])[1];
   return `<div class="acc-p">${ACCP.map(([k, l]) => `<button data-accp="${k}" class="${p === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="big"><small>MUNAFA (${esc(lbl).toUpperCase()})</small><b>${profit < 0 ? '-' : ''}${rs(Math.abs(profit))}</b><div class="bm"><span>Kamai <b>${rs(a.earn)}</b></span><span>Kharcha <b>${rs(a.cost)}</b></span><span>${a.n} event</span></div></div>
@@ -542,11 +550,11 @@ function rKhata() {
       <div class="stat"><b class="sm" style="color:var(--bad,#d93025)">${rs(a.paid)}</b><span>Maine diya (hire / crossing)</span></div>
       <div class="stat"><b class="sm">${cash < 0 ? '-' : ''}${rs(Math.abs(cash))}</b><span>Haath mein (mila - diya)</span></div>
     </div>
-    <div class="bars">${mons.map(m => `<div class="bc"><div class="bp"><i class="a" style="height:${Math.round(m.earn / mx * 100)}%"></i><i class="b" style="height:${Math.round(m.cost / mx * 100)}%"></i></div><small>${m.l}</small></div>`).join('')}</div>
-    <div class="lgd"><span><i style="background:var(--ok)"></i>Kamai</span><span><i style="background:var(--warn)"></i>Kharcha</span><span>pichle 6 mahine</span></div>
+    <button class="btn-tonal" data-act="summary" style="margin-top:12px">${ic('cal', 's')} Summary (mahina / saal ka poora hisab)</button>
     ${sec('Sab khaton ka baqi')}
     <div class="stats"><div class="stat"><b style="color:var(--warn)">${rs(tr)}</b><span>Mujhe milna baqi</span></div><div class="stat"><b style="color:var(--bad,#d93025)">${rs(to)}</b><span>Mujhe dena baqi</span></div></div>
     <button class="btn-tonal" data-act="newst" style="margin-top:14px">${ic('add', 's')}Naya khata (studio)</button>
+    <div class="acc-p kt">${KTAB.map(([k, l]) => `<button data-ktab="${k}" class="${lsGet('me_ktab', 'all') === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     ${searchBar(qs.khata)}<div id="lst">${khataList()}</div>`;
 }
 function showStudioForm(id) {
@@ -596,18 +604,16 @@ async function setPay(id, role, on, idx) {
 
 const TITLES = { dash: null, cross: 'Crossing', mine: 'Mere events', cal: 'Calendar', khata: 'Khata' };
 let rotI = 0, countNext = true;
-function rotTick(first) {
+function rotTick() {
   if (!me || view !== 'dash') return;
-  if (!first) rotI++;
-  const role = me.role === 'member' ? 'Member' : 'Admin';
-  const html = rotI % 2 === 0 ? `<span class="rot"><i class="live"></i>${esc(me.name)}</span>` : `<span class="rot"><i class="live"></i><span class="role">${role}</span></span>`, el = $('#abSub');
-  if (el && el.dataset.k !== html) { el.dataset.k = html; el.innerHTML = html; }
+  const el = $('#abSub'), h = `<span class="rot"><i class="live"></i>${esc(me.name)}</span>`;
+  if (el && el.dataset.k !== h) { el.dataset.k = h; el.innerHTML = h; }
 }
 function setBar() {
   if (!me) return;
   $('#abTitle').textContent = view === 'dash' ? (me.studio || me.name || 'MyEvent') : TITLES[view];
   if (view === 'dash') rotTick(true); else { const el = $('#abSub'); el.dataset.k = ''; el.textContent = me.studio || ''; }
-  $('#btnAvatar').textContent = (me.name || '?').trim().charAt(0).toUpperCase();
+  const ini = (me.name || '?').trim().charAt(0).toUpperCase(); $('#btnAvatar').textContent = ini; const pa = $('#navAv'); if (pa) pa.textContent = ini;
   updateBell();
 }
 function updateBell() {
@@ -1307,10 +1313,10 @@ function showSettings() {
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Settings</div></div>
     <div class="sh-body">
       <div class="prof"><div class="avatar big">${esc(ini)}</div><div><b>${esc(me.name)}</b><div class="muted">${esc(me.email)}</div></div></div>
+      <button class="btn-tonal" data-act="team">${ic('person', 's')} Team members${team.length ? ': ' + team.length : ''}</button>
       ${sec('Studio')}
       ${fld('sStudio', 'Studio ka naam', me.studio || '', 'placeholder="Maslan: Star Studio" autocomplete="off"')}
       <button class="btn-tonal" data-act="savestudio">Studio ka naam save karo</button>
-      <button class="btn-tonal" data-act="team">${ic('person', 's')} Team (teammates)${team.length ? ': ' + team.length : ''}</button>
       <button class="btn-tonal" data-act="trash">${ic('close', 's')} Dustbin (${trashMine().length})</button>
       ${sec('Mera username')}
       ${fld('sUser', 'Username (doston ko mujhe dhoondne ke liye)', lsGet('me_username', ''), 'autocapitalize="none" placeholder="maslan: bilal.ali"')}
@@ -1484,7 +1490,7 @@ async function testNote() {
 /* ================= wiring ================= */
 document.addEventListener('click', async ev => {
   if (ev.target.closest('a[href]')) return;   // tel:, WhatsApp, Map links
-  const t = ev.target.closest('[data-act],[data-ans],[data-ph],[data-open],[data-nopen],[data-day],[data-nav],[data-v],[data-kind],[data-cf],[data-th],[data-pick],[data-kh],[data-stfill],[data-stat],[data-hap],[data-padd],[data-vfill],[data-xk],[data-rem],[data-accp]'); if (!t) return;
+  const t = ev.target.closest('[data-act],[data-ans],[data-ph],[data-open],[data-nopen],[data-day],[data-nav],[data-v],[data-kind],[data-cf],[data-th],[data-pick],[data-kh],[data-stfill],[data-stat],[data-hap],[data-padd],[data-vfill],[data-xk],[data-rem],[data-accp],[data-ktab]'); if (!t) return;
   const d = t.dataset;
   if (!store) return toast('Thora ruken, app tayar ho rahi hai');
   if (d.ans) return answerInvite(d.id, d.ans);
@@ -1494,6 +1500,7 @@ document.addEventListener('click', async ev => {
   if (d.xk) return setXK(d.xk);
   if (d.rem !== undefined) { const m = Number(d.rem), cur = remList(); return remSave(cur.includes(m) ? cur.filter(x => x !== m) : [...cur, m].sort((a, b) => b - a)); }
   if (d.accp) { lsSet('me_accp', d.accp); return render(); }
+  if (d.ktab) { lsSet('me_ktab', d.ktab); return render(); }
   if (d.act === 'remadd') { const n = parseInt(val('remN'), 10), u = parseInt(($('#remU') || {}).value, 10) || 1, m = n * u; if (!(n > 0) || m > 20160) return toast('Sahi number likhein (zyada se zyada 2 hafte)'); const cur = remList(); if (cur.length >= 8 && !cur.includes(m)) return toast('Zyada se zyada 8 yaad-dehaniyan'); $('#remN').value = ''; return remSave([...new Set([...cur, m])].sort((a, b) => b - a)); }
   if (d.vfill) { const inp = $('#fVenue'); if (inp) { inp.value = d.vfill; const ml = $('#mapLink'); if (ml) ml.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(d.vfill); } const b = $('#vSug'); if (b) b.innerHTML = ''; return; }
   if (d.act === 'addprog') return addProg(val('fProgIn'));
@@ -1504,6 +1511,8 @@ document.addEventListener('click', async ev => {
   if (d.act === 'trash') return showTrash();
   if (d.act === 'restore') return restoreEv(d.id);
   if (d.act === 'purge') return purgeEv(d.id);
+  if (d.act === 'summary') return showSummary();
+  if (d.act === 'profile') return showSettings();
   if (d.act === 'team') return showTeam();
   if (d.act === 'addteam') return addTeam();
   if (d.act === 'mkmember') return makeMember();
