@@ -6,13 +6,14 @@
 <meta name="theme-color" content="#ffffff">
 <meta name="color-scheme" content="light dark">
 <script>try{var t=localStorage.getItem('me_theme')||'auto';var d=t==='dark'||(t==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=d?'dark':'light'}catch(e){}</script>
+<style>html,body{background:#fff}html[data-theme=dark],html[data-theme=dark] body{background:#111418}</style>
 <link rel="manifest" href="manifest.json">
 <title>MyEvent</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
-<div id="boot" class="boot"><div class="mark"><i data-ic="cal"></i></div></div>
+<div id="boot" class="boot"><div class="mark"><i data-ic="cal"></i></div><div class="made">Made by SHeBi-developer</div></div>
 
 <!-- LOGIN -->
 <section id="auth" class="auth hidden">
@@ -31,6 +32,7 @@
   <label class="f"><span>Password</span><input id="aPass" type="password" autocomplete="current-password" placeholder="Kam az kam 6 harf"></label>
   <div id="aErr" class="err"></div>
   <button id="btnAuth" class="btn">Login</button>
+  <div class="made">Made by SHeBi-developer</div>
 </section>
 
 <!-- APP -->
