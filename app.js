@@ -513,14 +513,15 @@ function khRight(st) {
   if (!p.length) p.push(st.pend ? `<span class="kl">Payment</span><b class="warn">${st.pend} baqi</b>` : `<span class="kl">Hisab</span><b class="ok">Saaf</b>`);
   return p.join('');
 }
+const curKt = () => { const v = lsGet('me_ktab', 'studio'); return v === 'hire' || v === 'client' ? v : 'studio'; };
 const KTAB = [['studio', 'Studios'], ['hire', 'Hire'], ['client', 'Clients']];
 const KGRP = { studio: ['from', 'to'], hire: ['hired'], client: ['client'] };
 const khCat = k => { const g = KGRP[k], out = []; for (const o of khataData()) { const items = o.items.filter(x => g.includes(x.role)); if (!items.length && !(k === 'studio' && o.sid && !o.items.length)) continue; out.push({ ...o, items, st: khStat({ items }) }); } return out.sort((a, b) => (b.st.owe + b.st.recv) - (a.st.owe + a.st.recv) || a.name.localeCompare(b.name)); };
 const khBadge = k => khCat(k).filter(o => o.st.recv > 0 || o.st.owe > 0).length;
 const khMini = st => [st.pend && (st.recv || st.owe) ? `<span class="chip warn">${st.pend} ki payment baqi</span>` : '', st.up && (st.recv || st.owe || st.pend) ? `<span class="chip">Aane wala ${rs(st.up)}</span>` : ''].join('');
-const ktabsHtml = () => KTAB.map(([k, l]) => { const n = khBadge(k); return `<button data-ktab="${k}" class="${lsGet('me_ktab', 'studio') === k ? 'on' : ''}">${l}${n ? `<b class="kn">${n}</b>` : ''}</button>`; }).join('');
+const ktabsHtml = () => KTAB.map(([k, l]) => { const n = khBadge(k); return `<button data-ktab="${k}" class="${curKt() === k ? 'on' : ''}">${l}${n ? `<b class="kn">${n}</b>` : ''}</button>`; }).join('');
 function khataList() {
-  const q = qs.khata.trim().toLowerCase(), kt = lsGet('me_ktab', 'studio');
+  const q = qs.khata.trim().toLowerCase(), kt = curKt();
   const L = khCat(kt).filter(o => !q || o.name.toLowerCase().includes(q));
   if (!L.length) return empty('wallet', q ? 'Koi nateeja nahi mila' : kt === 'studio' ? 'Abhi koi studio nahi. Upar "Naya khata" se banayen, ya crossing mein studio ka naam likhein.' : kt === 'hire' ? 'Abhi kisi ko hire nahi kiya. Event mein "Hire" mein naam likhein.' : 'Abhi koi client nahi.');
   return L.map((o, i) => `<button class="kcard" style="--i:${Math.min(i, 8)}" data-kh="${esc(o.key)}"><span class="avatar sm">${esc(o.name.charAt(0).toUpperCase())}</span>
@@ -1602,7 +1603,7 @@ document.addEventListener('input', ev => {
 let tX = 0, tY = 0;
 $('#view').addEventListener('touchstart', e => { tX = e.touches[0].clientX; tY = e.touches[0].clientY; }, { passive: true });
 $('#view').addEventListener('touchend', e => {
-  if (view === 'khata') { const dx = e.changedTouches[0].clientX - tX, dy = e.changedTouches[0].clientY - tY; if (Math.abs(dx) < 60 || Math.abs(dy) > 50) return; const ks = KTAB.map(x => x[0]), c = lsGet('me_ktab', 'studio'), n = ks[Math.max(0, Math.min(ks.length - 1, ks.indexOf(c) + (dx < 0 ? 1 : -1)))]; if (n !== c) { lsSet('me_ktab', n); render(); const l = $('#lst'); if (l) { l.classList.add(dx < 0 ? 'sl' : 'sr'); setTimeout(() => l.classList.remove('sl', 'sr'), 320); } } return; }
+  if (view === 'khata') { const dx = e.changedTouches[0].clientX - tX, dy = e.changedTouches[0].clientY - tY; if (Math.abs(dx) < 60 || Math.abs(dy) > 50) return; const ks = KTAB.map(x => x[0]), c = curKt(), n = ks[Math.max(0, Math.min(ks.length - 1, ks.indexOf(c) + (dx < 0 ? 1 : -1)))]; if (n !== c) { lsSet('me_ktab', n); render(); const l = $('#lst'); if (l) { l.classList.add(dx < 0 ? 'sl' : 'sr'); setTimeout(() => l.classList.remove('sl', 'sr'), 320); } } return; }
   if (view !== 'cal') return;
   const dx = e.changedTouches[0].clientX - tX, dy = e.changedTouches[0].clientY - tY;
   if (Math.abs(dx) < 70 || Math.abs(dy) > 60) return;
