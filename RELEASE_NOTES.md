@@ -1,6 +1,7 @@
-## MyEvent 2.0
-- Naya commercial Studio Pro design, smooth transitions aur swipe-to-close sheets
-- Partner collaboration: dono partners events edit, hold aur delete kar sakte hain + sab teammates ko instant notification
-- Professional Khata: partial payments (Cash/JazzCash/EasyPaisa/Bank), 6-mahine ka cashflow chart, two-way crossing margin, aur WhatsApp statement share
-- Live autocomplete search: Client, Studio, Hire aur Location likhte hi smart suggestions + crew date-clash warning
-- Upcoming aur settled balances ka mukammal hisab (Studios, Hire, Clients)
+## MyEvent 2.1
+- Khata Upgrade: Studios | Hire | Clients tabs top par, alag-alag balance card (Studios se Milna, Clients Remaining, Hire Dena Baqi), aur Summary & Report click sheet
+- Golden Studio / Hire calculation fix: event ki date guzarne aur "Haan, Hua" confirm hone par hi khate mein debit hoga; Hire aur Studio hisab bilkul alag
+- Team Contacts Sync: har partner ke saved contacts & studios auto sync
+- Crossing mein "Maine Di" tab + left/right swipe gesture
+- English aur Roman Urdu language switch (Sign Up aur Settings mein)
+- Admin Signup Approval system (bilalalichaki@gmail.com) aur About BilDevTech (@bilalalichaki)
