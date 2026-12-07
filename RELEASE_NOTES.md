@@ -1,9 +1,6 @@
-## MyEvent 1.9
-- Dark mode mein hero card ka text theek
-- Device calendar hold ab sirf ek din ka
-- Studio ke neeche user ka naam / Admin / Member (har 5 sec)
-- Team members ke apne username/password
-- Floating pill bottom tabs
-- Settings mein notification times (Google Calendar jaisa)
-- Naya event button scroll/khulne ke baad chota + ban jata hai
-- Khata: har row mein baqi milna, crossing ka hisab, kamai/kharcha/munafa summary
+## MyEvent 2.0
+- Naya commercial Studio Pro design, smooth transitions aur swipe-to-close sheets
+- Partner collaboration: dono partners events edit, hold aur delete kar sakte hain + sab teammates ko instant notification
+- Professional Khata: partial payments (Cash/JazzCash/EasyPaisa/Bank), 6-mahine ka cashflow chart, two-way crossing margin, aur WhatsApp statement share
+- Live autocomplete search: Client, Studio, Hire aur Location likhte hi smart suggestions + crew date-clash warning
+- Upcoming aur settled balances ka mukammal hisab (Studios, Hire, Clients)

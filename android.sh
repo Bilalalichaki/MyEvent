@@ -4,6 +4,7 @@ set -euo pipefail
 
 rm -rf www && mkdir www
 cp index.html app.js style.css manifest.json firebase-config.js www/
+cp -r js www/
 echo "window.APP_BUILD=${GITHUB_RUN_NUMBER:-0};" > www/version.js
 
 cat > capacitor.config.json <<'EOF'
@@ -11,9 +12,9 @@ cat > capacitor.config.json <<'EOF'
   "appId": "com.bilal.myevent",
   "appName": "MyEvent",
   "webDir": "www",
-  "backgroundColor": "#ffffff",
+  "backgroundColor": "#f6f5f0",
   "plugins": {
-    "LocalNotifications": { "smallIcon": "ic_stat_myevent", "iconColor": "#1A73E8" }
+    "LocalNotifications": { "smallIcon": "ic_stat_myevent", "iconColor": "#0f766e" }
   }
 }
 EOF
@@ -53,7 +54,7 @@ XML
 
 # Notification, alarm aur contacts ki permissions
 M=android/app/src/main/AndroidManifest.xml
-for p in POST_NOTIFICATIONS USE_EXACT_ALARM SCHEDULE_EXACT_ALARM VIBRATE RECEIVE_BOOT_COMPLETED WAKE_LOCK READ_CONTACTS WRITE_CONTACTS REQUEST_INSTALL_PACKAGES REQUEST_IGNORE_BATTERY_OPTIMIZATIONS READ_CALENDAR WRITE_CALENDAR; do
+for p in POST_NOTIFICATIONS USE_EXACT_ALARM SCHEDULE_EXACT_ALARM VIBRATE RECEIVE_BOOT_COMPLETED WAKE_LOCK READ_CONTACTS WRITE_CONTACTS REQUEST_INSTALL_PACKAGES REQUEST_IGNORE_BATTERY_OPTIMATIONS READ_CALENDAR WRITE_CALENDAR; do
   if ! grep -q "android.permission.$p" "$M"; then
     sed -i "s#<application#<uses-permission android:name=\"android.permission.$p\" />\n    <application#" "$M"
   fi
@@ -71,7 +72,7 @@ npx cap sync android
 
 # Har build ek hi key se sign ho aur versionCode barhe, taake nayi APK purani par update ho jaye
 G=android/app/build.gradle
-sed -i "s/versionCode [0-9]*/versionCode ${GITHUB_RUN_NUMBER:-1}/; s/versionName \"[^\"]*\"/versionName \"1.9.${GITHUB_RUN_NUMBER:-0}\"/" "$G"
+sed -i "s/versionCode [0-9]*/versionCode ${GITHUB_RUN_NUMBER:-1}/; s/versionName \"[^\"]*\"/versionName \"2.0.${GITHUB_RUN_NUMBER:-0}\"/" "$G"
 sed -i "0,/^android {/s//android {\n    signingConfigs {\n        debug {\n            storeFile file('..\/..\/myevent.keystore')\n            storePassword 'myevent123'\n            keyAlias 'myevent'\n            keyPassword 'myevent123'\n        }\n    }/" "$G"
 grep -n "versionCode\|storeFile" "$G"
 

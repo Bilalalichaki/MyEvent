@@ -2,16 +2,19 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Events: sirf wo log jo members mein hain
+    // Events: owner, studio teammates, ya invitee/watchers
     match /events/{id} {
       allow read: if request.auth != null
                   && request.auth.token.email.lower() in resource.data.members;
       allow create: if request.auth != null
                     && request.auth.token.email.lower() == request.resource.data.ownerEmail;
       allow update: if request.auth != null
-                    && request.auth.token.email.lower() in resource.data.members;
+                    && (request.auth.token.email.lower() == resource.data.ownerEmail
+                        || request.auth.token.email.lower() in resource.data.get('teamEmails', [])
+                        || request.auth.token.email.lower() in resource.data.members);
       allow delete: if request.auth != null
-                    && request.auth.token.email.lower() == resource.data.ownerEmail;
+                    && (request.auth.token.email.lower() == resource.data.ownerEmail
+                        || request.auth.token.email.lower() in resource.data.get('teamEmails', []));
     }
 
     // Notifications (bell): bhejne wala likhta hai, jis ko mili sirf wo parhta hai
@@ -30,14 +33,19 @@ service cloud.firestore {
                     && request.auth.token.email.lower() == resource.data.email;
     }
 
-    // Users: contacts se app wale dost dhoondne ke liye (naam, phone)
+    // Studios directory: owner aur studio team members
     match /studios/{id} {
       allow create: if request.auth != null
                     && request.auth.token.email.lower() == request.resource.data.owner;
-      allow read, update, delete: if request.auth != null
-                    && request.auth.token.email.lower() == resource.data.owner;
+      allow read: if request.auth != null
+                  && (request.auth.token.email.lower() == resource.data.owner
+                      || request.auth.token.email.lower() in resource.data.get('teamEmails', []));
+      allow update, delete: if request.auth != null
+                            && (request.auth.token.email.lower() == resource.data.owner
+                                || request.auth.token.email.lower() in resource.data.get('teamEmails', []));
     }
 
+    // Users: authenticated directory lookup & own profile write
     match /users/{email} {
       allow read: if request.auth != null;
       allow write: if request.auth != null

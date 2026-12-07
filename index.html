@@ -1,41 +1,51 @@
 <!doctype html>
-<html lang="ur-Latn" data-theme="light">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#f6f5f0">
 <meta name="color-scheme" content="light dark">
 <script>try{var t=localStorage.getItem('me_theme')||'auto';var d=t==='dark'||(t==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=d?'dark':'light'}catch(e){}</script>
-<style>html,body{background:#fff}html[data-theme=dark],html[data-theme=dark] body{background:#111418}</style>
+<style>html,body{background:#f6f5f0}html[data-theme=dark],html[data-theme=dark] body{background:#0d0f12}</style>
 <link rel="manifest" href="manifest.json">
-<title>MyEvent</title>
+<title>MyEvent — Studio Operations &amp; Ledger</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
-<div id="boot" class="boot"><div class="mark"><i data-ic="cal"></i></div><div class="made">Made by SHeBi-developer</div></div>
-
-<!-- LOGIN -->
-<section id="auth" class="auth hidden">
-  <div class="mark"><i data-ic="cal"></i></div>
-  <h1>MyEvent</h1>
-  <p class="muted">Wedding photography ke events, crossing aur reminders</p>
-  <div id="modeNote" class="note hidden"></div>
-  <div class="seg">
-    <button id="tabIn" class="on">Login</button>
-    <button id="tabUp">Naya account</button>
+<div id="boot" class="boot">
+  <div class="boot-inner">
+    <div class="mark"><i data-ic="aperture"></i></div>
+    <div class="boot-name">MyEvent</div>
+    <div class="boot-sub">Studio Operations &amp; Khata</div>
   </div>
-  <label class="f hidden" id="aNameWrap"><span>Aap ka naam</span><input id="aName" autocomplete="name" placeholder="Maslan: Bilal Ali"></label>
-  <label class="f hidden" id="aStudioWrap"><span>Studio ka naam</span><input id="aStudio" autocapitalize="words" autocomplete="organization" placeholder="Maslan: Star Studio"></label>
-  <label class="f hidden" id="aUserWrap"><span>Username (doston ko dhoondne ke liye)</span><input id="aUser" autocapitalize="none" autocomplete="username" placeholder="maslan: bilal.ali"></label>
-  <label class="f"><span>Email</span><input id="aEmail" type="email" inputmode="email" autocomplete="email" placeholder="name@email.com"></label>
-  <label class="f"><span>Password</span><input id="aPass" type="password" autocomplete="current-password" placeholder="Kam az kam 6 harf"></label>
-  <div id="aErr" class="err"></div>
-  <button id="btnAuth" class="btn">Login</button>
-  <div class="made">Made by SHeBi-developer</div>
+</div>
+
+<!-- LOGIN / SIGNUP -->
+<section id="auth" class="auth hidden">
+  <div class="auth-hero">
+    <div class="mark"><i data-ic="aperture"></i></div>
+    <h1>MyEvent</h1>
+    <p class="muted">Events, third-party crossing, crew hiring aur studio khata — ek jagah.</p>
+  </div>
+  <div id="modeNote" class="note hidden"></div>
+  <div class="auth-card">
+    <div class="seg">
+      <button id="tabIn" class="on">Login</button>
+      <button id="tabUp">Naya Account</button>
+    </div>
+    <label class="f hidden" id="aNameWrap"><span>Aap ka naam</span><input id="aName" autocomplete="name" placeholder="Maslan: Bilal Ali"></label>
+    <label class="f hidden" id="aStudioWrap"><span>Studio ka naam</span><input id="aStudio" autocapitalize="words" autocomplete="organization" placeholder="Maslan: Star Studio"></label>
+    <label class="f hidden" id="aUserWrap"><span>Username (partner / doston ke liye)</span><input id="aUser" autocapitalize="none" autocomplete="username" placeholder="maslan: bilal.ali"></label>
+    <label class="f"><span>Email ya Username</span><input id="aEmail" type="email" inputmode="email" autocomplete="email" placeholder="name@email.com"></label>
+    <label class="f"><span>Password</span><input id="aPass" type="password" autocomplete="current-password" placeholder="Kam az kam 6 harf"></label>
+    <div id="aErr" class="err"></div>
+    <button id="btnAuth" class="btn">Login</button>
+  </div>
+  <div class="auth-foot">Studio Calendar &middot; Crossing Ledger &middot; Crew Payouts</div>
 </section>
 
-<!-- APP -->
+<!-- APP SHELL -->
 <div id="app" class="app hidden">
   <header class="appbar" id="appbar">
     <div class="ab-text">
@@ -43,20 +53,19 @@
       <div class="ab-sub" id="abSub"></div>
     </div>
     <button id="btnBell" class="icon-btn bell" aria-label="Notifications"><i data-ic="bell"></i><b id="bellN" class="badge hidden"></b></button>
-    <button id="btnAvatar" class="avatar" aria-label="Account"></button>
+    <button id="btnAvatar" class="avatar" aria-label="Studio &amp; Settings"></button>
   </header>
 
   <main id="view" class="view"></main>
 
   <button id="fab" class="fab" aria-label="Naya event"><i data-ic="add"></i><span>Naya event</span></button>
 
-  <nav class="nav">
-    <button data-v="dash" class="on"><span class="pill"><i data-ic="home"></i></span><span class="lbl">Dashboard</span></button>
+  <nav class="nav" aria-label="Primary navigation">
+    <button data-v="dash" class="on"><span class="pill"><i data-ic="home"></i></span><span class="lbl">Home</span></button>
     <button data-v="cross"><span class="pill"><i data-ic="swap"></i></span><span class="lbl">Crossing</span></button>
-    <button data-v="mine"><span class="pill"><i data-ic="camera"></i></span><span class="lbl">Mere events</span></button>
+    <button data-v="mine"><span class="pill"><i data-ic="camera"></i></span><span class="lbl">Events</span></button>
     <button data-v="cal"><span class="pill"><i data-ic="calm"></i></span><span class="lbl">Calendar</span></button>
     <button data-v="khata"><span class="pill"><i data-ic="wallet"></i></span><span class="lbl">Khata</span></button>
-    <button data-act="profile"><span class="pill"><b id="navAv" class="navav"></b></span><span class="lbl">Profile</span></button>
   </nav>
 </div>
 
