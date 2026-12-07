@@ -1,11 +1,12 @@
-import { DAYS, MONTHS, MS, esc, fmtDate, fmtStamp, ic, rs, shortDate, t12, telNum, intl, today, ymd } from './utils.js';
+import { MONTHS, MS, esc, fmtDate, fmtStamp, ic, rs, shortDate, t12, telNum, intl, today, ymd } from './utils.js';
+import { ADMIN_EMAIL, tr } from './i18n.js';
 import {
-  VERB, attending, canPhase, countdown, crewOf, crossOutDue, crossOutTotal, due,
+  VERB, attending, canPhase, countdown, crewOf, crossOutDue, crossOutTotal,
   hay, hireDue, hiresOf, incomeDue, incomeTotal, isIn, isMine, isOut, isPaid,
-  isPersonal, isStudioPartner, isTeam, isUp, live, nameOf, pendingIn, phaseOf,
-  sortDesc, sortUp, split, studioOf, svcOf, titleOf
+  isPersonal, isStudioPartner, isTeam, isUp, live, nameOf, payOK, pendingIn,
+  phaseOf, sortDesc, sortUp, split, studioOf, svcOf, titleOf
 } from './model.js';
-import { ACCP, KTAB, acct, khCat, khataData, sixMonthSeries, ymOf } from './ledger.js';
+import { KTAB, khCat, khataBreakdown } from './ledger.js';
 
 export const sec = (t, r = '') => `<div class="sec"><span>${t}</span>${r}</div>`;
 export const empty = (icon, text) => `<div class="empty">${ic(icon, 'big')}<div>${text}</div></div>`;
@@ -20,13 +21,13 @@ export function teamStrip(me, team) {
     <div class="avs">${names.slice(0, 4).map(t => avatarOf(t.name)).join('')}${names.length > 4 ? `<span class="avatar sm">+${names.length - 4}</span>` : ''}</div>
     <div class="tt">
       <b>${esc(me.studio || 'Mera Studio')}</b>
-      <small><i class="live"></i>${team.length ? `${team.length + 1} partners connected · live sync` : 'Partner / teammates add karein'}</small>
+      <small><i class="live"></i>${team.length ? `${team.length + 1} partners · contacts &amp; events synced` : 'Partner / teammates add karein'}</small>
     </div>
     <span class="btn-s tonal">${ic('users', 's')}Team</span>
   </div>`;
 }
 
-function studioTag(e, me, team) {
+function studioTag(e, me) {
   const st = (e.kind === 'given' && !studioOf(e)) ? (e.assigned || '') : studioOf(e);
   if (!st) return '';
   const actor = isMine(e, me) ? 'Aap' : nameOf(e, me);
@@ -70,28 +71,29 @@ export function evItem(e, i = 0, acts = false, past = false, ctx = {}) {
     chips.push(st === 'accepted' ? '<span class="chip ok">Studio ne qubool ki</span>' : st === 'declined' ? '<span class="chip bad">Studio ne radd ki</span>' : '<span class="chip warn">Jawab ka intezar</span>');
   }
 
-  /* Balance chips: both income & crossing/hire payables */
+  const debited = payOK(e);
   if (e.kind === 'given') {
     const outRem = crossOutDue(e), outTot = crossOutTotal(e);
     if (outTot > 0 || e.feePaid) {
-      chips.push(outRem > 0 ? `<span class="chip bad">${ic('money', 's')}Dena ${rs(outRem)}</span>` : `<span class="chip ok">${ic('check', 's')}Studio Ada</span>`);
+      chips.push(outRem > 0 ? `<span class="chip ${debited ? 'bad' : ''}">${ic('money', 's')}${debited ? 'Dena ' : 'Rate '}${rs(outRem)}</span>` : `<span class="chip ok">${ic('check', 's')}Studio Ada</span>`);
     }
     if (e.clientTotal > 0) {
       const inRem = incomeDue(e, me, team);
       const margin = e.clientTotal - outTot;
-      chips.push(inRem > 0 ? `<span class="chip warn">Client Baqi ${rs(inRem)}</span>` : `<span class="chip ok">Client Clear</span>`);
+      chips.push(inRem > 0 ? `<span class="chip ${debited ? 'warn' : ''}">Client ${rs(inRem)}</span>` : `<span class="chip ok">Client Clear</span>`);
       chips.push(`<span class="chip pri">Margin ${rs(margin)}</span>`);
     }
   } else {
     const incTot = incomeTotal(e);
     if (incTot > 0 || isPaid(e, me, team)) {
       const bal = incomeDue(e, me, team);
-      chips.push(bal > 0 ? `<span class="chip warn">${ic('money', 's')}Baqi ${rs(bal)}</span>` : `<span class="chip ok">${ic('check', 's')}Paid</span>`);
+      chips.push(bal > 0 ? `<span class="chip ${debited ? 'warn' : ''}">${ic('money', 's')}${debited ? 'Baqi ' : 'Milna '}${rs(bal)}</span>` : `<span class="chip ok">${ic('check', 's')}Paid</span>`);
     }
   }
 
   const hireRem = hiresOf(e).reduce((s, h, ix) => s + hireDue(e, ix, h), 0);
-  if (hireRem > 0) chips.push(`<span class="chip bad">Hire baqi ${rs(hireRem)}</span>`);
+  if (hireRem > 0) chips.push(`<span class="chip ${debited ? 'bad' : ''}">Hire ${rs(hireRem)}</span>`);
+  if (!debited && ph !== 'hold' && live(e)) chips.push('<span class="chip">Khata: event ke baad</span>');
 
   const btn = [];
   if (acts) {
@@ -104,7 +106,7 @@ export function evItem(e, i = 0, acts = false, past = false, ctx = {}) {
     <div class="lead">${lead}</div>
     <div class="ibody">
       <div class="t">${esc(titleOf(e))}</div>
-      ${studioTag(e, me, team)}
+      ${studioTag(e, me)}
       ${meta.length ? `<div class="m">${meta.join('')}</div>` : ''}
       ${chips.length ? `<div class="chips">${chips.join('')}</div>` : ''}
       ${e.createdAt ? `<div class="stamp">Entry: ${esc(nameOf(e, me))} · ${fmtStamp(e.createdAt)}</div>` : ''}
@@ -125,7 +127,7 @@ function roleLine(e, me, team) {
   } else if (isOut(e, me, team)) {
     b.push(`<span class="mi">${ic('out', 's')}${esc(e.assigned || e.inviteeEmail || 'Studio')} ko cross kiya</span>`);
   } else if (isPersonal(e, me, team)) {
-    b.push(`<span class="mi">${ic('person', 's')}${crew.length ? 'Crew: ' + esc(crew.join(', ')) : 'Apna studio event'}</span>`);
+    b.push(`<span class="mi">${ic('person', 's')}${crew.length ? 'Hire: ' + esc(crew.join(', ')) : 'Apna studio event'}</span>`);
   } else {
     const f = e.fromName || (!isMine(e, me) ? nameOf(e, me) : '');
     b.push(`<span class="mi">${ic('inn', 's')}Crossing${f ? ' · ' + esc(f) : ''}</span>`);
@@ -148,7 +150,7 @@ function agendaRow(e, i, ctx) {
     <div class="lead">${e.start ? hhmm(e.start) : ic('cal')}</div>
     <div class="ibody">
       <div class="t">${esc(titleOf(e))}</div>
-      ${studioTag(e, me, team)}
+      ${studioTag(e, me)}
       <div class="m">${roleLine(e, me, team)}</div>
       ${e.venue ? `<div class="m"><span class="mi">${ic('pin', 's')}${esc(e.venue)}</span></div>` : ''}
       ${c.length ? `<div class="chips">${c.join('')}</div>` : ''}
@@ -168,12 +170,12 @@ function agendaHtml(ctx) {
   const end = ymd(new Date(Date.now() + 7 * 864e5));
   const nx = all.filter(e => e.date > t && e.date <= end).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
   let n = 0;
-  let h = sec('Aaj ka Schedule', `<span class="badge-pill">${td.length} event${td.length === 1 ? '' : 's'}</span>`)
-    + (td.length ? td.map(e => agendaRow(e, n++, ctx)).join('') : empty('check', 'Aaj koi event nahi — din khali hai'));
+  let h = sec(tr('today_schedule'), `<span class="badge-pill">${td.length}</span>`)
+    + (td.length ? td.map(e => agendaRow(e, n++, ctx)).join('') : empty('check', tr('no_today')));
   if (nx.length) {
     const g = {};
     nx.forEach(e => (g[e.date] = g[e.date] || []).push(e));
-    h += sec('Agle 7 Din') + Object.keys(g).map(d => `<div class="dayhd">${fmtDate(d)}</div>` + byTime(g[d]).map(e => agendaRow(e, n++, ctx)).join('')).join('');
+    h += sec(tr('next_7_days')) + Object.keys(g).map(d => `<div class="dayhd">${fmtDate(d)}</div>` + byTime(g[d]).map(e => agendaRow(e, n++, ctx)).join('')).join('');
   }
   return h;
 }
@@ -182,16 +184,15 @@ export const agendaSet = (events, me, team) => events.filter(e => live(e) && (at
 
 export function statItems(k, events, me, team) {
   const t = today(), wk = ymd(new Date(Date.now() + 6 * 864e5)), ag = agendaSet(events, me, team);
-  if (k === 'today') return ['Aaj ke events', sortUp(ag.filter(e => e.date === t && phaseOf(e) !== 'hold'))];
-  if (k === 'week') return ['Is hafte ke events', sortUp(ag.filter(e => e.date && e.date >= t && e.date <= wk && phaseOf(e) !== 'hold'))];
-  if (k === 'cross') return ['Meri crossing', sortUp(events.filter(e => isIn(e, me) && live(e) && phaseOf(e) !== 'hold' && isUp(e)))];
-  return ['Hold par dates', sortUp(events.filter(e => live(e) && phaseOf(e) === 'hold' && isUp(e)))];
+  if (k === 'today') return [tr('today_events'), sortUp(ag.filter(e => e.date === t && phaseOf(e) !== 'hold'))];
+  if (k === 'week') return [tr('this_week'), sortUp(ag.filter(e => e.date && e.date >= t && e.date <= wk && phaseOf(e) !== 'hold'))];
+  if (k === 'cross') return [tr('cross_in'), sortUp(events.filter(e => isIn(e, me) && live(e) && phaseOf(e) !== 'hold' && isUp(e)))];
+  return [tr('hold_dates'), sortUp(events.filter(e => live(e) && phaseOf(e) === 'hold' && isUp(e)))];
 }
 
 function payDueHtml(events, me, team) {
-  const t = today();
   const L = events
-    .filter(e => isStudioPartner(e, me, team) && live(e) && phaseOf(e) !== 'hold' && e.date && e.date <= t && incomeDue(e, me, team) > 0)
+    .filter(e => isStudioPartner(e, me, team) && live(e) && phaseOf(e) !== 'hold' && payOK(e) && incomeDue(e, me, team) > 0)
     .sort((a, b) => (a.date < b.date ? -1 : 1));
   if (!L.length) return '';
   return `<div class="payd">
@@ -206,44 +207,51 @@ function payDueHtml(events, me, team) {
 }
 
 export function rDash(ctx) {
-  const { events, me, team, pastQ, latestUpdate } = ctx;
+  const { events, studios, me, team, pastQ, latestUpdate, pendingUsers = [] } = ctx;
   const t = today(), agenda = agendaSet(events, me, team);
-  const wk = ymd(new Date(Date.now() + 6 * 864e5)), ym = t.slice(0, 7);
+  const wk = ymd(new Date(Date.now() + 6 * 864e5));
   const inc = sortUp(events.filter(e => isIn(e, me) && live(e) && phaseOf(e) !== 'hold' && isUp(e)));
   const holds = sortUp(events.filter(e => live(e) && phaseOf(e) === 'hold' && isUp(e)));
   const pend = events.filter(e => pendingIn(e, me));
   const nx = sortUp(agenda.filter(e => isUp(e) && phaseOf(e) !== 'hold')).find(e => e.date);
-  const ma = acct(events, e => !!e.date && e.date.slice(0, 7) === ym, me, team);
   const past = pastQ().length;
+  const kb = khataBreakdown(events, studios, me, team);
 
   const stat = (n, l, c, i, k) =>
     `<div class="stat tap s${i}" data-stat="${k}" style="--i:${i}"><b style="color:${c}" data-n="${n}">${n}</b><span>${l}</span></div>`;
 
   return `${teamStrip(me, team)}
-    ${latestUpdate ? `<button class="alert upd-ban" data-act="updshow">${ic('rocket')}<span>Naya App Update (Build ${latestUpdate.n}) tayar hai — Download karein</span>${ic('chev')}</button>` : ''}
-    <div class="stats">
-      ${stat(agenda.filter(e => e.date === t && phaseOf(e) !== 'hold').length, 'Aaj ke events', 'var(--primary)', 0, 'today')}
-      ${stat(agenda.filter(e => e.date && e.date >= t && e.date <= wk && phaseOf(e) !== 'hold').length, 'Is hafte', 'var(--ink)', 1, 'week')}
-      ${stat(inc.length, 'Crossing mili', 'var(--out)', 2, 'cross')}
-      ${stat(holds.length, 'Hold dates', 'var(--warn)', 3, 'hold')}
+    <div class="qa-bar">
+      <button class="qa-btn" data-kind="personal">${ic('camera', 's')}<span>${tr('qa_personal')}</span></button>
+      <button class="qa-btn" data-kind="received">${ic('swap', 's')}<span>${tr('qa_cross')}</span></button>
+      <button class="qa-btn" data-v="khata">${ic('wallet', 's')}<span>${tr('qa_khata')}</span></button>
+      <button class="qa-btn" data-v="cal">${ic('calm', 's')}<span>${tr('qa_cal')}</span></button>
     </div>
-    ${past ? `<button class="alert" data-act="pastask">${ic('check')}<span>${past} guzre hue events: Confirm ya Cancel karein</span>${ic('chev')}</button>` : ''}
+    ${me.email === ADMIN_EMAIL && pendingUsers.length ? `<button class="alert upd-ban" data-act="approvals">${ic('users')}<span>${pendingUsers.length} naye account approval ke intezar mein hain</span>${ic('chev')}</button>` : ''}
+    ${latestUpdate ? `<button class="alert upd-ban" data-act="updshow">${ic('rocket')}<span>Update Build ${latestUpdate.n} tayar hai — Download karein</span>${ic('chev')}</button>` : ''}
+    <div class="stats">
+      ${stat(agenda.filter(e => e.date === t && phaseOf(e) !== 'hold').length, tr('today_events'), 'var(--primary)', 0, 'today')}
+      ${stat(agenda.filter(e => e.date && e.date >= t && e.date <= wk && phaseOf(e) !== 'hold').length, tr('this_week'), 'var(--ink)', 1, 'week')}
+      ${stat(inc.length, tr('cross_in'), 'var(--out)', 2, 'cross')}
+      ${stat(holds.length, tr('hold_dates'), 'var(--warn)', 3, 'hold')}
+    </div>
+    ${past ? `<button class="alert" data-act="pastask">${ic('check')}<span>${past} ${tr('past_ask')}</span>${ic('chev')}</button>` : ''}
     ${pend.length ? `<button class="alert" data-v="cross">${ic('bell')}<span>${pend.length} crossing invite ka jawab baqi hai</span>${ic('chev')}</button>` : ''}
     ${payDueHtml(events, me, team)}
     ${nx ? `<div class="hero" data-open="${nx.id}">
-      <div class="hero-top"><small>AGLA EVENT</small><span class="h-c">${ic('clock', 's')}${countdown(nx)}</span></div>
+      <div class="hero-top"><small>${tr('next_event')}</small><span class="h-c">${ic('clock', 's')}${countdown(nx)}</span></div>
       <div class="h-t">${esc(titleOf(nx))}</div>
       <div class="h-m">${fmtDate(nx.date)}${nx.start ? ' · ' + t12(nx.start) : ''}${nx.venue ? ' · ' + esc(nx.venue) : ''}</div>
     </div>` : ''}
     ${agendaHtml(ctx)}
-    ${(ma.earn || ma.cost) ? `<div class="money" data-v="khata">
-      <div class="mh">${ic('wallet', 's')}<span>Is Mahine (${MONTHS[new Date().getMonth()]}) ka Hisab</span><span class="link">Khata &rarr;</span></div>
+    <div class="money" data-v="khata">
+      <div class="mh">${ic('wallet', 's')}<span>${tr('kh_hero_lbl')}</span><span class="link">${tr('nav_khata')} &rarr;</span></div>
       <div class="mg">
-        <div><b>${rs(ma.earn)}</b><span>Kamai</span></div>
-        <div><b style="color:var(--ok)">${rs(ma.got)}</b><span>Mil chuka</span></div>
-        <div><b style="color:var(--warn)">${rs(ma.due)}</b><span>Baqi milna</span></div>
+        <div><b style="color:var(--warn)">${rs(kb.studioRecv)}</b><span>${tr('kh_studio_recv')}</span></div>
+        <div><b style="color:var(--primary)">${rs(kb.clientRecv)}</b><span>${tr('kh_client_rem')}</span></div>
+        <div><b style="color:var(--bad)">${rs(kb.hireOwe)}</b><span>${tr('kh_hire_owe')}</span></div>
       </div>
-    </div>` : ''}
+    </div>
     ${holds.length ? sec('Hold par Dates (Partners Alert)', holds.length > 3 ? '<button class="link" data-v="cross" data-cf="hold">Sab dekho</button>' : '') + list(holds.slice(0, 3), true, ctx) : ''}
     ${sec('Active Crossing (Jahan Jana Hai)', inc.length > 4 ? '<button class="link" data-v="cross">Sab dekho</button>' : '')}
     ${inc.length ? list(inc.slice(0, 4), true, ctx) : empty('swap', 'Abhi koi crossing nahi aayi')}`;
@@ -272,7 +280,7 @@ export function rCross(ctx) {
   const out = events.filter(e => isOut(e, me, team) && live(e)).length;
   const hd = events.filter(e => phaseOf(e) === 'hold' && live(e) && isUp(e)).length;
   const b = (k, l, n) => `<button data-cf="${k}" class="${crossF === k ? 'on' : ''}">${l} (${n})</button>`;
-  return `<div class="seg">${b('in', 'Mili', inn)}${b('out', 'Di', out)}${b('hold', 'Hold', hd)}${b('all', 'Sab', inn + out)}</div>
+  return `<div class="seg">${b('in', tr('tab_mili'), inn)}${b('out', tr('tab_di'), out)}${b('hold', tr('tab_hold'), hd)}${b('all', tr('tab_all'), inn + out)}</div>
     ${searchBar(qs.cross, 'Studio, event ya jagah dhoondein')}
     <div id="lst">${crossList(ctx)}</div>`;
 }
@@ -327,7 +335,7 @@ export function rCal(ctx) {
       <div class="legend">
         <span><i style="background:var(--primary)"></i>Pakki</span>
         <span><i style="background:var(--warn)"></i>Hold</span>
-        <span><i style="background:var(--out)"></i>Crossing Di</span>
+        <span><i style="background:var(--out)"></i>Maine Di</span>
       </div>
       <div class="swipehint">Mahina badalne ke liye swipe karein · Tareekh tap karke event add karein</div>
     </div>
@@ -336,19 +344,17 @@ export function rCal(ctx) {
     ${sec(`${MONTHS[m]} ${y} ke Events (${mon.length})`)}${monHtml}`;
 }
 
-/* ================= Professional Khata View ================= */
+/* ================= Professional Khata View (Top Tabs + Clean Breakdown Hero) ================= */
 function khRight(st) {
   const p = [];
   if (st.recv > 0 && st.owe > 0) {
-    const net = st.recv - st.owe;
-    p.push(`<span class="kl">${net >= 0 ? 'Net Milna' : 'Net Dena'}</span><b class="${net >= 0 ? 'warn' : 'bad'}">${rs(Math.abs(net))}</b>`);
-    p.push(`<small class="ks">L:${rs(st.recv)} · D:${rs(st.owe)}</small>`);
+    p.push(`<span class="kl">Milna / Dena</span><b class="warn">${rs(st.recv)}</b><small class="ks bad">Dena ${rs(st.owe)}</small>`);
   } else if (st.recv > 0) {
     p.push(`<span class="kl">Milna baqi</span><b class="warn">${rs(st.recv)}</b>`);
-    if (st.recvUp > 0 && st.recvDue > 0) p.push(`<small class="ks">Due ${rs(st.recvDue)}</small>`);
   } else if (st.owe > 0) {
     p.push(`<span class="kl">Dena baqi</span><b class="bad">${rs(st.owe)}</b>`);
-    if (st.oweUp > 0 && st.oweDue > 0) p.push(`<small class="ks">Due ${rs(st.oweDue)}</small>`);
+  } else if (st.upcoming > 0) {
+    p.push(`<span class="kl">Upcoming</span><b style="color:var(--primary)">${st.upcoming} event</b>`);
   } else if (st.pend > 0) {
     p.push(`<span class="kl">Rate baqi</span><b class="warn">${st.pend} event</b>`);
   } else {
@@ -357,7 +363,7 @@ function khRight(st) {
   return p.join('');
 }
 
-const roleBadges = roles => [...roles].map(r => r === 'from' ? 'Crossing In' : r === 'to' ? 'Crossing Out' : r === 'hired' ? 'Hire' : 'Client').join(' · ');
+const roleBadges = roles => [...roles].map(r => r === 'from' ? 'Crossing Mili' : r === 'to' ? 'Maine Di' : r === 'hired' ? 'Hire' : 'Client').join(' · ');
 
 export function khataList(ctx) {
   const { events, studios, me, team, qs, curKt } = ctx;
@@ -365,7 +371,7 @@ export function khataList(ctx) {
   const L = khCat(kt, events, studios, me, team).filter(o => !q || o.name.toLowerCase().includes(q) || (o.phone || '').includes(q));
   if (!L.length) {
     return empty('wallet', q ? 'Koi party nahi mili'
-      : kt === 'studio' ? 'Abhi koi studio khata nahi. Crossing banayen ya "+ Naya Khata" dabayen.'
+      : kt === 'studio' ? 'Abhi koi studio khata nahi. Crossing banayen ya "+ Naya Contact" dabayen.'
       : kt === 'hire' ? 'Abhi kisi ko hire nahi kiya. Event mein Hire section mein naam dalen.'
       : kt === 'client' ? 'Abhi koi client khata nahi. Apne Event mein client ka naam aur package dalen.'
       : 'Abhi koi khata entry nahi.');
@@ -374,72 +380,42 @@ export function khataList(ctx) {
     <span class="avatar sm">${esc(o.name.charAt(0).toUpperCase())}</span>
     <div class="kb">
       <b>${esc(o.name)}</b>
-      <small>${esc(roleBadges(o.roles))} · ${o.st.live} event${o.st.cancel ? ' · ' + o.st.cancel + ' cancel' : ''}</small>
+      <small>${esc(roleBadges(o.roles))} · ${o.st.live} event${o.st.upcoming ? ` · ${o.st.upcoming} upcoming` : ''}</small>
     </div>
     <div class="kr">${khRight(o.st)}</div>
   </button>`).join('');
 }
 
-function chartHtml(events, me, team) {
-  const series = sixMonthSeries(events, me, team);
-  const max = Math.max(1, ...series.map(x => Math.max(x.earn, x.cost)));
-  if (!series.some(x => x.earn || x.cost)) return '';
-  return `<div class="chart-card">
-    <div class="ch-head">
-      <span>${ic('chart', 's')} 6-Mahine Cashflow</span>
-      <button class="link" data-act="summary">Full Summary &rarr;</button>
-    </div>
-    <div class="bars">${series.map(s => {
-      const h1 = s.earn ? Math.max(6, Math.round((s.earn / max) * 76)) : 2;
-      const h2 = s.cost ? Math.max(6, Math.round((s.cost / max) * 76)) : 2;
-      return `<div class="bc" title="${esc(s.fullLabel)}: Kamai ${rs(s.earn)}, Kharcha ${rs(s.cost)}">
-        <div class="bp"><i class="a" style="height:${h1}px"></i><i class="b" style="height:${h2}px"></i></div>
-        <small>${s.label}</small>
-      </div>`;
-    }).join('')}</div>
-    <div class="lgd"><span><i style="background:var(--ok)"></i>Kamai (Income)</span><span><i style="background:var(--warn)"></i>Kharcha (Crossing/Hire)</span></div>
-  </div>`;
-}
-
 export function rKhata(ctx) {
-  const { events, studios, me, team, accp, curKt } = ctx;
-  const L = khataData(events, studios, me, team);
-  const tr = L.reduce((x, o) => x + o.st.recv, 0);
-  const to = L.reduce((x, o) => x + o.st.owe, 0);
-  const trDue = L.reduce((x, o) => x + o.st.recvDue, 0);
-  const toDue = L.reduce((x, o) => x + o.st.oweDue, 0);
-
-  const t = today(), ym = ymOf(0), pm = ymOf(1), yr = t.slice(0, 4);
-  const inP = e => accp === 'all' || (!!e.date && (accp === 'month' ? e.date.slice(0, 7) === ym : accp === 'prev' ? e.date.slice(0, 7) === pm : e.date.slice(0, 4) === yr));
-  const a = acct(events, inP, me, team);
-  const profit = a.earn - a.cost;
-  const lbl = (ACCP.find(x => x[0] === accp) || ACCP[0])[1];
+  const { events, studios, me, team, curKt } = ctx;
+  const kb = khataBreakdown(events, studios, me, team);
+  const totalRecv = kb.studioRecv + kb.clientRecv;
 
   const badgeN = k => khCat(k, events, studios, me, team).filter(o => o.st.recv > 0 || o.st.owe > 0).length;
   const ktabs = KTAB.map(([k, l]) => {
+    const label = k === 'studio' ? tr('kh_studios') : k === 'hire' ? tr('kh_hire') : k === 'client' ? tr('kh_clients') : tr('kh_all');
     const n = badgeN(k);
-    return `<button data-ktab="${k}" class="${curKt === k ? 'on' : ''}">${l}${n ? `<b class="kn">${n}</b>` : ''}</button>`;
+    return `<button data-ktab="${k}" class="${curKt === k ? 'on' : ''}">${label}${n ? `<b class="kn">${n}</b>` : ''}</button>`;
   }).join('');
 
-  return `<div class="acc-p">${ACCP.map(([k, l]) => `<button data-accp="${k}" class="${accp === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-    <div class="big">
-      <div class="big-top"><small>NET MUNAFA (${esc(lbl).toUpperCase()})</small><button class="big-btn" data-act="summary">${ic('chart', 's')}Summary</button></div>
-      <b>${profit < 0 ? '-' : ''}${rs(Math.abs(profit))}</b>
-      <div class="bm"><span>Kamai <b>${rs(a.earn)}</b></span><span>Kharcha <b>${rs(a.cost)}</b></span><span>${a.n} events</span></div>
+  return `<div class="ktabs top" id="ktabs">${ktabs}</div>
+    <div class="big kh-hero">
+      <div class="big-top">
+        <small>${tr('kh_hero_lbl')}</small>
+        <button class="big-btn" data-act="summary">${ic('chart', 's')}${tr('kh_summary_btn')}</button>
+      </div>
+      <b>${rs(totalRecv)}</b>
+      <div class="kh-hero-grid">
+        <div><span>${tr('kh_studio_recv')}</span><b style="color:#fde68a">${rs(kb.studioRecv)}</b></div>
+        <div><span>${tr('kh_client_rem')}</span><b style="color:#a7f3d0">${rs(kb.clientRecv)}</b></div>
+        <div><span>${tr('kh_hire_owe')}</span><b style="color:#fecdd3">${rs(kb.hireOwe)}</b></div>
+      </div>
+      ${kb.studioOwe > 0 ? `<div class="kh-hero-foot">Studios ko Dena Baqi (Maine Di): <b>${rs(kb.studioOwe)}</b></div>` : ''}
+      ${kb.upcomingCount > 0 ? `<div class="kh-hero-foot">${kb.upcomingCount} upcoming event(s) — date guzarne ke baad khate mein debit honge</div>` : ''}
     </div>
-    <div class="stats s3" style="margin-top:10px">
-      <div class="stat"><b class="sm" style="color:var(--ok)">${rs(a.got)}</b><span>Mil chuka</span></div>
-      <div class="stat"><b class="sm" style="color:var(--warn)">${rs(a.due)}</b><span>Baqi milna (${esc(lbl)})</span></div>
-      <div class="stat"><b class="sm" style="color:var(--bad)">${rs(a.paid)}</b><span>Maine diya</span></div>
-      <div class="stat"><b class="sm">${rs(a.owe)}</b><span>Dena baqi (${esc(lbl)})</span></div>
+    <div class="kh-toolbar">
+      ${searchBar(ctx.qs.khata, 'Studio, hire ya client dhoondein')}
+      <button class="btn-s fill kh-add-btn" data-act="newst">${ic('add', 's')}Naya</button>
     </div>
-    ${chartHtml(events, me, team)}
-    ${sec('Kul Open Balances (Sab Events)', `<button class="link" data-act="newst">${ic('add', 's')}Naya Khata</button>`)}
-    <div class="stats">
-      <div class="stat"><b style="color:var(--warn)">${rs(tr)}</b><span>Total Milna Baqi${trDue < tr ? ` (Due: ${rs(trDue)})` : ''}</span></div>
-      <div class="stat"><b style="color:var(--bad)">${rs(to)}</b><span>Total Dena Baqi${toDue < to ? ` (Due: ${rs(toDue)})` : ''}</span></div>
-    </div>
-    <div class="ktabs" id="ktabs">${ktabs}</div>
-    ${searchBar(ctx.qs.khata, 'Studio, crew ya client ka naam dhoondein')}
     <div id="lst">${khataList(ctx)}</div>`;
 }

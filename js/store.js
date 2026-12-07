@@ -1,11 +1,12 @@
 import { firebaseConfig } from '../firebase-config.js';
 import { normPhone } from './utils.js';
+import { ADMIN_EMAIL } from './i18n.js';
 
 export function localStore() {
   const get = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
   const set = (k, v) => localStorage.setItem(k, JSON.stringify(v));
-  let authCb = () => {}, evCb = () => {}, nCb = () => {}, sCb = () => {};
-  const skey = () => 'me_studios_' + (localStorage.getItem('me_session') || '');
+  let authCb = () => {}, evCb = () => {}, nCb = () => {}, sCb = () => {}, pCb = () => {};
+  const skey = () => 'me_studios_shared';
   const emitS = () => sCb(get(skey(), []));
   const emit = () => evCb(get('me_events', []));
   const emitN = () => nCb(get('me_notifs', []));
@@ -21,7 +22,8 @@ export function localStore() {
       const u = get('me_users', {});
       if (u[email]) throw new Error('Ye email pehle se mojood hai');
       if (username && Object.keys(u).some(k => u[k].username === username)) throw new Error('Ye username kisi aur ne le liya hai');
-      u[email] = { name, pass, username: username || '', studio: studio || '' };
+      const status = email === ADMIN_EMAIL ? 'approved' : 'pending';
+      u[email] = { name, pass, username: username || '', studio: studio || '', status, createdAt: new Date().toISOString() };
       set('me_users', u); set('me_session', email);
       authCb({ email, name });
     },
@@ -40,7 +42,7 @@ export function localStore() {
     async createMember({ name, username, pass, studio, admin }) {
       const u = get('me_users', {}), email = username + '@member.myevent.app';
       if (u[email] || Object.keys(u).some(k => u[k].username === username)) throw new Error('Ye username kisi aur ne le liya hai');
-      u[email] = { name, pass, username, studio: studio || '', role: 'member', team: [admin] };
+      u[email] = { name, pass, username, studio: studio || '', role: 'member', status: 'approved', team: [admin] };
       set('me_users', u);
       return { email, name, username };
     },
@@ -68,13 +70,27 @@ export function localStore() {
     async saveProfile(p) {
       const u = get('me_users', {});
       if (u[p.email]) {
-        ['phone', 'studio', 'team'].forEach(k => { if (p[k] !== undefined) u[p.email][k] = p[k]; });
+        ['phone', 'studio', 'team', 'lang', 'status'].forEach(k => { if (p[k] !== undefined) u[p.email][k] = p[k]; });
         set('me_users', u);
       }
     },
     async getProfile(email) {
       const x = get('me_users', {})[email];
-      return x ? { email, name: x.name, phone: x.phone || '', studio: x.studio || '', team: x.team || [], username: x.username || '', role: x.role || '' } : null;
+      return x ? { email, name: x.name, phone: x.phone || '', studio: x.studio || '', team: x.team || [], username: x.username || '', role: x.role || '', status: x.status || 'approved', lang: x.lang || '' } : null;
+    },
+    onProfile(email, cb) {
+      pCb = cb;
+      this.getProfile(email).then(p => p && cb(p));
+      return () => { pCb = () => {}; };
+    },
+    async listPendingUsers() {
+      const u = get('me_users', {});
+      return Object.entries(u).filter(([, x]) => x.status === 'pending').map(([email, x]) => ({ email, ...x }));
+    },
+    async setUserStatus(email, status) {
+      const u = get('me_users', {});
+      if (u[email]) { u[email].status = status; set('me_users', u); }
+      if (pCb) pCb({ email, ...u[email] });
     },
     async claimUsername(email, name) {
       const u = get('me_users', {});
@@ -125,7 +141,13 @@ export async function firebaseStore() {
       pendingName = name;
       const c = await A.createUserWithEmailAndPassword(auth, email, pass);
       await A.updateProfile(c.user, { displayName: name });
-      try { await this.saveProfile({ email, name, studio: studio || '' }); } catch { /* retry later */ }
+      const status = email === ADMIN_EMAIL ? 'approved' : 'pending';
+      try {
+        await F.setDoc(F.doc(db, 'users', email), {
+          email, name, studio: studio || '', status,
+          createdAt: new Date().toISOString()
+        }, { merge: true });
+      } catch { /* retry later */ }
       if (username) { try { await this.claimUsername(email, username); } catch { /* retry later */ } }
     },
     async claimUsername(email, name) {
@@ -151,7 +173,7 @@ export async function firebaseStore() {
       try {
         const c = await A.createUserWithEmailAndPassword(sauth, email, pass);
         await A.updateProfile(c.user, { displayName: name });
-        await F.setDoc(F.doc(sdb, 'users', email), { email, name, username, studio: studio || '', role: 'member', team: [admin] }, { merge: true });
+        await F.setDoc(F.doc(sdb, 'users', email), { email, name, username, studio: studio || '', role: 'member', status: 'approved', team: [admin] }, { merge: true });
         await F.setDoc(F.doc(sdb, 'usernames', username), { email });
         await A.signOut(sauth);
       } finally {
@@ -163,9 +185,18 @@ export async function firebaseStore() {
       const q = F.query(F.collection(db, 'events'), F.where('members', 'array-contains', mail()));
       return F.onSnapshot(q, s => cb(s.docs.map(d => d.data())), er => errCb && errCb(er));
     },
+    /* Sync studios across BOTH owner AND studio teammates */
     onStudios(cb, errCb) {
-      const q = F.query(F.collection(db, 'studios'), F.where('owner', '==', mail()));
-      return F.onSnapshot(q, s => cb(s.docs.map(d => d.data())), er => errCb && errCb(er));
+      const ownMap = new Map(), teamMap = new Map();
+      const emitMerged = () => {
+        const merged = new Map([...ownMap, ...teamMap]);
+        cb([...merged.values()]);
+      };
+      const q1 = F.query(F.collection(db, 'studios'), F.where('owner', '==', mail()));
+      const q2 = F.query(F.collection(db, 'studios'), F.where('teamEmails', 'array-contains', mail()));
+      const u1 = F.onSnapshot(q1, s => { ownMap.clear(); s.docs.forEach(d => ownMap.set(d.id, d.data())); emitMerged(); }, er => errCb && errCb(er));
+      const u2 = F.onSnapshot(q2, s => { teamMap.clear(); s.docs.forEach(d => teamMap.set(d.id, d.data())); emitMerged(); }, () => {});
+      return () => { try { u1(); } catch {} try { u2(); } catch {} };
     },
     async saveStudio(x) { await F.setDoc(F.doc(db, 'studios', x.id), x); },
     async delStudio(id) { await F.deleteDoc(F.doc(db, 'studios', id)); },
@@ -179,7 +210,7 @@ export async function firebaseStore() {
     async markRead(ids) { await Promise.all(ids.map(id => F.updateDoc(F.doc(db, 'notifs', id), { read: true }))); },
     async saveProfile(p) {
       const d = { email: p.email };
-      ['name', 'phone', 'studio', 'team'].forEach(k => { if (p[k] !== undefined) d[k] = p[k]; });
+      ['name', 'phone', 'studio', 'team', 'lang', 'status'].forEach(k => { if (p[k] !== undefined) d[k] = p[k]; });
       await F.setDoc(F.doc(db, 'users', p.email), d, { merge: true });
     },
     async idToken() { return auth.currentUser ? auth.currentUser.getIdToken() : null; },
@@ -189,6 +220,16 @@ export async function firebaseStore() {
     async getProfile(email) {
       const x = await F.getDoc(F.doc(db, 'users', email));
       return x.exists() ? x.data() : null;
+    },
+    onProfile(email, cb) {
+      return F.onSnapshot(F.doc(db, 'users', email), s => { if (s.exists()) cb(s.data()); }, () => {});
+    },
+    async listPendingUsers() {
+      const s = await F.getDocs(F.query(F.collection(db, 'users'), F.where('status', '==', 'pending')));
+      return s.docs.map(d => d.data());
+    },
+    async setUserStatus(email, status, adminEmail) {
+      await F.setDoc(F.doc(db, 'users', email), { status, approvedBy: adminEmail, approvedAt: new Date().toISOString() }, { merge: true });
     },
     async findUser({ email, phone, username }) {
       if (username) {

@@ -37,7 +37,7 @@ export const phaseOf = e => e.phase || 'confirmed';
 export const titleOf = e => e.title || e.type || 'Event';
 export const isMine = (e, me) => !!me && e.ownerEmail === me.email;
 
-/* Studio partner: dono partners (owner + team) edit/hold/pay/delete kar sakte hain */
+/* Dono partners (owner + team) edit, hold, pay aur delete kar sakte hain */
 export const isStudioPartner = (e, me, team = []) => {
   if (!me) return false;
   if (e.ownerEmail === me.email) return true;
@@ -73,6 +73,9 @@ export const svcOf = e => {
 
 export const VERB = { personal: 'ne event dala', received: 'ne crossing li', given: 'ne crossing di' };
 
+/* Khata debit rule: jab tak event ki tareekh guzar na jaye aur "Hua" confirm na ho, khate mein debit nahi hoga */
+export const payOK = e => !e.date || (e.date < today() && !!e.happened);
+
 /* ================= Payment Ledger Helpers ================= */
 export const payTx = (e, target, idx = null) => (e.payments || []).filter(p =>
   p.target === target && (idx === null || idx === undefined || Number(p.targetIdx) === Number(idx))
@@ -82,7 +85,7 @@ export const isPaid = (e, me, team = []) => isStudioPartner(e, me, team)
   ? !!e.paid
   : !!(me && e.paidBy && e.paidBy[me.email]);
 
-/* Client / Received Crossing Income Side */
+/* Client / Received Crossing Income Side (KABHI hire kharcha is se minus nahi hota) */
 export function incomeTotal(e) {
   if (e.kind === 'given') return Number(e.clientTotal) || 0;
   return Number(e.total) || Number(e.crossFee) || 0;
@@ -131,11 +134,9 @@ export function hireDue(e, idx, h) {
   return Math.max(0, (Number(item.fee) || 0) - hirePaid(e, idx, item));
 }
 
-/* Convenience aliases for UI */
 export const got = (e, me, team = []) => incomeGot(e, me, team);
 export const due = (e, me, team = []) => incomeDue(e, me, team);
 export const isPastDue = e => !e.date || e.date < today();
-export const payOK = () => true; // Commercial apps allow recording advances & settlements anytime
 
 export const isUp = e => !e.date || e.date >= today();
 export const key = e => e.date ? e.date + ' ' + (e.start || '00:00') : '9999';

@@ -1,8 +1,8 @@
-import { MS, MONTHS, findNum, fmtDate, rs, today, ymd } from './utils.js';
+import { MS, MONTHS, findNum, fmtDate, rs, today } from './utils.js';
 import {
   crossOutDue, crossOutPaid, crossOutTotal, hireDue, hirePaid, hiresOf,
-  incomeDue, incomeGot, incomeTotal, isIn, isMine, isStudioPartner,
-  live, phaseOf, studioOf, titleOf, isUp
+  incomeDue, incomeGot, incomeTotal, isIn, isStudioPartner,
+  live, payOK, phaseOf, studioOf, titleOf
 } from './model.js';
 
 export const ACCP = [['month', 'Is mahine'], ['prev', 'Pichla mahina'], ['year', 'Is saal'], ['all', 'Sab']];
@@ -25,9 +25,9 @@ export const ymOf = (back = 0) => {
 
 export function khStat(o, me, team = []) {
   const st = {
-    live: 0, cancel: 0, hold: 0,
-    recv: 0, recvDue: 0, recvUp: 0, recvGot: 0,
-    owe: 0, oweDue: 0, oweUp: 0, owePaid: 0,
+    live: 0, cancel: 0, hold: 0, upcoming: 0,
+    recv: 0, recvGot: 0,
+    owe: 0, owePaid: 0,
     pend: 0
   };
   o.items.forEach(({ e, role, idx }) => {
@@ -35,7 +35,12 @@ export function khStat(o, me, team = []) {
     st.live++;
     const ph = phaseOf(e);
     if (ph === 'hold') { st.hold++; return; }
-    const upcoming = !!e.date && e.date > today();
+
+    /* Jab tak event date na guzray aur "Hua" confirm na ho, khate mein debit nahi hoga */
+    if (!payOK(e)) {
+      st.upcoming++;
+      return;
+    }
 
     if (role === 'hired') {
       const h = hiresOf(e)[idx] || {};
@@ -43,12 +48,8 @@ export function khStat(o, me, team = []) {
       const pd = hirePaid(e, idx, h);
       const rem = hireDue(e, idx, h);
       st.owePaid += pd;
-      if (rem > 0) {
-        st.owe += rem;
-        if (upcoming) st.oweUp += rem; else st.oweDue += rem;
-      } else if (!fee && !h.paid) {
-        st.pend++;
-      }
+      if (rem > 0) st.owe += rem;
+      else if (!fee && !h.paid) st.pend++;
       return;
     }
 
@@ -57,26 +58,18 @@ export function khStat(o, me, team = []) {
       const pd = crossOutPaid(e);
       const rem = crossOutDue(e);
       st.owePaid += pd;
-      if (rem > 0) {
-        st.owe += rem;
-        if (upcoming) st.oweUp += rem; else st.oweDue += rem;
-      } else if (!fee && !e.feePaid) {
-        st.pend++;
-      }
+      if (rem > 0) st.owe += rem;
+      else if (!fee && !e.feePaid) st.pend++;
       return;
     }
 
-    /* role === 'from' or 'client' */
+    /* role === 'from' (Studio Receivable) ya 'client' (Client Receivable) */
     const tot = incomeTotal(e);
     const gt = incomeGot(e, me, team);
     const rem = incomeDue(e, me, team);
     st.recvGot += gt;
-    if (rem > 0) {
-      st.recv += rem;
-      if (upcoming) st.recvUp += rem; else st.recvDue += rem;
-    } else if (!tot && !(e.paid || (me && e.paidBy && e.paidBy[me.email]))) {
-      st.pend++;
-    }
+    if (rem > 0) st.recv += rem;
+    else if (!tot && !(e.paid || (me && e.paidBy && e.paidBy[me.email]))) st.pend++;
   });
   st.net = st.recv - st.owe;
   return st;
@@ -87,7 +80,7 @@ export function khataData(events, studios, me, team = []) {
   for (const x of studios) {
     const k = khKey(x.name);
     if (k && !map.has(k)) {
-      map.set(k, { key: k, name: x.name.trim(), phone: x.phone || '', roles: new Set(['from']), items: [], sid: x.id, lastFee: 0 });
+      map.set(k, { key: k, name: x.name.trim(), phone: x.phone || '', roles: new Set([x.role || 'from']), items: [], sid: x.id, lastFee: 0 });
     }
   }
   const add = (name, phone, role, e, idx, feeHint = 0) => {
@@ -132,16 +125,17 @@ export function khataData(events, studios, me, team = []) {
   return L.sort((a, b) => (b.st.owe + b.st.recv) - (a.st.owe + a.st.recv) || a.name.localeCompare(b.name));
 }
 
-export const KTAB = [['all', 'Sab'], ['studio', 'Studios'], ['hire', 'Hire'], ['client', 'Clients']];
+/* Tabs top par: Studios | Hire | Clients | Sab */
+export const KTAB = [['studio', 'Studios'], ['hire', 'Hire'], ['client', 'Clients'], ['all', 'Sab']];
 export const KGRP = {
-  all: ['from', 'to', 'hired', 'client'],
   studio: ['from', 'to'],
   hire: ['hired'],
-  client: ['client']
+  client: ['client'],
+  all: ['from', 'to', 'hired', 'client']
 };
 
 export function khCat(k, events, studios, me, team = []) {
-  const g = KGRP[k] || KGRP.all, out = [];
+  const g = KGRP[k] || KGRP.studio, out = [];
   for (const o of khataData(events, studios, me, team)) {
     const items = o.items.filter(x => g.includes(x.role));
     if (!items.length && !((k === 'studio' || k === 'all') && o.sid && !o.items.length)) continue;
@@ -150,9 +144,23 @@ export function khCat(k, events, studios, me, team = []) {
   return out.sort((a, b) => (b.st.owe + b.st.recv) - (a.st.owe + a.st.recv) || a.name.localeCompare(b.name));
 }
 
+/* Hero card ke liye alag alag balances (Studio Receivable vs Client Remaining vs Hire Payable) */
+export function khataBreakdown(events, studios, me, team = []) {
+  const stud = khCat('studio', events, studios, me, team);
+  const hire = khCat('hire', events, studios, me, team);
+  const cli = khCat('client', events, studios, me, team);
+  return {
+    studioRecv: stud.reduce((s, o) => s + o.st.recv, 0),
+    studioOwe: stud.reduce((s, o) => s + o.st.owe, 0),
+    clientRecv: cli.reduce((s, o) => s + o.st.recv, 0),
+    hireOwe: hire.reduce((s, o) => s + o.st.owe, 0),
+    upcomingCount: stud.reduce((s, o) => s + o.st.upcoming, 0) + cli.reduce((s, o) => s + o.st.upcoming, 0)
+  };
+}
+
 export function acct(events, inP, me, team = []) {
   const r = { earn: 0, got: 0, cost: 0, paid: 0, n: 0, due: 0, owe: 0 };
-  events.filter(e => isStudioPartner(e, me, team) && live(e) && phaseOf(e) !== 'hold' && inP(e)).forEach(e => {
+  events.filter(e => isStudioPartner(e, me, team) && live(e) && phaseOf(e) !== 'hold' && payOK(e) && inP(e)).forEach(e => {
     r.n++;
     const inc = incomeTotal(e);
     const gt = incomeGot(e, me, team);
@@ -226,9 +234,9 @@ export function formatKhataStatement(o, me, team = []) {
     `Date: ${fmtDate(today())}`,
     ''
   ];
-  const liveItems = o.items.filter(({ e }) => live(e) && phaseOf(e) !== 'hold');
+  const liveItems = o.items.filter(({ e }) => live(e) && phaseOf(e) !== 'hold' && payOK(e));
   if (!liveItems.length) {
-    lines.push('Abhi koi active event nahi.');
+    lines.push('Abhi koi due event nahi.');
   } else {
     liveItems.forEach(({ e, role, idx }, n) => {
       const dt = e.date ? fmtDate(e.date) : 'Tareekh tay nahi';
@@ -239,7 +247,7 @@ export function formatKhataStatement(o, me, team = []) {
         tag = 'Hire';
       } else if (role === 'to') {
         tot = crossOutTotal(e); paid = crossOutPaid(e); rem = crossOutDue(e);
-        tag = 'Crossing Di';
+        tag = 'Maine Di';
       } else {
         tot = incomeTotal(e); paid = incomeGot(e, me, team); rem = incomeDue(e, me, team);
         tag = role === 'from' ? 'Crossing' : 'Event';
