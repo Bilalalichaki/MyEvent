@@ -1142,7 +1142,9 @@ $('#btnGateRefresh').onclick = async () => {
   const p = await ctx.store.getProfile(ctx.me.email);
   if (p && (p.status || 'approved') === 'approved') {
     ctx.me.status = 'approved';
-    enterWorkspace(ctx.me);
+    lsSet('me_status_' + ctx.me.email, 'approved');
+    enterWorkspace(ctx.me, true);
+    connect(ctx.me);
   } else {
     toast(p && p.status === 'rejected' ? 'Request reject ho chuki hai' : 'Abhi approval pending hai');
   }
@@ -1156,6 +1158,7 @@ function showAuth() {
   try { unsubE(); } catch {} try { unsubN(); } catch {} try { unsubS(); } catch {} try { unsubP(); } catch {}
   unsubE = unsubN = unsubS = unsubP = () => {};
   lsDel('me_user');
+  $('#boot').classList.add('hidden');
   $('#auth').classList.remove('hidden'); $('#gate').classList.add('hidden'); $('#app').classList.add('hidden');
   closeSheet(ctx);
   const LN = Plug('LocalNotifications');
@@ -1163,6 +1166,7 @@ function showAuth() {
 }
 
 function showGate(status) {
+  $('#boot').classList.add('hidden');
   $('#auth').classList.add('hidden'); $('#app').classList.add('hidden');
   $('#gate').classList.remove('hidden');
   $('#gateTitle').textContent = status === 'rejected' ? tr('rejected_title') : tr('pending_title');
@@ -1170,26 +1174,31 @@ function showGate(status) {
   $('#gateEmail').textContent = ctx.me ? `${ctx.me.name} · ${ctx.me.email}` : '';
 }
 
-function enterWorkspace(u) {
+function enterWorkspace(u, first = true) {
+  $('#boot').classList.add('hidden');
   $('#auth').classList.add('hidden'); $('#gate').classList.add('hidden'); $('#app').classList.remove('hidden');
-  ctx.team = jget('me_team_' + u.email, []);
-  evSig = '';
-  ctx.allEv = jget('me_ev_' + u.email, []).map(norm).filter(e => (e.members || []).includes(u.email));
-  ctx.events = ctx.allEv.filter(e => !e.deletedAt);
-  ctx.trash = ctx.allEv.filter(e => e.deletedAt);
-  ctx.notifs = [];
-  setView('dash');
-  connect(u);
+  if (first) {
+    ctx.team = jget('me_team_' + u.email, []);
+    evSig = '';
+    ctx.allEv = jget('me_ev_' + u.email, []).map(norm).filter(e => (e.members || []).includes(u.email));
+    ctx.events = ctx.allEv.filter(e => !e.deletedAt);
+    ctx.trash = ctx.allEv.filter(e => e.deletedAt);
+    ctx.notifs = [];
+    setView('dash');
+  } else {
+    setBar();
+  }
 }
 
 function showUser(u) {
+  const first = !ctx.me || ctx.me.email !== u.email;
   const isAdm = u.email === ADMIN_EMAIL;
   const cachedStatus = isAdm ? 'approved' : lsGet('me_status_' + u.email, 'approved');
   ctx.me = { ...u, studio: lsGet('me_studio_' + u.email, ''), role: lsGet('me_role_' + u.email, isAdm ? 'admin' : 'user'), status: cachedStatus };
   if (cachedStatus === 'pending' || cachedStatus === 'rejected') {
     showGate(cachedStatus);
   } else {
-    enterWorkspace(ctx.me);
+    enterWorkspace(ctx.me, first);
   }
 }
 
@@ -1249,6 +1258,7 @@ async function loadProfile(u) {
 }
 
 function connect(u) {
+  if (!ctx.store) return;
   try { unsubE(); } catch {} try { unsubN(); } catch {} try { unsubS(); } catch {} try { unsubP(); } catch {}
   lsSet('me_user', JSON.stringify({ email: u.email, name: u.name }));
 
@@ -1260,7 +1270,8 @@ function connect(u) {
       ctx.me.status = st;
       lsSet('me_status_' + u.email, st);
       if ((prev === 'pending' || prev === 'rejected') && st === 'approved') {
-        enterWorkspace(ctx.me);
+        enterWorkspace(ctx.me, true);
+        connect(ctx.me);
       } else if (st === 'pending' || st === 'rejected') {
         showGate(st);
       }
@@ -1293,23 +1304,30 @@ function onUser(u) {
   if (!u) return showAuth();
   showUser(u);
   if (ctx.me && (ctx.me.status === 'pending' || ctx.me.status === 'rejected')) {
-    /* Listen for live approval while waiting on gate */
-    if (ctx.store.onProfile) {
+    if (ctx.store && ctx.store.onProfile) {
       unsubP = ctx.store.onProfile(u.email, p => {
         const st = u.email === ADMIN_EMAIL ? 'approved' : (p.status || 'approved');
         lsSet('me_status_' + u.email, st);
-        if (st === 'approved') { ctx.me.status = 'approved'; enterWorkspace(ctx.me); }
-        else showGate(st);
+        if (st === 'approved') {
+          ctx.me.status = 'approved';
+          enterWorkspace(ctx.me, true);
+          connect(ctx.me);
+        } else showGate(st);
       }) || (() => {});
     }
     loadProfile(u);
+  } else {
+    connect(u);
   }
 }
 
 (async () => {
-  applyTheme(); hydrate(); applyLangUI();
-  const cu = firebaseConfig ? jget('me_user', null) : null;
-  if (cu && cu.email) { showUser(cu); $('#boot').classList.add('hidden'); }
+  try { applyTheme(); hydrate(); applyLangUI(); } catch { /* ignore */ }
+  try {
+    const cu = firebaseConfig ? jget('me_user', null) : null;
+    if (cu && cu.email) { showUser(cu); $('#boot').classList.add('hidden'); }
+  } catch { /* corrupt cache */ }
+  setTimeout(() => { const b = $('#boot'); if (b) b.classList.add('hidden'); }, 4500);
   try { ctx.store = firebaseConfig ? await firebaseStore() : localStore(); }
   catch { ctx.store = localStore(); toast('Offline/Demo mode chal raha hai'); }
   if (ctx.store.mode === 'demo') {
