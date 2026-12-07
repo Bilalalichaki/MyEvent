@@ -1,0 +1,207 @@
+import { firebaseConfig } from '../firebase-config.js';
+import { normPhone } from './utils.js';
+
+export function localStore() {
+  const get = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+  const set = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+  let authCb = () => {}, evCb = () => {}, nCb = () => {}, sCb = () => {};
+  const skey = () => 'me_studios_' + (localStorage.getItem('me_session') || '');
+  const emitS = () => sCb(get(skey(), []));
+  const emit = () => evCb(get('me_events', []));
+  const emitN = () => nCb(get('me_notifs', []));
+  addEventListener('storage', () => { emit(); emitN(); emitS(); });
+  return {
+    mode: 'demo',
+    onAuth(cb) {
+      authCb = cb;
+      const s = get('me_session', null), u = s && get('me_users', {})[s];
+      cb(u ? { email: s, name: u.name } : null);
+    },
+    async signUp(name, email, pass, username, studio) {
+      const u = get('me_users', {});
+      if (u[email]) throw new Error('Ye email pehle se mojood hai');
+      if (username && Object.keys(u).some(k => u[k].username === username)) throw new Error('Ye username kisi aur ne le liya hai');
+      u[email] = { name, pass, username: username || '', studio: studio || '' };
+      set('me_users', u); set('me_session', email);
+      authCb({ email, name });
+    },
+    async signIn(email, pass) {
+      const all = get('me_users', {});
+      if (!email.includes('@')) {
+        const k = Object.keys(all).find(x => all[x].username === email.replace(/^@/, ''));
+        if (k) email = k;
+      }
+      const u = all[email];
+      if (!u || u.pass !== pass) throw new Error('Email / username ya password ghalat hai');
+      set('me_session', email);
+      authCb({ email, name: u.name });
+    },
+    async signOut() { localStorage.removeItem('me_session'); authCb(null); },
+    async createMember({ name, username, pass, studio, admin }) {
+      const u = get('me_users', {}), email = username + '@member.myevent.app';
+      if (u[email] || Object.keys(u).some(k => u[k].username === username)) throw new Error('Ye username kisi aur ne le liya hai');
+      u[email] = { name, pass, username, studio: studio || '', role: 'member', team: [admin] };
+      set('me_users', u);
+      return { email, name, username };
+    },
+    async setToken() {},
+    async idToken() { return null; },
+    onEvents(cb) { evCb = cb; emit(); return () => {}; },
+    async save(ev) {
+      const a = get('me_events', []);
+      const i = a.findIndex(x => x.id === ev.id);
+      if (i >= 0) a[i] = ev; else a.push(ev);
+      set('me_events', a); emit();
+    },
+    async remove(id) { set('me_events', get('me_events', []).filter(x => x.id !== id)); emit(); },
+    onStudios(cb) { sCb = cb; emitS(); return () => {}; },
+    async saveStudio(x) {
+      const a = get(skey(), []);
+      const i = a.findIndex(y => y.id === x.id);
+      if (i >= 0) a[i] = x; else a.push(x);
+      set(skey(), a); emitS();
+    },
+    async delStudio(id) { set(skey(), get(skey(), []).filter(y => y.id !== id)); emitS(); },
+    onNotifs(cb) { nCb = cb; emitN(); return () => {}; },
+    async notify(n) { const a = get('me_notifs', []); a.push(n); set('me_notifs', a); emitN(); },
+    async markRead(ids) { const a = get('me_notifs', []); a.forEach(n => { if (ids.includes(n.id)) n.read = true; }); set('me_notifs', a); emitN(); },
+    async saveProfile(p) {
+      const u = get('me_users', {});
+      if (u[p.email]) {
+        ['phone', 'studio', 'team'].forEach(k => { if (p[k] !== undefined) u[p.email][k] = p[k]; });
+        set('me_users', u);
+      }
+    },
+    async getProfile(email) {
+      const x = get('me_users', {})[email];
+      return x ? { email, name: x.name, phone: x.phone || '', studio: x.studio || '', team: x.team || [], username: x.username || '', role: x.role || '' } : null;
+    },
+    async claimUsername(email, name) {
+      const u = get('me_users', {});
+      if (Object.keys(u).some(k => k !== email && u[k].username === name)) throw new Error('Ye username kisi aur ne le liya hai');
+      if (u[email]) { u[email].username = name; set('me_users', u); }
+    },
+    async findUser({ email, phone, username }) {
+      const u = get('me_users', {});
+      if (username) { const k = Object.keys(u).find(x => u[x].username === username); return k ? { email: k, name: u[k].name, username } : null; }
+      if (email && u[email]) return { email, name: u[email].name, username: u[email].username || '' };
+      if (phone) { const k = Object.keys(u).find(x => phone.length >= 7 && normPhone(u[x].phone) === phone); if (k) return { email: k, name: u[k].name, username: u[k].username || '' }; }
+      return null;
+    }
+  };
+}
+
+export async function firebaseStore() {
+  let app, A, F;
+  try {
+    const m = await import('../fb.js');
+    app = m.app; A = m.auth; F = m.firestore;
+  } catch {
+    const base = 'https://www.gstatic.com/firebasejs/10.12.2/';
+    const [a, b, c] = await Promise.all([
+      import(base + 'firebase-app.js'),
+      import(base + 'firebase-auth.js'),
+      import(base + 'firebase-firestore.js')
+    ]);
+    app = a; A = b; F = c;
+  }
+  const fapp = app.initializeApp(firebaseConfig), auth = A.getAuth(fapp);
+  let db;
+  try { db = F.initializeFirestore(fapp, { localCache: F.persistentLocalCache() }); }
+  catch { db = F.getFirestore(fapp); }
+  const mail = () => auth.currentUser.email.toLowerCase();
+  let pendingName = '';
+  return {
+    mode: 'online',
+    onAuth(cb) {
+      A.onAuthStateChanged(auth, u => cb(u ? { email: u.email.toLowerCase(), name: u.displayName || pendingName || u.email.split('@')[0] } : null));
+    },
+    async signUp(name, email, pass, username, studio) {
+      if (username) {
+        let t = null;
+        try { t = await F.getDoc(F.doc(db, 'usernames', username)); } catch { /* rules */ }
+        if (t && t.exists()) throw new Error('Ye username kisi aur ne le liya hai');
+      }
+      pendingName = name;
+      const c = await A.createUserWithEmailAndPassword(auth, email, pass);
+      await A.updateProfile(c.user, { displayName: name });
+      try { await this.saveProfile({ email, name, studio: studio || '' }); } catch { /* retry later */ }
+      if (username) { try { await this.claimUsername(email, username); } catch { /* retry later */ } }
+    },
+    async claimUsername(email, name) {
+      const r = F.doc(db, 'usernames', name), t = await F.getDoc(r);
+      if (t.exists() && t.data().email !== email) throw new Error('Ye username kisi aur ne le liya hai');
+      await F.setDoc(r, { email });
+      await F.setDoc(F.doc(db, 'users', email), { email, name: (auth.currentUser && auth.currentUser.displayName) || '', username: name }, { merge: true });
+    },
+    async signIn(email, pass) {
+      if (!email.includes('@')) {
+        const t = await F.getDoc(F.doc(db, 'usernames', email.replace(/^@/, '')));
+        if (!t.exists()) { const er = new Error('Ye username nahi mila'); er.code = 'auth/user-not-found'; throw er; }
+        email = t.data().email;
+      }
+      await A.signInWithEmailAndPassword(auth, email, pass);
+    },
+    async signOut() { await A.signOut(auth); },
+    async createMember({ name, username, pass, studio, admin }) {
+      const t = await F.getDoc(F.doc(db, 'usernames', username));
+      if (t.exists()) throw new Error('Ye username kisi aur ne le liya hai');
+      const email = username + '@member.myevent.app';
+      const sapp = app.initializeApp(firebaseConfig, 'm' + Date.now()), sauth = A.getAuth(sapp), sdb = F.getFirestore(sapp);
+      try {
+        const c = await A.createUserWithEmailAndPassword(sauth, email, pass);
+        await A.updateProfile(c.user, { displayName: name });
+        await F.setDoc(F.doc(sdb, 'users', email), { email, name, username, studio: studio || '', role: 'member', team: [admin] }, { merge: true });
+        await F.setDoc(F.doc(sdb, 'usernames', username), { email });
+        await A.signOut(sauth);
+      } finally {
+        try { await app.deleteApp(sapp); } catch { /* ignore */ }
+      }
+      return { email, name, username };
+    },
+    onEvents(cb, errCb) {
+      const q = F.query(F.collection(db, 'events'), F.where('members', 'array-contains', mail()));
+      return F.onSnapshot(q, s => cb(s.docs.map(d => d.data())), er => errCb && errCb(er));
+    },
+    onStudios(cb, errCb) {
+      const q = F.query(F.collection(db, 'studios'), F.where('owner', '==', mail()));
+      return F.onSnapshot(q, s => cb(s.docs.map(d => d.data())), er => errCb && errCb(er));
+    },
+    async saveStudio(x) { await F.setDoc(F.doc(db, 'studios', x.id), x); },
+    async delStudio(id) { await F.deleteDoc(F.doc(db, 'studios', id)); },
+    async save(ev) { await F.setDoc(F.doc(db, 'events', ev.id), ev); },
+    async remove(id) { await F.deleteDoc(F.doc(db, 'events', id)); },
+    onNotifs(cb, errCb) {
+      const q = F.query(F.collection(db, 'notifs'), F.where('to', '==', mail()));
+      return F.onSnapshot(q, s => cb(s.docs.map(d => d.data())), er => errCb && errCb(er));
+    },
+    async notify(n) { await F.setDoc(F.doc(db, 'notifs', n.id), n); },
+    async markRead(ids) { await Promise.all(ids.map(id => F.updateDoc(F.doc(db, 'notifs', id), { read: true }))); },
+    async saveProfile(p) {
+      const d = { email: p.email };
+      ['name', 'phone', 'studio', 'team'].forEach(k => { if (p[k] !== undefined) d[k] = p[k]; });
+      await F.setDoc(F.doc(db, 'users', p.email), d, { merge: true });
+    },
+    async idToken() { return auth.currentUser ? auth.currentUser.getIdToken() : null; },
+    async setToken(email, key, tok) {
+      await F.setDoc(F.doc(db, 'users', email), { fcm: { [key]: tok === null ? F.deleteField() : tok } }, { merge: true });
+    },
+    async getProfile(email) {
+      const x = await F.getDoc(F.doc(db, 'users', email));
+      return x.exists() ? x.data() : null;
+    },
+    async findUser({ email, phone, username }) {
+      if (username) {
+        const t = await F.getDoc(F.doc(db, 'usernames', username));
+        if (t.exists()) {
+          const s = await F.getDoc(F.doc(db, 'users', t.data().email));
+          return s.exists() ? s.data() : { email: t.data().email, name: username, username };
+        }
+        return null;
+      }
+      if (email) { const s = await F.getDoc(F.doc(db, 'users', email)); if (s.exists()) return s.data(); }
+      if (phone) { const s = await F.getDocs(F.query(F.collection(db, 'users'), F.where('phone', '==', phone))); if (!s.empty) return s.docs[0].data(); }
+      return null;
+    }
+  };
+}

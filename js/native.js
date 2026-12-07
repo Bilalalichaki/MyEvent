@@ -1,0 +1,352 @@
+import { NATIVE, Plug, hash, jget, lsGet, lsSet, t12, toast } from './utils.js';
+import { attending, live, phaseOf, studioOf, titleOf, isStudioPartner } from './model.js';
+
+export const REPO = 'Bilalalichaki/MyEvent';
+export const RELEASES = `https://github.com/${REPO}/releases/latest`;
+export const APK_URL = `https://github.com/${REPO}/releases/latest/download/MyEvent.apk`;
+export const PUSH_URL = 'https://myevent-push.bilalalichaki.workers.dev/';
+
+export const REM_PRE = [
+  [0, 'Event ke waqt'], [10, '10 min pehle'], [30, '30 min pehle'],
+  [60, '1 ghanta pehle'], [120, '2 ghante pehle'], [180, '3 ghante pehle'],
+  [720, '12 ghante pehle'], [1440, '1 din pehle'], [2880, '2 din pehle'], [10080, '1 hafta pehle']
+];
+
+export const remList = () => {
+  try {
+    const a = JSON.parse(lsGet('me_rem', ''));
+    if (Array.isArray(a)) return [...new Set(a.map(Number).filter(n => n >= 0 && n <= 20160))].sort((x, y) => y - x).slice(0, 8);
+  } catch { /* default */ }
+  return [1440, 60];
+};
+
+export const remLbl = m => m === 0 ? 'Event ke waqt'
+  : m % 10080 === 0 ? `${m / 10080} hafta pehle`
+  : m % 1440 === 0 ? `${m / 1440} din pehle`
+  : m % 60 === 0 ? `${m / 60} ghanta pehle`
+  : `${m} min pehle`;
+
+const remBody = m => m === 0 ? 'Abhi shuru hai'
+  : m === 1440 ? 'Kal ka event'
+  : m > 1440 ? `${Math.round(m / 1440)} din baad event`
+  : `Event ${m % 60 === 0 ? m / 60 + ' ghante' : m + ' minute'} mein`;
+
+export function slots(e, me, team) {
+  if (!e.date || e.remind === false) return [];
+  const [y, m, d] = e.date.split('-').map(Number);
+  const [sh, sm] = (e.start || '09:00').split(':').map(Number);
+  const base = new Date(y, m - 1, d, sh, sm || 0);
+  const hold = phaseOf(e) === 'hold';
+  const when = e.start ? ` (${t12(e.start)})` : '', at = e.venue ? ` - ${e.venue}` : '';
+  const name = (hold ? 'HOLD: ' : '') + titleOf(e);
+  const out = remList().map((min, i) => ({
+    k: i,
+    at: new Date(base.getTime() - min * 60000),
+    title: name,
+    body: `${remBody(min)}${when}${at}`
+  }));
+  if (hold && e.holdUntil && isStudioPartner(e, me, team)) {
+    const [hy, hm, hd] = e.holdUntil.split('-').map(Number);
+    out.push({
+      k: 9,
+      at: new Date(hy, hm - 1, hd, 9, 0),
+      title: `Hold ki muddat: ${titleOf(e)}`,
+      body: 'Aaj hold ki aakhri tareekh hai. Done ya Reject karein.'
+    });
+  }
+  return out;
+}
+
+const nid = (id, k) => (hash(id) % 190000000) * 10 + k;
+
+let schedSig = '', syncT = 0;
+export function resetSchedSig() { schedSig = ''; }
+
+export function queueSync(getCtx) {
+  clearTimeout(syncT);
+  syncT = setTimeout(() => syncNotifications(getCtx()), 700);
+}
+
+export async function syncNotifications({ events, me, team }) {
+  const LN = Plug('LocalNotifications'); if (!LN || !me) return;
+  const from = Date.now() + 10000, items = [];
+  events.filter(e => attending(e, me, team) && live(e)).forEach(e => slots(e, me, team).forEach(s => {
+    if (s.at.getTime() > from) {
+      items.push({ id: nid(e.id, s.k), title: s.title, body: s.body, schedule: { at: s.at, allowWhileIdle: true }, channelId: 'events', extra: { id: e.id } });
+    }
+  }));
+  items.sort((a, b) => a.schedule.at - b.schedule.at);
+  const lst = items.slice(0, 120);
+  const sig = JSON.stringify(lst.map(i => [i.id, +i.schedule.at, i.title, i.body]));
+  if (sig === schedSig) return;
+  try {
+    const p = await LN.getPending();
+    const old = ((p && p.notifications) || []).filter(n => !(n.schedule && n.schedule.at) || new Date(n.schedule.at).getTime() > Date.now() + 30000);
+    if (old.length) await LN.cancel({ notifications: old.map(n => ({ id: n.id })) });
+    if (lst.length) await LN.schedule({ notifications: lst });
+    schedSig = sig;
+  } catch { /* ignore */ }
+}
+
+export function pushLocal(title, body, id, eventId) {
+  const LN = Plug('LocalNotifications');
+  if (LN) {
+    LN.schedule({
+      notifications: [{
+        id: hash(id) % 2000000000,
+        title, body,
+        schedule: { at: new Date(Date.now() + 1500), allowWhileIdle: true },
+        channelId: 'events',
+        ...(eventId ? { actionTypeId: 'INVITE', extra: { eventId } } : {})
+      }]
+    }).catch(() => {});
+  } else {
+    toast(body);
+  }
+}
+
+export async function pushPing(store, ids) {
+  if (!PUSH_URL || !store || !store.idToken) return;
+  try {
+    const t = await store.idToken(); if (!t) return;
+    await Promise.all(ids.map(notifId =>
+      fetch(PUSH_URL, {
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + t, 'content-type': 'application/json' },
+        body: JSON.stringify({ notifId }),
+        keepalive: true
+      }).catch(() => {})
+    ));
+  } catch { /* ignore */ }
+}
+
+const tokKey = t => 'k' + hash(t).toString(36);
+export async function saveToken(store, me, on = true) {
+  const t = lsGet('me_fcm'); if (!t || !me || !store || !store.setToken) return;
+  try { await store.setToken(me.email, tokKey(t), on ? t : null); } catch { /* later */ }
+}
+
+export async function pushSetup(store, me, onOpenNotifs) {
+  const PN = Plug('PushNotifications'); if (!PN || !me) return;
+  try {
+    await PN.addListener('registration', t => { lsSet('me_fcm', t.value); lsSet('me_push_ok', '1'); saveToken(store, me, true); });
+    await PN.addListener('registrationError', () => lsSet('me_push_ok', '0'));
+    await PN.addListener('pushNotificationActionPerformed', () => { if (onOpenNotifs) onOpenNotifs(); });
+    const p = await PN.checkPermissions(); if (p.receive !== 'granted') await PN.requestPermissions();
+    await PN.register();
+  } catch { lsSet('me_push_ok', '0'); }
+}
+
+export async function initNative(store, me, { onInviteAction, onOpenNotifs, getEvents }) {
+  const LN = Plug('LocalNotifications'); if (!LN) return;
+  try {
+    await LN.createChannel({ id: 'events', name: 'Event reminders', description: 'Event, crossing aur update alerts', importance: 4, visibility: 1, vibration: true });
+    const p = await LN.checkPermissions();
+    if (p.display !== 'granted') await LN.requestPermissions();
+    await LN.registerActionTypes({ types: [{ id: 'INVITE', actions: [{ id: 'accept', title: 'Qubool' }, { id: 'decline', title: 'Radd' }] }] });
+    LN.addListener('localNotificationActionPerformed', async ev => {
+      const id = ev && ev.notification && ev.notification.extra && ev.notification.extra.eventId;
+      if (!id || (ev.actionId !== 'accept' && ev.actionId !== 'decline')) return;
+      for (let i = 0; i < 30 && !getEvents().some(x => x.id === id); i++) await new Promise(r => setTimeout(r, 500));
+      await onInviteAction(id, ev.actionId === 'accept' ? 'accepted' : 'declined');
+      try { await LN.cancel({ notifications: [{ id: ev.notification.id }] }); } catch { /* ignore */ }
+    });
+  } catch { /* ignore */ }
+  pushSetup(store, me, onOpenNotifs);
+  setTimeout(() => batteryAsk(false), 6000);
+}
+
+export async function batteryAsk(force) {
+  const AU = Plug('ApkUpdater'); if (!AU || !AU.isIgnoringBattery) return;
+  try {
+    const r = await AU.isIgnoringBattery();
+    if (r && r.ignoring) { if (force) toast('Battery pehle se Unrestricted hai'); return; }
+    if (!force && lsGet('me_batt_asked')) return;
+    lsSet('me_batt_asked', '1');
+    const { ask } = await import('./utils.js');
+    if (await ask('Reminder aur partner notifications waqt par aane ke liye battery "Unrestricted" karna zaroori hai. Abhi allow karein?', 'Haan, allow karo', 'Baad mein')) {
+      await AU.requestIgnoreBattery();
+    }
+  } catch { /* ignore */ }
+}
+
+let calBusy = false, calT = 0;
+export function queueCal(getCtx) {
+  clearTimeout(calT);
+  calT = setTimeout(() => syncDeviceCalendar(getCtx()), 2500);
+}
+
+const calSig = e => ['v3', e.date, e.start, e.end, e.title, e.venue, studioOf(e), phaseOf(e)].join('|');
+
+export async function calEnable(ask1) {
+  const CAL = Plug('CapacitorCalendar'); if (!CAL) return false;
+  if (lsGet('me_cal_ok') === '1') return true;
+  if (ask1 && lsGet('me_cal_ask')) return false;
+  if (ask1) {
+    lsSet('me_cal_ask', '1');
+    const { ask } = await import('./utils.js');
+    if (!(await ask('Events ko phone ke Google Calendar mein bhi auto-save kar dun?', 'Haan, save karo', 'Nahi'))) return false;
+  }
+  try {
+    await CAL.requestFullCalendarAccess();
+    lsSet('me_cal_ok', '1'); lsSet('me_cal', '1');
+    return true;
+  } catch {
+    lsSet('me_cal_ok', '0'); toast('Calendar ki ijazat nahi mili');
+    return false;
+  }
+}
+
+export async function syncDeviceCalendar({ events, me, team }) {
+  const CAL = Plug('CapacitorCalendar');
+  if (!NATIVE || !CAL || !me || calBusy || lsGet('me_cal', '1') !== '1') return;
+  const want = events.filter(e => e.date && phaseOf(e) !== 'cancelled');
+  const map = jget('me_calmap', {});
+  if (!want.length && !Object.keys(map).length) return;
+  if (lsGet('me_cal_ok') !== '1' && !(await calEnable(true))) return;
+  calBusy = true;
+  try {
+    const keep = new Set(want.map(e => e.id));
+    const rm = Object.keys(map).filter(k => !keep.has(k) || map[k].sig !== calSig(events.find(x => x.id === k) || {}));
+    for (const k of rm) { try { await CAL.deleteEventsById({ ids: [map[k].id] }); } catch { /* ignore */ } delete map[k]; }
+    for (const e of want) {
+      if (map[e.id]) continue;
+      const d0 = new Date(e.date + 'T' + (e.start || '00:00'));
+      const d1 = e.start ? new Date(e.date + 'T' + (e.end || e.start)) : new Date(d0.getTime() + 12 * 3600e3);
+      if (e.start && d1 <= d0) d1.setTime(d0.getTime() + 2 * 3600e3);
+      const r = await CAL.createEvent({
+        title: (phaseOf(e) === 'hold' ? 'HOLD: ' : '') + (studioOf(e) ? studioOf(e) + ' - ' : '') + titleOf(e),
+        location: e.venue || '',
+        description: `MyEvent${isStudioPartner(e, me, team) ? '' : ' · ' + (e.ownerName || '')}${e.client ? '\nClient: ' + e.client + (e.clientPhone ? ' ' + e.clientPhone : '') : ''}${e.notes ? '\n' + e.notes : ''}`,
+        startDate: d0.getTime(),
+        endDate: d1.getTime(),
+        isAllDay: !e.start
+      });
+      if (r && r.id) map[e.id] = { id: r.id, sig: calSig(e) };
+    }
+    lsSet('me_calmap', JSON.stringify(map));
+  } catch (er) {
+    if (/permission|denied/i.test(String((er && er.message) || er))) lsSet('me_cal_ok', '0');
+  }
+  calBusy = false;
+}
+
+export function webReminders(events, me, team) {
+  if (NATIVE || !me) return;
+  const done = jget('me_notified', {}), now = Date.now();
+  events.filter(e => attending(e, me, team) && live(e)).forEach(e => slots(e, me, team).forEach(s => {
+    const k = `${e.id}:${s.k}:${e.date}`, diff = now - s.at.getTime();
+    if (diff >= 0 && diff < 180000 && !done[k]) {
+      done[k] = 1; lsSet('me_notified', JSON.stringify(done));
+      toast(`${s.title}: ${s.body}`);
+      if ('Notification' in window && Notification.permission === 'granted') new Notification(s.title, { body: s.body });
+    }
+  }));
+}
+
+export async function testNote(store, me, callbacks) {
+  const LN = Plug('LocalNotifications');
+  if (LN) {
+    try {
+      await initNative(store, me, callbacks);
+      await LN.schedule({ notifications: [{ id: 7, title: 'MyEvent', body: 'Reminder aur notification system bilkul theek chal raha hai', schedule: { at: new Date(Date.now() + 5000), allowWhileIdle: true }, channelId: 'events' }] });
+      toast('5 second mein notification aaye gi');
+    } catch (er) { toast('Notification ki ijazat dein: ' + (er.message || er)); }
+  } else if ('Notification' in window) {
+    const p = await Notification.requestPermission();
+    if (p === 'granted') { new Notification('MyEvent', { body: 'Reminder theek chal raha hai' }); toast('Notification bhej di'); }
+    else toast('Browser ne notification ki ijazat nahi di');
+  } else toast('Is device par notification nahi chalti');
+}
+
+/* ================= In-App Update (GitHub Releases + ApkUpdaterPlugin) ================= */
+let updShown = false, updLast = 0, updSkip = false;
+export let latestUpdate = null;
+
+export async function checkUpdate(manual, onAvailable) {
+  if (!NATIVE && !manual) return;
+  if (updShown) return;
+  if (!manual && (updSkip || Date.now() - updLast < 90e3)) return;
+  updLast = Date.now();
+  const cur = Number(window.APP_BUILD || 0);
+  try {
+    const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest?t=${Date.now()}`, {
+      headers: { Accept: 'application/vnd.github+json' },
+      cache: 'no-store'
+    });
+    if (!r.ok) throw new Error('fetch');
+    const j = await r.json();
+    const n = parseInt(String(j.tag_name || '').replace(/\D/g, ''), 10) || 0;
+    const apkAsset = (j.assets || []).find(a => /\.apk$/i.test(a.name || '')) || {};
+    const dlUrl = apkAsset.browser_download_url || APK_URL;
+    if (n > cur) {
+      latestUpdate = { cur, n, body: String(j.body || ''), url: dlUrl };
+      if (onAvailable) onAvailable(latestUpdate);
+      let seen = 0; try { seen = Number(localStorage.getItem('me_upd_n') || 0); } catch { /* ignore */ }
+      if (!manual && seen !== n) {
+        try { localStorage.setItem('me_upd_n', String(n)); } catch { /* ignore */ }
+        pushLocal('MyEvent ka naya update aa gaya', `Build ${n} tayar hai — download aur install karne ke liye tap karein`, 'upd' + n);
+      }
+      showUpdate(cur, n, String(j.body || ''), dlUrl);
+    } else if (manual) {
+      toast('Aap ke paas sab se naya version hai (Build ' + cur + ')');
+    }
+  } catch {
+    if (manual) toast('Update check nahi ho saka. Internet check karein');
+  }
+}
+
+export function showUpdate(cur, n, body = '', dlUrl = APK_URL) {
+  if (updShown) return;
+  updShown = true;
+  const mb = x => (x / 1048576).toFixed(1);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const items = body.split(/\r?\n/).map(x => x.replace(/^\s*(?:[-*#]|\d+[.)])\s+/, '').trim()).filter(Boolean);
+  const o = document.createElement('div');
+  o.className = 'upd-scrim'; o.id = 'upd';
+  o.innerHTML = `<div class="upd pop">
+    <div class="upd-h"><span class="upd-ic">🚀</span><div><b>Naya Update Tayar Hai</b><small>MyEvent Studio Pro</small></div></div>
+    <div class="upd-v">Build ${cur} <span>&rarr;</span> <b>Build ${n}</b></div>
+    <div class="upd-t">KYA NAYA HAI</div>
+    <ol class="upd-n">${(items.length ? items : ['Behtari, naye features aur speed upgrades']).map(x => `<li>${esc(x)}</li>`).join('')}</ol>
+    <div id="updP" class="upd-p hidden"><div class="upd-l"><span id="updPt">Download ho raha hai...</span><b id="updPc">0%</b></div><div class="upd-bar"><i id="updBar"></i></div><div class="upd-mb" id="updMb"></div></div>
+    <div class="upd-f"><button class="link" id="updGh">GitHub</button><button class="link" id="updLater">Baad mein</button><button class="btn-s fill" id="updGo">Download &amp; Install</button></div>
+  </div>`;
+  document.body.appendChild(o);
+  const close = () => { o.remove(); updShown = false; };
+  o.querySelector('#updLater').onclick = () => { updSkip = true; close(); };
+  o.querySelector('#updGh').onclick = () => { location.href = RELEASES; };
+  const AU = Plug('ApkUpdater'); let busy = false;
+  o.querySelector('#updGo').onclick = async () => {
+    if (!AU) { location.href = dlUrl; return; }
+    if (busy) return;
+    const go = o.querySelector('#updGo');
+    const set = (t, p, mbt) => { o.querySelector('#updPt').textContent = t; o.querySelector('#updPc').textContent = p; o.querySelector('#updMb').textContent = mbt || ''; };
+    try {
+      if (go.dataset.ready) {
+        const r = await AU.install();
+        if (r && r.needsPermission) toast('"Allow from this source" on karke wapas aayen, phir "Install karo" dabayen');
+        return;
+      }
+      busy = true; go.disabled = true; go.textContent = 'Download ho raha hai...';
+      o.querySelector('#updP').classList.remove('hidden');
+      o.querySelector('#updLater').classList.add('hidden');
+      const h = await AU.addListener('progress', e => {
+        const pc = e.total > 0 ? Math.min(100, Math.round(e.done * 100 / e.total)) : 0;
+        o.querySelector('#updBar').style.width = pc + '%';
+        set('Download ho raha hai...', e.total > 0 ? pc + '%' : '', e.total > 0 ? `${mb(e.done)} MB / ${mb(e.total)} MB` : `${mb(e.done)} MB`);
+      });
+      await AU.download({ url: dlUrl });
+      try { h && h.remove && h.remove(); } catch { /* ignore */ }
+      o.querySelector('#updBar').style.width = '100%';
+      set('Download mukammal', '100%', 'Ab install shuru ho raha hai...');
+      go.disabled = false; go.dataset.ready = '1'; go.textContent = 'Install karo'; busy = false;
+      const r = await AU.install();
+      if (r && r.needsPermission) toast('"Allow from this source" on karke wapas aayen, phir "Install karo" dabayen');
+    } catch (er) {
+      busy = false; go.disabled = false; go.textContent = 'Dobara koshish karo';
+      o.querySelector('#updLater').classList.remove('hidden');
+      toast(String((er && er.message) || 'Update download nahi ho saka').slice(0, 90));
+    }
+  };
+}
