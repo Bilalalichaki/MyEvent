@@ -1,6 +1,6 @@
-## MyEvent 2.3
-- Fix: Backup Email ID selector (WhatsApp style) + Har event save par Auto-Backup Cloud Sync
-- Fix: Google Drive Error 401 (invalid_client) fixed — invalid OAuth ID auto-clean aur Android Share to Drive har ID ke liye ready
-- Fix: Partner Event Notifications reliable heads-up channel (events_v2) + fail-safe partner alert jab bhi partner event save/update kare
-- Fix: Partner event save karne par event ghaib hone wala bug khatam + fast optimistic save/logout
-- 9 Themes + Fixed Reminders (3d 9am, 1d 12am, event day 10am & 3pm, 1h before)
+## MyEvent 2.4
+- Google Drive Native Picker & Share Backup (ApkUpdaterPlugin saveBackupPicker + shareBackup) — ab phone ke kisi bhi Google Drive account mein backup save hota hai
+- Theme Color + Day / Night / Jet Black Mode: ab har theme color (Teal, Purple, Blue, Emerald, Crimson, Mono) Day aur Dark/Jet Black dono modes mein chalta hai
+- Dashboard: Aaj ke events ab bilkul top par dikhte hain
+- Shared Team Contacts: kisi bhi partner ke save kiye studio/client/hire contacts sab partners ko name aur phone number dono se search karne par milte hain
+- Partner & FCM Push Notifications fix: default_notification_channel_id=events AndroidManifest mein, events + events_v2 channels, aur Push Re-Sync + diagnostics Settings mein

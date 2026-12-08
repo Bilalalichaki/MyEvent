@@ -52,13 +52,16 @@ cat > android/app/src/main/res/drawable/ic_stat_myevent.xml <<'XML'
 </vector>
 XML
 
-# Notification, alarm aur contacts ki permissions
+# Notification, alarm aur contacts ki permissions + FCM default notification channel/icon
 M=android/app/src/main/AndroidManifest.xml
-for p in POST_NOTIFICATIONS USE_EXACT_ALARM SCHEDULE_EXACT_ALARM VIBRATE RECEIVE_BOOT_COMPLETED WAKE_LOCK READ_CONTACTS WRITE_CONTACTS REQUEST_INSTALL_PACKAGES REQUEST_IGNORE_BATTERY_OPTIMATIONS READ_CALENDAR WRITE_CALENDAR; do
+for p in POST_NOTIFICATIONS USE_EXACT_ALARM SCHEDULE_EXACT_ALARM VIBRATE RECEIVE_BOOT_COMPLETED WAKE_LOCK READ_CONTACTS WRITE_CONTACTS REQUEST_INSTALL_PACKAGES REQUEST_IGNORE_BATTERY_OPTIMIZATIONS READ_CALENDAR WRITE_CALENDAR; do
   if ! grep -q "android.permission.$p" "$M"; then
     sed -i "s#<application#<uses-permission android:name=\"android.permission.$p\" />\n    <application#" "$M"
   fi
 done
+if ! grep -q "default_notification_channel_id" "$M"; then
+  sed -i "s#</application>#    <meta-data android:name=\"com.google.firebase.messaging.default_notification_channel_id\" android:value=\"events\" />\n        <meta-data android:name=\"com.google.firebase.messaging.default_notification_icon\" android:resource=\"@drawable/ic_stat_myevent\" />\n    </application>#" "$M"
+fi
 
 # App icon (agar ye step fail ho to bhi APK ban jaye gi)
 (
@@ -72,7 +75,7 @@ npx cap sync android
 
 # Har build ek hi key se sign ho aur versionCode barhe, taake nayi APK purani par update ho jaye
 G=android/app/build.gradle
-sed -i "s/versionCode [0-9]*/versionCode ${GITHUB_RUN_NUMBER:-1}/; s/versionName \"[^\"]*\"/versionName \"2.3.${GITHUB_RUN_NUMBER:-0}\"/" "$G"
+sed -i "s/versionCode [0-9]*/versionCode ${GITHUB_RUN_NUMBER:-1}/; s/versionName \"[^\"]*\"/versionName \"2.4.${GITHUB_RUN_NUMBER:-0}\"/" "$G"
 sed -i "0,/^android {/s//android {\n    signingConfigs {\n        debug {\n            storeFile file('..\/..\/myevent.keystore')\n            storePassword 'myevent123'\n            keyAlias 'myevent'\n            keyPassword 'myevent123'\n        }\n    }/" "$G"
 grep -n "versionCode\|storeFile" "$G"
 

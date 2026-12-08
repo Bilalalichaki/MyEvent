@@ -10,12 +10,12 @@ import {
   phaseOf, titleOf
 } from './js/model.js';
 import { firebaseStore, localStore } from './js/store.js';
-import { driveUploadDirect, queueAutoBackup, restoreFromBackupId, restoreFromFile, runAutoBackup, setAutoBackup, setBackupId, setDriveClientId } from './js/backup.js';
+import { driveUploadDirect, queueAutoBackup, restoreFromBackupId, restoreFromFile, runAutoBackup, setAutoBackup, setBackupId, setDriveClientId, shareBackupToDrive } from './js/backup.js';
 import { formatKhataStatement, khKey, khataData } from './js/ledger.js';
 import {
   batteryAsk, calEnable, checkUpdate, initNative, latestUpdate, pushLocal,
-  pushPing, queueCal, queueSync, remList, resetSchedSig, saveToken, showUpdate,
-  testNote, webReminders
+  pushPing, pushSetup, queueCal, queueSync, remList, resetSchedSig, saveToken,
+  showUpdate, testNote, webReminders
 } from './js/native.js';
 import {
   crossList, khataList, mineList, rCal, rCross, rDash, rKhata, rMine, statItems
@@ -50,7 +50,19 @@ const ctx = {
   formKind: 'personal',
   presetDate: '',
   khCur: '',
-  themePref: lsGet('me_theme', 'auto'),
+  themePref: (() => {
+    const m = lsGet('me_theme', 'auto');
+    if (['purple', 'blue', 'emerald', 'crimson', 'black'].includes(m)) return 'dark';
+    return m;
+  })(),
+  accentPref: (() => {
+    const c = lsGet('me_accent', '');
+    if (c) return c;
+    const m = lsGet('me_theme', 'auto');
+    if (['purple', 'blue', 'emerald', 'crimson'].includes(m)) return m;
+    if (m === 'black') return 'mono';
+    return 'teal';
+  })(),
   qs: { cross: '', mine: '', khata: '' },
   accp: lsGet('me_accp', 'month'),
   curKt: (() => { const v = lsGet('me_ktab', 'studio'); return ['studio', 'hire', 'client', 'all'].includes(v) ? v : 'studio'; })(),
@@ -86,17 +98,16 @@ function applyLangUI() {
 }
 
 const THEME_COLORS = {
-  light: '#f6f5f0', dark: '#0d0f12', purple: '#0d0817',
-  blue: '#060e1c', black: '#000000', jet: '#000000',
-  emerald: '#041410', crimson: '#12080c'
+  light: '#f6f5f0', dark: '#0d0f12', jet: '#000000'
 };
 const mq = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
 function applyTheme() {
   const th = ctx.themePref === 'auto'
     ? ((mq && mq.matches) ? 'dark' : 'light')
-    : ctx.themePref;
+    : (['light', 'dark', 'jet'].includes(ctx.themePref) ? ctx.themePref : 'dark');
   const isLight = th === 'light';
   document.documentElement.dataset.theme = th;
+  document.documentElement.dataset.accent = ctx.accentPref || 'teal';
   const m = document.querySelector('meta[name=theme-color]');
   if (m) m.setAttribute('content', THEME_COLORS[th] || '#0d0f12');
   try { const sb = Plug('StatusBar'); if (sb) sb.setStyle({ style: isLight ? 'LIGHT' : 'DARK' }); } catch { /* ignore */ }
@@ -392,8 +403,47 @@ async function saveForm() {
   queueAutoBackup(ctx);
 
   Promise.resolve(ctx.store.save(ev))
-    .then(() => afterSave(old, ev))
+    .then(() => { afterSave(old, ev); autoSaveContactsFromEvent(ev); })
     .catch(er => toast('Cloud sync masla: ' + (er && er.message ? er.message : er)));
+}
+
+async function ensureSharedContact(name, phone, role) {
+  name = String(name || '').trim();
+  phone = String(phone || '').trim();
+  if (!name || !ctx.me || !ctx.store) return;
+  const k = khKey(name);
+  const existing = ctx.studios.find(s => khKey(s.name) === k);
+  const wantTeam = teamEmailsFor({ ownerEmail: ctx.me.email });
+  if (existing) {
+    const needPhone = phone && !existing.phone;
+    const needTeam = wantTeam.some(m => !(existing.teamEmails || []).includes(m));
+    if (!needPhone && !needTeam) return;
+    const upd = { ...existing, phone: existing.phone || phone, teamEmails: [...new Set([...(existing.teamEmails || []), ...wantTeam])] };
+    ctx.studios = ctx.studios.map(s => s.id === upd.id ? upd : s);
+    try { await ctx.store.saveStudio(upd); } catch { /* ignore */ }
+    return;
+  }
+  const doc = {
+    id: 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    owner: ctx.me.email,
+    teamEmails: wantTeam,
+    name,
+    role: role || 'from',
+    phone,
+    createdAt: new Date().toISOString()
+  };
+  ctx.studios = [...ctx.studios, doc];
+  try { await ctx.store.saveStudio(doc); } catch { /* ignore */ }
+}
+
+async function autoSaveContactsFromEvent(ev) {
+  if (!ev || !ctx.me) return;
+  if (ev.kind === 'received' && ev.fromName) await ensureSharedContact(ev.fromName, ev.fromContact, 'from');
+  if (ev.kind === 'given' && ev.assigned) await ensureSharedContact(ev.assigned, ev.assignedPhone, 'to');
+  if (ev.client) await ensureSharedContact(ev.client, ev.clientPhone, 'client');
+  for (const h of hiresOf(ev)) {
+    if (h.name) await ensureSharedContact(h.name, h.phone, 'hired');
+  }
 }
 
 async function afterSave(old, ev) {
@@ -634,6 +684,10 @@ async function syncMembers() {
     if (wantTeam.length === cur.length && wantTeam.every(m => cur.includes(m))) continue;
     try { await ctx.store.saveStudio({ ...s, teamEmails: wantTeam }); } catch { /* ignore */ }
   }
+  /* Backfill studio/client/hire contacts from events into shared studios */
+  for (const e of ctx.events) {
+    if (isStudioPartner(e, ctx.me, ctx.team)) await autoSaveContactsFromEvent(e);
+  }
 }
 
 async function makeMember() {
@@ -825,7 +879,7 @@ document.addEventListener('click', async ev => {
     document.querySelectorAll('.ac-drop').forEach(d => d.classList.add('hidden'));
   }
   if (ev.target.closest('a[href]')) return;
-  const t = ev.target.closest('[data-act],[data-ans],[data-ph],[data-open],[data-nopen],[data-day],[data-nav],[data-v],[data-kind],[data-cf],[data-th],[data-pick],[data-kh],[data-acpick],[data-stat],[data-hap],[data-padd],[data-vfill],[data-xk],[data-rem],[data-accp],[data-sumaccp],[data-ktab],[data-payadd],[data-paysave],[data-paydel],[data-qamt],[data-sharekh],[data-adddate],[data-lang],[data-setlang],[data-appr]');
+  const t = ev.target.closest('[data-act],[data-ans],[data-ph],[data-open],[data-nopen],[data-day],[data-nav],[data-v],[data-kind],[data-cf],[data-th],[data-accent],[data-pick],[data-kh],[data-acpick],[data-stat],[data-hap],[data-padd],[data-vfill],[data-xk],[data-rem],[data-accp],[data-sumaccp],[data-ktab],[data-payadd],[data-paysave],[data-paydel],[data-qamt],[data-sharekh],[data-adddate],[data-lang],[data-setlang],[data-appr]');
   if (!t) return;
   const d = t.dataset;
 
@@ -954,15 +1008,18 @@ document.addEventListener('click', async ev => {
     return;
   }
   if (d.act === 'gdrive') return driveUploadDirect(ctx);
+  if (d.act === 'sharebk') return shareBackupToDrive(ctx);
   if (d.act === 'savebkid') { if (setBackupId($('#bkId')?.value || '')) { await runAutoBackup(ctx, false); showSettings(ctx); } return; }
   if (d.act === 'restorebkid') { await restoreFromBackupId($('#bkId')?.value || '', ctx); render(); return; }
   if (d.act === 'restorepick') { const f = $('#restoreFile'); if (f) f.click(); return; }
   if (d.act === 'savegdcid') { if (setDriveClientId($('#gdCid')?.value || '')) { toast('Google Drive Client ID save ho gaya'); showSettings(ctx); } return; }
   if (d.act === 'clrgdcid') { setDriveClientId(''); toast('OAuth Client ID clear kar diya — ab Share to Drive chalega'); return showSettings(ctx); }
-  if (d.act === 'testnote') return testNote(ctx.store, ctx.me, { onInviteAction: answerInvite, onOpenNotifs: () => showNotifs(ctx), getEvents: () => ctx.events });
+  if (d.act === 'resyncpush') { await pushSetup(ctx.store, () => ctx.me, () => showNotifs(ctx)); toast('Push token re-sync ho gaya'); return showSettings(ctx); }
+  if (d.act === 'testnote') return testNote(ctx.store, () => ctx.me, { onInviteAction: answerInvite, onOpenNotifs: () => showNotifs(ctx), getEvents: () => ctx.events });
   if (d.pick) return pickContact(d.pick);
   if (d.kind) return showForm(null, d.kind, ctx, ctx.presetDate);
-  if (d.th) { ctx.themePref = d.th; lsSet('me_theme', d.th); applyTheme(); document.querySelectorAll('#thSeg button').forEach(b => b.classList.toggle('on', b.dataset.th === d.th)); return; }
+  if (d.th) { ctx.themePref = d.th; lsSet('me_theme', d.th); applyTheme(); document.querySelectorAll('#thModeSeg button').forEach(b => b.classList.toggle('on', b.dataset.th === d.th)); return; }
+  if (d.accent) { ctx.accentPref = d.accent; lsSet('me_accent', d.accent); applyTheme(); document.querySelectorAll('#thSeg button').forEach(b => b.classList.toggle('on', b.dataset.accent === d.accent)); return; }
   if (d.nopen) {
     const n = ctx.notifs.find(x => x.id === d.nopen); if (!n) return;
     if (!n.read) { try { await ctx.store.markRead([n.id]); } catch { /* ignore */ } n.read = true; updateBell(); }
@@ -1332,9 +1389,10 @@ function connect(u) {
 
   if (NATIVE && !nativeInit) {
     nativeInit = true;
-    initNative(ctx.store, ctx.me, { onInviteAction: answerInvite, onOpenNotifs: () => showNotifs(ctx), getEvents: () => ctx.events });
+    initNative(ctx.store, () => ctx.me, { onInviteAction: answerInvite, onOpenNotifs: () => showNotifs(ctx), getEvents: () => ctx.events });
   } else if (NATIVE) {
     saveToken(ctx.store, ctx.me, true);
+    pushSetup(ctx.store, () => ctx.me, () => showNotifs(ctx));
   } else if ('Notification' in window && Notification.permission === 'default') {
     try { Notification.requestPermission(); } catch { /* ignore */ }
   }

@@ -1,28 +1,124 @@
 package com.bilal.myevent;
 
+import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
 import android.content.Context;
 import android.os.Build;
 import android.os.PowerManager;
 import android.provider.Settings;
+import androidx.activity.result.ActivityResult;
 import androidx.core.content.FileProvider;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 
 @CapacitorPlugin(name = "ApkUpdater")
 public class ApkUpdaterPlugin extends Plugin {
 
+    private String pendingBackupContent = null;
+
     private File apkFile() {
         return new File(getContext().getCacheDir(), "MyEvent-update.apk");
+    }
+
+    @PluginMethod
+    public void saveBackupPicker(final PluginCall call) {
+        final String filename = call.getString("filename", "MyEvent-Backup.json");
+        final String content = call.getString("content");
+        if (content == null || content.isEmpty()) {
+            call.reject("Backup data khali hai");
+            return;
+        }
+        pendingBackupContent = content;
+        try {
+            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("application/json");
+            intent.putExtra(Intent.EXTRA_TITLE, filename);
+            startActivityForResult(call, intent, "onSaveBackupResult");
+        } catch (Exception e) {
+            pendingBackupContent = null;
+            call.reject("File picker nahi khula: " + e.getMessage());
+        }
+    }
+
+    @ActivityCallback
+    private void onSaveBackupResult(PluginCall call, ActivityResult result) {
+        String content = pendingBackupContent;
+        pendingBackupContent = null;
+        if (call == null) return;
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+            JSObject r = new JSObject();
+            r.put("cancelled", true);
+            call.resolve(r);
+            return;
+        }
+        Uri uri = result.getData().getData();
+        try {
+            if (content == null) {
+                call.reject("Backup data nahi mila");
+                return;
+            }
+            OutputStream os = getContext().getContentResolver().openOutputStream(uri);
+            if (os == null) {
+                call.reject("File write nahi ho saki");
+                return;
+            }
+            os.write(content.getBytes(StandardCharsets.UTF_8));
+            os.flush();
+            os.close();
+            JSObject r = new JSObject();
+            r.put("saved", true);
+            r.put("uri", uri.toString());
+            call.resolve(r);
+        } catch (Exception e) {
+            call.reject("Save nahi hua: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void shareBackup(final PluginCall call) {
+        final String filename = call.getString("filename", "MyEvent-Backup.json");
+        final String content = call.getString("content");
+        if (content == null || content.isEmpty()) {
+            call.reject("Backup data khali hai");
+            return;
+        }
+        try {
+            File f = new File(getContext().getCacheDir(), filename);
+            FileOutputStream out = new FileOutputStream(f);
+            out.write(content.getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            out.close();
+
+            Uri u = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", f);
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("application/json");
+            send.putExtra(Intent.EXTRA_STREAM, u);
+            send.putExtra(Intent.EXTRA_SUBJECT, filename);
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+
+            Intent chooser = Intent.createChooser(send, "Google Drive ya Files mein save karein");
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(chooser);
+
+            JSObject r = new JSObject();
+            r.put("shared", true);
+            call.resolve(r);
+        } catch (Exception e) {
+            call.reject("Share nahi hua: " + e.getMessage());
+        }
     }
 
     @PluginMethod
