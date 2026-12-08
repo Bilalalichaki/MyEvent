@@ -3,7 +3,7 @@ import {
   haptic, ic, intl, lsGet, normPhone, rs, shortDate, t12, telNum, today
 } from './utils.js';
 import { ADMIN_EMAIL, getLang, tr } from './i18n.js';
-import { getDriveClientId } from './backup.js';
+import { getBackupId, getDriveClientId, isAutoBackup } from './backup.js';
 import {
   VERB, canDelete, canEdit, canPhase, clientPhoneOf, crewClashes, crossOutDue,
   crossOutPaid, crossOutTotal, hireDue, hirePaid, hiresOf, incomeDue, incomeGot,
@@ -821,18 +821,28 @@ export function showSettings(ctx) {
       ${sec(tr('backup_title'))}
       <div class="dcard" style="margin-top:4px">
         <div class="drow"><span>Live Cloud</span><b style="color:var(--ok)">${ctx.store && ctx.store.mode === 'online' ? 'Firebase Cloud Sync ON' : 'Local Demo Mode'}</b></div>
+        <div class="drow"><span>Backup ID</span><b>${esc(getBackupId(ctx.me))}</b></div>
         <div class="drow"><span>Total Records</span><b>${(ctx.allEv || []).length} events · ${(ctx.studios || []).length} contacts</b></div>
         ${lastBk ? `<div class="drow"><span>Aakhri Backup</span><b>${fmtStamp(lastBk)}</b></div>` : ''}
       </div>
-      <button class="btn" data-act="gdrive" style="margin-top:10px">${ic('download', 's')} Google Drive Par Backup Save Karein</button>
-      <button class="btn-tonal" data-act="restorepick">${ic('share', 's')} Backup File Se Restore Karein</button>
+      ${fld('bkId', 'Backup Email / Google ID (WhatsApp jaisa)', getBackupId(ctx.me), 'type="email" inputmode="email" autocapitalize="none" placeholder="apna-backup@gmail.com"')}
+      <button class="btn-tonal" data-act="savebkid">Backup ID Save &amp; Sync Karo</button>
+      <div class="row-sw" style="margin-top:10px"><div class="tx"><b>Auto-Backup (Har Event Par)</b><small>Event save ya update hote hi khud backup sync ho</small></div><label class="sw"><input type="checkbox" id="fAutoBk" ${isAutoBackup() ? 'checked' : ''}><i></i></label></div>
+      <button class="btn" data-act="gdrive" style="margin-top:10px">${ic('download', 's')} Google Drive / File Backup Save Karein</button>
+      <div class="two" style="margin-top:8px">
+        <button class="btn-tonal" style="margin-top:0" data-act="restorebkid">Backup ID Se Restore</button>
+        <button class="btn-tonal" style="margin-top:0" data-act="restorepick">File Se Restore</button>
+      </div>
       <input type="file" id="restoreFile" accept=".json,application/json" class="hidden">
       <details class="acc" style="margin-top:10px">
-        <summary>Google Drive Direct Connect (Optional) <span class="cnt">${getDriveClientId() ? 'Set' : 'Share mode'}</span></summary>
+        <summary>Google Drive Direct API (Optional) <span class="cnt">${getDriveClientId() ? 'Set' : 'Share mode'}</span></summary>
         <div class="accb">
-          <p class="hint" style="margin-top:0">Agar direct API upload chahiye to Google Cloud OAuth Client ID dalein; warna upar wala button Android Share se seedha Google Drive mein save karta hai.</p>
-          ${fld('gdCid', 'Google OAuth Client ID', getDriveClientId(), 'placeholder="xxxx.apps.googleusercontent.com"')}
-          <button class="btn-tonal" data-act="savegdcid">Client ID Save Karo</button>
+          <p class="hint" style="margin-top:0">Sirf tab bharein jab Google Cloud Web OAuth Client ID (<code>...apps.googleusercontent.com</code>) ho. Warna upar wala button Android Share se seedha kisi bhi Google Drive ID mein save karta hai.</p>
+          ${fld('gdCid', 'Google OAuth Client ID', getDriveClientId(), 'placeholder="123456-xxx.apps.googleusercontent.com"')}
+          <div class="two" style="margin-top:8px">
+            <button class="btn-tonal" style="margin-top:0" data-act="savegdcid">Client ID Save</button>
+            <button class="btn-tonal bad" style="margin-top:0" data-act="clrgdcid">Reset / Clear</button>
+          </div>
         </div>
       </details>
       ${sec(tr('language_lbl'))}

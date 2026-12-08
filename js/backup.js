@@ -1,54 +1,143 @@
-import { lsGet, lsSet, today, toast } from './utils.js';
+import { lsDel, lsGet, lsSet, today, toast } from './utils.js';
 import { norm } from './model.js';
 
+export const isValidOAuthCid = s => /^\d+-[a-z0-9._-]+\.apps\.googleusercontent\.com$/i.test(String(s || '').trim());
+
+export function getDriveClientId() {
+  const v = lsGet('me_gdrive_cid', '').trim();
+  if (v && !isValidOAuthCid(v)) {
+    lsDel('me_gdrive_cid'); // Purana invalid ID (jaise email) auto-saaf karo taake 401 error na aaye
+    return '';
+  }
+  return v;
+}
+
+export function setDriveClientId(cid) {
+  const v = String(cid || '').trim();
+  if (!v) { lsDel('me_gdrive_cid'); return true; }
+  if (!isValidOAuthCid(v)) {
+    toast('Sahi Google OAuth Client ID likhein (...apps.googleusercontent.com), email nahi');
+    return false;
+  }
+  lsSet('me_gdrive_cid', v);
+  return true;
+}
+
+export function getBackupId(me) {
+  return (lsGet('me_backup_id', '') || (me && me.email) || '').trim().toLowerCase();
+}
+
+export function setBackupId(email) {
+  const v = String(email || '').trim().toLowerCase();
+  if (!v || !v.includes('@')) { toast('Sahi Backup Email ID likhein'); return false; }
+  lsSet('me_backup_id', v);
+  return true;
+}
+
+export const isAutoBackup = () => lsGet('me_auto_bk', '1') === '1';
+export const setAutoBackup = on => lsSet('me_auto_bk', on ? '1' : '0');
+
 export function buildBackupPayload(ctx) {
+  const backupId = getBackupId(ctx.me);
+  const teamEmails = [...new Set([
+    ctx.me ? ctx.me.email : '',
+    ...(ctx.team || []).map(t => t.email)
+  ])].filter(Boolean);
   return {
     app: 'MyEvent',
-    version: '2.2',
+    version: '2.3',
+    backupId,
     exportedAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
     studio: ctx.me ? (ctx.me.studio || '') : '',
     owner: ctx.me ? ctx.me.email : '',
+    teamEmails,
     team: ctx.team || [],
     studios: ctx.studios || [],
     events: ctx.allEv || []
   };
 }
 
+let bkTimer = 0;
+export function queueAutoBackup(ctx) {
+  if (!ctx || !ctx.me || !ctx.store || !isAutoBackup()) return;
+  clearTimeout(bkTimer);
+  bkTimer = setTimeout(() => runAutoBackup(ctx, true), 900);
+}
+
+export async function runAutoBackup(ctx, quiet = false) {
+  if (!ctx || !ctx.me || !ctx.store) return false;
+  const id = getBackupId(ctx.me);
+  if (!id) return false;
+  const payload = buildBackupPayload(ctx);
+  lsSet('me_auto_backup_cache', JSON.stringify(payload));
+  lsSet('me_last_backup', payload.updatedAt);
+  try {
+    if (ctx.store.saveBackup) await ctx.store.saveBackup(id, payload);
+    if (!quiet) toast(`Backup save ho gaya (${id})`);
+    return true;
+  } catch (er) {
+    if (!quiet) toast('Cloud backup error: ' + ((er && er.message) || er));
+    return false;
+  }
+}
+
+export async function restoreFromBackupId(id, ctx) {
+  const key = String(id || getBackupId(ctx.me)).trim().toLowerCase();
+  if (!key || !ctx.store) return toast('Backup Email ID likhein');
+  try {
+    let data = ctx.store.loadBackup ? await ctx.store.loadBackup(key) : null;
+    if (!data) {
+      try {
+        const c = JSON.parse(lsGet('me_auto_backup_cache', 'null'));
+        if (c && c.backupId === key) data = c;
+      } catch { /* ignore */ }
+    }
+    if (!data || !Array.isArray(data.events)) return toast('Is ID par koi backup nahi mila');
+    let count = 0;
+    for (const raw of data.events) {
+      const ev = norm(raw);
+      if (!ev.id) continue;
+      if (ctx.me && !(ev.members || []).includes(ctx.me.email)) ev.members = [...new Set([...(ev.members || []), ctx.me.email])];
+      if (ctx.me && !(ev.teamEmails || []).includes(ctx.me.email)) ev.teamEmails = [...new Set([...(ev.teamEmails || []), ctx.me.email])];
+      ctx.store.save(ev).catch(() => {});
+      count++;
+    }
+    if (Array.isArray(data.studios)) {
+      for (const s of data.studios) {
+        if (s && s.id && s.name) ctx.store.saveStudio(s).catch(() => {});
+      }
+    }
+    toast(`${count} events (${key}) se restore ho gaye!`);
+  } catch (er) {
+    toast((er && er.message) || 'Restore nahi ho saka');
+  }
+}
+
 export async function shareBackupToDrive(ctx) {
   const payload = buildBackupPayload(ctx);
   const json = JSON.stringify(payload, null, 2);
   const fname = `MyEvent-Backup-${today()}.json`;
-  lsSet('me_last_backup', new Date().toISOString());
+  lsSet('me_last_backup', payload.updatedAt);
 
-  /* Try Web/Android Share Sheet with File ("Save to Drive" appears directly on Android!) */
   try {
     const file = new File([json], fname, { type: 'application/json' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      await navigator.share({ title: 'MyEvent Backup', text: 'MyEvent Studio Backup (Google Drive par save karein)', files: [file] });
-      toast('Backup share khul gaya — Google Drive chunein');
+      await navigator.share({ title: 'MyEvent Backup', text: 'Google Drive mein save karne ke liye Drive select karein', files: [file] });
+      toast('Share sheet khul gayi — Google Drive aur apni ID chunein');
       return;
     }
   } catch (e) {
     if (e && e.name === 'AbortError') return;
   }
 
-  /* Fallback: Download JSON file directly */
   const blob = new Blob([json], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url; a.download = fname;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  toast('Backup file download ho gayi — isay Google Drive mein upload karein');
-}
-
-/* Direct Google Drive API v3 upload via Google Identity Services (when OAuth Client ID is set) */
-export function getDriveClientId() {
-  return lsGet('me_gdrive_cid', '');
-}
-
-export function setDriveClientId(cid) {
-  lsSet('me_gdrive_cid', String(cid || '').trim());
+  toast('Backup file download ho gayi — isay Google Drive mein save karein');
 }
 
 function loadGsi() {
@@ -63,6 +152,8 @@ function loadGsi() {
 }
 
 export async function driveUploadDirect(ctx) {
+  /* Pehle Cloud Auto-Backup bhi update karo */
+  await runAutoBackup(ctx, true);
   const cid = getDriveClientId();
   if (!cid) return shareBackupToDrive(ctx);
   try {
@@ -71,6 +162,7 @@ export async function driveUploadDirect(ctx) {
       const client = g.accounts.oauth2.initTokenClient({
         client_id: cid,
         scope: 'https://www.googleapis.com/auth/drive.file',
+        prompt: 'select_account',
         callback: r => r && r.access_token ? res(r.access_token) : rej(new Error('Google Drive permission cancel hui'))
       });
       client.requestAccessToken();
@@ -87,12 +179,12 @@ export async function driveUploadDirect(ctx) {
       headers: { Authorization: 'Bearer ' + token },
       body: form
     });
-    if (!res.ok) throw new Error('Drive upload failed');
+    if (!res.ok) throw new Error('Drive upload fail hua');
     lsSet('me_last_backup', new Date().toISOString());
-    lsSet('me_gdrive_ok', '1');
     toast('Google Drive par backup save ho gaya!');
   } catch (er) {
-    toast((er && er.message) || 'Direct Drive connect nahi hua — Share Backup use karein');
+    toast((er && er.message) || 'Direct Drive fail — Share Backup use karein');
+    shareBackupToDrive(ctx);
   }
 }
 

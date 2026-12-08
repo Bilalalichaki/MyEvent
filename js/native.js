@@ -84,7 +84,7 @@ async function ensureChannel() {
   if (!chanReady) {
     try {
       await LN.createChannel({
-        id: 'events',
+        id: 'events_v2',
         name: 'Event & Partner Alerts',
         description: 'Event reminders, partner updates aur crossing alerts',
         importance: 5,
@@ -116,7 +116,7 @@ export async function syncNotifications({ events, me, team }) {
           title: s.title,
           body: s.body,
           schedule: { at: s.at, allowWhileIdle: true },
-          channelId: 'events',
+          channelId: 'events_v2',
           extra: { id: e.id }
         });
       }
@@ -138,19 +138,23 @@ export async function syncNotifications({ events, me, team }) {
 export async function pushLocal(title, body, id, eventId) {
   const LN = await ensureChannel();
   if (LN) {
+    const nidVal = (hash(id) % 1800000000) + 1000;
+    const baseNotif = {
+      id: nidVal,
+      title,
+      body,
+      channelId: 'events_v2',
+      ...(eventId ? { actionTypeId: 'INVITE', extra: { eventId } } : {})
+    };
     try {
-      await LN.schedule({
-        notifications: [{
-          id: (hash(id) % 1800000000) + 1000,
-          title,
-          body,
-          schedule: { at: new Date(Date.now() + 800), allowWhileIdle: true },
-          channelId: 'events',
-          ...(eventId ? { actionTypeId: 'INVITE', extra: { eventId } } : {})
-        }]
-      });
+      /* Immediate notification without exact-alarm dependency */
+      await LN.schedule({ notifications: [baseNotif] });
     } catch {
-      toast(body);
+      try {
+        await LN.schedule({ notifications: [{ ...baseNotif, schedule: { at: new Date(Date.now() + 300) } }] });
+      } catch {
+        toast(body);
+      }
     }
   } else {
     toast(body);
@@ -307,7 +311,7 @@ export async function testNote(store, me, callbacks) {
   if (LN) {
     try {
       await initNative(store, me, callbacks);
-      await LN.schedule({ notifications: [{ id: 7, title: 'MyEvent', body: 'Reminder aur partner alerts bilkul theek chal rahe hain', schedule: { at: new Date(Date.now() + 3000), allowWhileIdle: true }, channelId: 'events' }] });
+      await LN.schedule({ notifications: [{ id: 7, title: 'MyEvent', body: 'Reminder aur partner alerts bilkul theek chal rahe hain', channelId: 'events_v2' }] });
       toast('3 second mein notification aaye gi');
     } catch (er) { toast('Notification ki ijazat dein: ' + (er.message || er)); }
   } else if ('Notification' in window) {

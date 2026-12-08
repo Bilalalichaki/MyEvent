@@ -103,7 +103,9 @@ export function localStore() {
       if (email && u[email]) return { email, name: u[email].name, username: u[email].username || '' };
       if (phone) { const k = Object.keys(u).find(x => phone.length >= 7 && normPhone(u[x].phone) === phone); if (k) return { email: k, name: u[k].name, username: u[k].username || '' }; }
       return null;
-    }
+    },
+    async saveBackup(id, data) { set('me_backup_' + id, data); },
+    async loadBackup(id) { return get('me_backup_' + id, null); }
   };
 }
 
@@ -243,6 +245,8 @@ export async function firebaseStore() {
       if (email) { const s = await F.getDoc(F.doc(db, 'users', email)); if (s.exists()) return s.data(); }
       if (phone) { const s = await F.getDocs(F.query(F.collection(db, 'users'), F.where('phone', '==', phone))); if (!s.empty) return s.docs[0].data(); }
       return null;
-    }
+    },
+    async saveBackup(id, data) { await F.setDoc(F.doc(db, 'backups', id), data); },
+    async loadBackup(id) { const x = await F.getDoc(F.doc(db, 'backups', id)); return x.exists() ? x.data() : null; }
   };
 }
