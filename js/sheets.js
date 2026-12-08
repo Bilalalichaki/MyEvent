@@ -3,7 +3,7 @@ import {
   haptic, ic, intl, lsGet, normPhone, rs, shortDate, t12, telNum, today
 } from './utils.js';
 import { ADMIN_EMAIL, getLang, tr } from './i18n.js';
-import { getBackupId, getDriveClientId, isAutoBackup } from './backup.js';
+import { driveNative, driveStatus, getBackupId, getDriveClientId, isAutoBackup } from './backup.js';
 import {
   VERB, canDelete, canEdit, canPhase, clientPhoneOf, crewClashes, crossOutDue,
   crossOutPaid, crossOutTotal, hireDue, hirePaid, hiresOf, incomeDue, incomeGot,
@@ -844,7 +844,11 @@ export function showSettings(ctx) {
       ${fld('bkId', 'Backup Email / Google ID (WhatsApp jaisa)', getBackupId(ctx.me), 'type="email" inputmode="email" autocapitalize="none" placeholder="apna-backup@gmail.com"')}
       <button class="btn-tonal" data-act="savebkid">Backup ID Save &amp; Sync Karo</button>
       <div class="row-sw" style="margin-top:10px"><div class="tx"><b>Auto-Backup (Har Event Par)</b><small>Event save ya update hote hi khud backup sync ho</small></div><label class="sw"><input type="checkbox" id="fAutoBk" ${isAutoBackup() ? 'checked' : ''}><i></i></label></div>
-      <button class="btn" data-act="gdrive" style="margin-top:10px">${ic('download', 's')} Google Drive / Phone Mein Save Karein</button>
+      ${(() => { const ds = driveStatus(ctx.me); return `<div class="dcard" style="margin-top:12px"><div class="drow"><span>Google Drive</span><b style="color:${ds.email ? 'var(--ok)' : 'var(--warn)'}">${ds.email ? 'Connected' : 'Connect nahi'}</b></div>${ds.email ? `<div class="drow"><span>Account</span><b>${esc(ds.email)}</b></div>` : ''}${ds.last ? `<div class="drow"><span>Aakhri Drive Backup</span><b>${fmtStamp(ds.last)}</b></div>` : ''}${ds.err ? `<div class="drow"><span>Masla</span><b style="color:var(--bad)">${esc(ds.err)}</b></div>` : ''}</div>
+      <p class="hint">Event, crossing ya date add/edit karte hi backup aap ke chune hue Google account ke Drive mein khud save ho jata hai.</p>
+      <button class="btn" data-act="drvconnect" ${driveNative() ? '' : 'disabled'}>${ic('download', 's')} ${ds.email ? 'Dosra Google Account Chunein' : 'Google Account Chunein (Drive)'}</button>
+      ${ds.email ? '<div class="two" style="margin-top:8px"><button class="btn-tonal" style="margin-top:0" data-act="drvnow">Abhi Backup Karo</button><button class="btn-tonal bad" style="margin-top:0" data-act="drvoff">Disconnect</button></div>' : ''}`; })()}
+      <button class="btn-tonal" data-act="gdrive" style="margin-top:10px">${ic('download', 's')} Google Drive / Phone Mein Save Karein</button>
       <button class="btn-tonal" data-act="sharebk" style="margin-top:8px">${ic('share', 's')} Google Drive App Par Share Karein</button>
       <div class="two" style="margin-top:8px">
         <button class="btn-tonal" style="margin-top:0" data-act="restorebkid">Backup ID Se Restore</button>

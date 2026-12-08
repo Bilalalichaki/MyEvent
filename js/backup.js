@@ -60,9 +60,12 @@ export function buildBackupPayload(ctx) {
 
 let bkTimer = 0;
 export function queueAutoBackup(ctx) {
-  if (!ctx || !ctx.me || !ctx.store || !isAutoBackup()) return;
+  if (!ctx || !ctx.me || !ctx.store) return;
   clearTimeout(bkTimer);
-  bkTimer = setTimeout(() => runAutoBackup(ctx, true), 800);
+  bkTimer = setTimeout(() => {
+    if (isAutoBackup()) runAutoBackup(ctx, true);
+    if (driveEmail(ctx.me)) driveSync(ctx, true);
+  }, 800);
 }
 
 export async function runAutoBackup(ctx, quiet = false) {
@@ -240,4 +243,78 @@ export async function restoreFromFile(file, ctx) {
   } catch (er) {
     toast((er && er.message) || 'Restore nahi ho saka');
   }
+}
+
+/* ================= Google Drive (apna account chunen, har event par auto backup) ================= */
+const gk = (me, k) => `me_gd_${k}_${me ? me.email : ''}`;
+export const driveEmail = me => lsGet(gk(me, 'email'), '');
+export const driveNative = () => { const AU = Plug('ApkUpdater'); return !!(AU && AU.driveAuth); };
+
+async function driveToken(me, interactive) {
+  const AU = Plug('ApkUpdater');
+  if (!AU || !AU.driveAuth) throw new Error('Ye sirf Android app mein chalta hai');
+  const r = await AU.driveAuth({ interactive, email: driveEmail(me) });
+  if (r && r.token) { if (r.email) lsSet(gk(me, 'email'), r.email); return r.token; }
+  return '';
+}
+
+async function driveUpload(me, token, json) {
+  const name = `MyEvent-Backup-${(me.email || '').split('@')[0]}.json`;
+  let id = lsGet(gk(me, 'file'), '');
+  const H = { Authorization: 'Bearer ' + token };
+  if (id) {
+    const r = await fetch(`https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media`, { method: 'PATCH', headers: { ...H, 'content-type': 'application/json' }, body: json });
+    if (r.ok) return;
+    if (r.status === 401) throw new Error('Drive login dobara chahiye');
+    lsDel(gk(me, 'file'));
+  }
+  const form = new FormData();
+  form.append('metadata', new Blob([JSON.stringify({ name, mimeType: 'application/json' })], { type: 'application/json' }));
+  form.append('file', new Blob([json], { type: 'application/json' }));
+  const r = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', { method: 'POST', headers: H, body: form });
+  if (!r.ok) throw new Error(r.status === 403 ? 'Drive API band hai (Google Cloud mein enable karein)' : 'Drive upload nahi hua (' + r.status + ')');
+  const j = await r.json();
+  if (j && j.id) lsSet(gk(me, 'file'), j.id);
+}
+
+export async function driveSync(ctx, quiet = false) {
+  const me = ctx && ctx.me; if (!me || !driveEmail(me)) return false;
+  try {
+    const token = await driveToken(me, false);
+    if (!token) { if (!quiet) toast('Drive dobara connect karein'); return false; }
+    await driveUpload(me, token, JSON.stringify(buildBackupPayload(ctx), null, 2));
+    lsSet(gk(me, 'last'), new Date().toISOString());
+    if (!quiet) toast('Google Drive mein backup ho gaya (' + driveEmail(me) + ')');
+    return true;
+  } catch (er) {
+    lsSet(gk(me, 'err'), String((er && er.message) || er).slice(0, 120));
+    if (!quiet) toast((er && er.message) || 'Drive backup nahi hua');
+    return false;
+  }
+}
+
+export async function driveConnect(ctx) {
+  const me = ctx.me;
+  if (!driveNative()) { toast('Drive connect sirf Android app mein hota hai'); return false; }
+  try {
+    lsDel(gk(me, 'email'));
+    const token = await driveToken(me, true);
+    if (!token) { toast('Account select nahi hua'); return false; }
+    lsDel(gk(me, 'file')); lsDel(gk(me, 'err'));
+    toast('Drive connect: ' + driveEmail(me));
+    await driveSync(ctx, true);
+    return true;
+  } catch (er) {
+    toast((er && er.message) || 'Drive connect nahi hua');
+    return false;
+  }
+}
+
+export function driveDisconnect(me) {
+  ['email', 'file', 'last', 'err'].forEach(k => lsDel(gk(me, k)));
+  toast('Google Drive disconnect ho gaya');
+}
+
+export function driveStatus(me) {
+  return { email: driveEmail(me), last: lsGet(gk(me, 'last'), ''), err: lsGet(gk(me, 'err'), '') };
 }
