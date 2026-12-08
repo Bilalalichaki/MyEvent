@@ -1,8 +1,6 @@
-## MyEvent 2.2
-- Fix: Partner event save karne par event ghaib hone wala bug khatam (members & teamEmails ab hamesha mehfooz rehte hain)
-- Fix: Partner event aur notification alerts ab bina miss hue phone par aate hain
-- Fixed Event Reminders: 3 din pehle (9 AM), 1 din pehle (12 AM), event wale din (10 AM & 3 PM), aur 1 ghanta pehle — Apna Event, Crossing Mili aur Crossing Di sab par
-- Fast Save, Login & Logout (instant UI update + background cloud sync)
-- Google Drive Backup & Restore + Firebase Cloud Status Settings mein
-- 9 Themes: Auto, Light, Dark, Purple Contrast, Blue Contrast, Black Contrast, Jet Black, Emerald Pro, Crimson Gold
-- Dashboard se Team card hata kar Settings mein shift kiya gaya
+## MyEvent 2.3
+- Fix: Backup Email ID selector (WhatsApp style) + Har event save par Auto-Backup Cloud Sync
+- Fix: Google Drive Error 401 (invalid_client) fixed — invalid OAuth ID auto-clean aur Android Share to Drive har ID ke liye ready
+- Fix: Partner Event Notifications reliable heads-up channel (events_v2) + fail-safe partner alert jab bhi partner event save/update kare
+- Fix: Partner event save karne par event ghaib hone wala bug khatam + fast optimistic save/logout
+- 9 Themes + Fixed Reminders (3d 9am, 1d 12am, event day 10am & 3pm, 1h before)

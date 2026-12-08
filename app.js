@@ -10,7 +10,7 @@ import {
   phaseOf, titleOf
 } from './js/model.js';
 import { firebaseStore, localStore } from './js/store.js';
-import { driveUploadDirect, restoreFromFile, setDriveClientId } from './js/backup.js';
+import { driveUploadDirect, queueAutoBackup, restoreFromBackupId, restoreFromFile, runAutoBackup, setAutoBackup, setBackupId, setDriveClientId } from './js/backup.js';
 import { formatKhataStatement, khKey, khataData } from './js/ledger.js';
 import {
   batteryAsk, calEnable, checkUpdate, initNative, latestUpdate, pushLocal,
@@ -216,7 +216,7 @@ async function sendNotif(to, type, text, ev) {
         date: (ev && ev.date) || '', text, createdAt: new Date().toISOString(), read: false
       });
     }));
-    pushPing(ctx.store, ids);
+    await pushPing(ctx.store, ids);
   } catch { /* ignore */ }
 }
 
@@ -364,6 +364,7 @@ async function saveForm() {
     cancelledAt: old ? old.cancelledAt || '' : '',
     happened: !!(old && old.date === date && old.happened),
     deletedAt: '', deletedBy: '',
+    lastBy: ctx.me.email, lastByName: ctx.me.name,
     createdAt: old ? old.createdAt : new Date().toISOString(),
     updatedAt: new Date().toISOString()
   });
@@ -379,14 +380,16 @@ async function saveForm() {
     }
   }
 
-  /* Optimistic instant save: UI turant update aur sheet band, background mein Firestore sync */
+  /* Optimistic instant save: UI turant update aur sheet band, background mein Firestore sync + Auto-Backup */
   saving = true;
   ctx.events = old ? ctx.events.map(x => x.id === ev.id ? ev : x) : [ev, ...ctx.events];
+  ctx.allEv = old ? ctx.allEv.map(x => x.id === ev.id ? ev : x) : [ev, ...ctx.allEv];
   haptic('heavy');
   closeSheet(ctx);
   render();
   toast('Save ho gaya' + (ev.members.length > 1 ? ' · partners ko notify kar diya' : ''));
   saving = false;
+  queueAutoBackup(ctx);
 
   Promise.resolve(ctx.store.save(ev))
     .then(() => afterSave(old, ev))
@@ -951,8 +954,11 @@ document.addEventListener('click', async ev => {
     return;
   }
   if (d.act === 'gdrive') return driveUploadDirect(ctx);
+  if (d.act === 'savebkid') { if (setBackupId($('#bkId')?.value || '')) { await runAutoBackup(ctx, false); showSettings(ctx); } return; }
+  if (d.act === 'restorebkid') { await restoreFromBackupId($('#bkId')?.value || '', ctx); render(); return; }
   if (d.act === 'restorepick') { const f = $('#restoreFile'); if (f) f.click(); return; }
-  if (d.act === 'savegdcid') { setDriveClientId($('#gdCid')?.value || ''); toast('Google Drive Client ID save ho gaya'); return showSettings(ctx); }
+  if (d.act === 'savegdcid') { if (setDriveClientId($('#gdCid')?.value || '')) { toast('Google Drive Client ID save ho gaya'); showSettings(ctx); } return; }
+  if (d.act === 'clrgdcid') { setDriveClientId(''); toast('OAuth Client ID clear kar diya — ab Share to Drive chalega'); return showSettings(ctx); }
   if (d.act === 'testnote') return testNote(ctx.store, ctx.me, { onInviteAction: answerInvite, onOpenNotifs: () => showNotifs(ctx), getEvents: () => ctx.events });
   if (d.pick) return pickContact(d.pick);
   if (d.kind) return showForm(null, d.kind, ctx, ctx.presetDate);
@@ -977,6 +983,7 @@ document.addEventListener('click', async ev => {
 
 document.addEventListener('change', async ev => {
   const t = ev.target;
+  if (t.id === 'fAutoBk') { setAutoBackup(t.checked); toast(t.checked ? 'Auto-Backup har event par ON hai' : 'Auto-Backup band'); return; }
   if (t.id === 'restoreFile') {
     const f = t.files && t.files[0];
     if (f) { await restoreFromFile(f, ctx); t.value = ''; render(); }
@@ -1231,6 +1238,8 @@ function showUser(u) {
 }
 
 function applyEvents(l, u) {
+  const prevMap = new Map(ctx.allEv.map(x => [x.id, x.updatedAt || x.createdAt || '']));
+  const hadCache = prevMap.size > 0 || !!lsGet('me_ev_' + u.email);
   const all = l.map(norm).filter(e => (e.members || []).includes(u.email));
   const sig = JSON.stringify(all);
   if (sig === evSig) return;
@@ -1239,10 +1248,40 @@ function applyEvents(l, u) {
   ctx.events = all.filter(e => !e.deletedAt);
   ctx.trash = all.filter(e => e.deletedAt);
   lsSet('me_ev_' + u.email, sig);
+
+  /* Auto-discover studio teammates from shared events & fire fail-safe notification if partner saved an event */
+  let teamAdded = false;
+  const shown = new Set(jget('me_nshown', []));
+  let shownChanged = false;
+  all.forEach(e => {
+    (e.teamEmails || []).forEach(em => {
+      if (em && em !== u.email && !ctx.team.some(t => t.email === em)) {
+        ctx.team = [...ctx.team, { email: em, name: em === e.ownerEmail ? (e.ownerName || em.split('@')[0]) : em.split('@')[0], username: '' }];
+        teamAdded = true;
+      }
+    });
+    if (hadCache && !e.deletedAt) {
+      const prevUpd = prevMap.get(e.id);
+      const curUpd = e.updatedAt || e.createdAt || '';
+      const actorEmail = e.lastBy || e.ownerEmail;
+      const isFresh = curUpd && (Date.now() - new Date(curUpd).getTime() < 600000);
+      const dedupKey = 'ev:' + e.id + ':' + curUpd;
+      if (actorEmail && actorEmail !== u.email && isFresh && prevUpd !== curUpd && !shown.has(dedupKey)) {
+        shown.add(dedupKey); shownChanged = true;
+        const actor = e.lastByName || e.ownerName || 'Partner';
+        const action = prevUpd ? 'ne event update kiya' : (e.kind === 'received' ? 'ne crossing li' : e.kind === 'given' ? 'ne crossing di' : 'ne naya event dala');
+        pushLocal(`${actor} · MyEvent`, `${actor} ${action}: ${titleOf(e)}${e.date ? ' (' + fmtDate(e.date) + ')' : ''}`, dedupKey, e.id);
+      }
+    }
+  });
+  if (shownChanged) lsSet('me_nshown', JSON.stringify([...shown].slice(-200)));
+  if (teamAdded) saveTeam();
+
   all.filter(e => e.deletedAt && canDelete(e, ctx.me, ctx.team) && Date.now() - new Date(e.deletedAt).getTime() > DAY30)
     .forEach(e => { try { Promise.resolve(ctx.store.remove(e.id)).catch(() => {}); } catch { /* ignore */ } });
   schedRender();
   queueSync(() => ctx);
+  queueAutoBackup(ctx);
   webReminders(ctx.events, ctx.me, ctx.team);
   queueCal(() => ctx);
   if (!pastShown && ctx.pastQ().length) {
