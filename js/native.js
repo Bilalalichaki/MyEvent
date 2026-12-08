@@ -84,9 +84,17 @@ async function ensureChannel() {
   if (!chanReady) {
     try {
       await LN.createChannel({
-        id: 'events_v2',
+        id: 'events',
         name: 'Event & Partner Alerts',
         description: 'Event reminders, partner updates aur crossing alerts',
+        importance: 5,
+        visibility: 1,
+        vibration: true
+      });
+      await LN.createChannel({
+        id: 'events_v2',
+        name: 'MyEvent Priority Alerts',
+        description: 'Instant partner & reminder alerts',
         importance: 5,
         visibility: 1,
         vibration: true
@@ -167,55 +175,85 @@ export async function pushLocal(title, body, id, eventId) {
 export async function pushPing(store, ids) {
   if (!PUSH_URL || !store || !store.idToken || !ids.length) return;
   try {
-    const t = await store.idToken(); if (!t) return;
-    await Promise.all(ids.map(notifId =>
-      fetch(PUSH_URL, {
-        method: 'POST',
-        headers: { authorization: 'Bearer ' + t, 'content-type': 'application/json' },
-        body: JSON.stringify({ notifId }),
-        keepalive: true
-      }).catch(() => {})
-    ));
-  } catch { /* ignore */ }
+    const t = await store.idToken();
+    if (!t) { lsSet('me_last_push', 'No auth token'); return; }
+    const resList = await Promise.all(ids.map(async notifId => {
+      try {
+        const r = await fetch(PUSH_URL, {
+          method: 'POST',
+          headers: { authorization: 'Bearer ' + t, 'content-type': 'application/json' },
+          body: JSON.stringify({ notifId }),
+          keepalive: true
+        });
+        return r.status;
+      } catch { return 'net_err'; }
+    }));
+    lsSet('me_last_push', `HTTP ${resList.join(',')}`);
+  } catch { lsSet('me_last_push', 'err'); }
 }
 
 const tokKey = t => 'k' + hash(t).toString(36);
 export async function saveToken(store, me, on = true) {
   const t = lsGet('me_fcm'); if (!t || !me || !store || !store.setToken) return;
-  try { await store.setToken(me.email, tokKey(t), on ? t : null); } catch { /* later */ }
+  try { await store.setToken(me.email, tokKey(t), on ? t : null); lsSet('me_fcm_saved', me.email); } catch { /* later */ }
 }
 
-export async function pushSetup(store, me, onOpenNotifs) {
-  const PN = Plug('PushNotifications'); if (!PN || !me) return;
+let pushRegBound = false;
+export async function pushSetup(store, getMe, onOpenNotifs) {
+  const PN = Plug('PushNotifications'); if (!PN) return;
+  const meObj = typeof getMe === 'function' ? getMe() : getMe;
+  if (!meObj) return;
   try {
-    await PN.addListener('registration', t => { lsSet('me_fcm', t.value); lsSet('me_push_ok', '1'); saveToken(store, me, true); });
-    await PN.addListener('registrationError', () => lsSet('me_push_ok', '0'));
-    await PN.addListener('pushNotificationReceived', n => {
-      const title = (n && n.title) || 'MyEvent';
-      const body = (n && n.body) || 'Nayi update aayi hai';
-      pushLocal(title, body, 'fcm' + Date.now());
-    });
-    await PN.addListener('pushNotificationActionPerformed', () => { if (onOpenNotifs) onOpenNotifs(); });
+    if (!pushRegBound) {
+      pushRegBound = true;
+      await PN.addListener('registration', t => {
+        lsSet('me_fcm', t.value); lsSet('me_push_ok', '1');
+        const curMe = typeof getMe === 'function' ? getMe() : getMe;
+        if (curMe) saveToken(store, curMe, true);
+      });
+      await PN.addListener('registrationError', e => {
+        lsSet('me_push_ok', '0');
+        lsSet('me_push_err', String((e && e.error) || 'reg_err').slice(0, 60));
+      });
+      await PN.addListener('pushNotificationReceived', n => {
+        const title = (n && n.title) || 'MyEvent';
+        const body = (n && n.body) || 'Partner ne naya update dala';
+        pushLocal(title, body, 'fcm' + Date.now());
+      });
+      await PN.addListener('pushNotificationActionPerformed', () => { if (onOpenNotifs) onOpenNotifs(); });
+    }
     const p = await PN.checkPermissions(); if (p.receive !== 'granted') await PN.requestPermissions();
     await PN.register();
+    if (lsGet('me_fcm')) await saveToken(store, meObj, true);
   } catch { lsSet('me_push_ok', '0'); }
 }
 
-export async function initNative(store, me, { onInviteAction, onOpenNotifs, getEvents }) {
+export async function initNative(store, getMe, { onInviteAction, onOpenNotifs, getEvents }) {
   const LN = await ensureChannel();
-  if (!LN) return;
-  try {
-    await LN.registerActionTypes({ types: [{ id: 'INVITE', actions: [{ id: 'accept', title: 'Qubool' }, { id: 'decline', title: 'Radd' }] }] });
-    LN.addListener('localNotificationActionPerformed', async ev => {
-      const id = ev && ev.notification && ev.notification.extra && ev.notification.extra.eventId;
-      if (!id || (ev.actionId !== 'accept' && ev.actionId !== 'decline')) return;
-      for (let i = 0; i < 30 && !getEvents().some(x => x.id === id); i++) await new Promise(r => setTimeout(r, 500));
-      await onInviteAction(id, ev.actionId === 'accept' ? 'accepted' : 'declined');
-      try { await LN.cancel({ notifications: [{ id: ev.notification.id }] }); } catch { /* ignore */ }
-    });
-  } catch { /* ignore */ }
-  pushSetup(store, me, onOpenNotifs);
+  if (LN) {
+    try {
+      await LN.registerActionTypes({ types: [{ id: 'INVITE', actions: [{ id: 'accept', title: 'Qubool' }, { id: 'decline', title: 'Radd' }] }] });
+      LN.addListener('localNotificationActionPerformed', async ev => {
+        const id = ev && ev.notification && ev.notification.extra && ev.notification.extra.eventId;
+        if (!id || (ev.actionId !== 'accept' && ev.actionId !== 'decline')) return;
+        for (let i = 0; i < 30 && !getEvents().some(x => x.id === id); i++) await new Promise(r => setTimeout(r, 500));
+        await onInviteAction(id, ev.actionId === 'accept' ? 'accepted' : 'declined');
+        try { await LN.cancel({ notifications: [{ id: ev.notification.id }] }); } catch { /* ignore */ }
+      });
+    } catch { /* ignore */ }
+  }
+  await pushSetup(store, getMe, onOpenNotifs);
   setTimeout(() => batteryAsk(false), 6000);
+}
+
+export function notifDiagnostics() {
+  const tok = lsGet('me_fcm', '');
+  return {
+    fcmReady: !!tok && lsGet('me_push_ok') === '1',
+    fcmSavedFor: lsGet('me_fcm_saved', ''),
+    lastPush: lsGet('me_last_push', ''),
+    err: lsGet('me_push_err', '')
+  };
 }
 
 export async function batteryAsk(force) {

@@ -163,21 +163,22 @@ function agendaRow(e, i, ctx) {
 
 const byTime = l => [...l].sort((a, b) => (a.start || '99') < (b.start || '99') ? -1 : 1);
 
-function agendaHtml(ctx) {
+function todayHtml(ctx) {
   const { events } = ctx;
-  const t = today(), all = events.filter(e => live(e) && e.date);
-  const td = byTime(all.filter(e => e.date === t));
-  const end = ymd(new Date(Date.now() + 7 * 864e5));
-  const nx = all.filter(e => e.date > t && e.date <= end).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  const t = today(), td = byTime(events.filter(e => live(e) && e.date === t));
+  return sec(tr('today_schedule'), `<span class="badge-pill">${td.length}</span>`)
+    + (td.length ? td.map((e, i) => agendaRow(e, i, ctx)).join('') : empty('check', tr('no_today')));
+}
+
+function upcoming7Html(ctx) {
+  const { events } = ctx;
+  const t = today(), end = ymd(new Date(Date.now() + 7 * 864e5));
+  const nx = events.filter(e => live(e) && e.date && e.date > t && e.date <= end).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  if (!nx.length) return '';
   let n = 0;
-  let h = sec(tr('today_schedule'), `<span class="badge-pill">${td.length}</span>`)
-    + (td.length ? td.map(e => agendaRow(e, n++, ctx)).join('') : empty('check', tr('no_today')));
-  if (nx.length) {
-    const g = {};
-    nx.forEach(e => (g[e.date] = g[e.date] || []).push(e));
-    h += sec(tr('next_7_days')) + Object.keys(g).map(d => `<div class="dayhd">${fmtDate(d)}</div>` + byTime(g[d]).map(e => agendaRow(e, n++, ctx)).join('')).join('');
-  }
-  return h;
+  const g = {};
+  nx.forEach(e => (g[e.date] = g[e.date] || []).push(e));
+  return sec(tr('next_7_days')) + Object.keys(g).map(d => `<div class="dayhd">${fmtDate(d)}</div>` + byTime(g[d]).map(e => agendaRow(e, n++, ctx)).join('')).join('');
 }
 
 export const agendaSet = (events, me, team) => events.filter(e => live(e) && (attending(e, me, team) || pendingIn(e, me) || isTeam(e, me, team)));
@@ -228,21 +229,22 @@ export function rDash(ctx) {
     </div>
     ${me.email === ADMIN_EMAIL && pendingUsers.length ? `<button class="alert upd-ban" data-act="approvals">${ic('users')}<span>${pendingUsers.length} naye account approval ke intezar mein hain</span>${ic('chev')}</button>` : ''}
     ${latestUpdate ? `<button class="alert upd-ban" data-act="updshow">${ic('rocket')}<span>Update Build ${latestUpdate.n} tayar hai — Download karein</span>${ic('chev')}</button>` : ''}
-    <div class="stats">
+    ${past ? `<button class="alert" data-act="pastask">${ic('check')}<span>${past} ${tr('past_ask')}</span>${ic('chev')}</button>` : ''}
+    ${pend.length ? `<button class="alert" data-v="cross">${ic('bell')}<span>${pend.length} crossing invite ka jawab baqi hai</span>${ic('chev')}</button>` : ''}
+    ${todayHtml(ctx)}
+    <div class="stats" style="margin-top:10px">
       ${stat(agenda.filter(e => e.date === t && phaseOf(e) !== 'hold').length, tr('today_events'), 'var(--primary)', 0, 'today')}
       ${stat(agenda.filter(e => e.date && e.date >= t && e.date <= wk && phaseOf(e) !== 'hold').length, tr('this_week'), 'var(--ink)', 1, 'week')}
       ${stat(inc.length, tr('cross_in'), 'var(--out)', 2, 'cross')}
       ${stat(holds.length, tr('hold_dates'), 'var(--warn)', 3, 'hold')}
     </div>
-    ${past ? `<button class="alert" data-act="pastask">${ic('check')}<span>${past} ${tr('past_ask')}</span>${ic('chev')}</button>` : ''}
-    ${pend.length ? `<button class="alert" data-v="cross">${ic('bell')}<span>${pend.length} crossing invite ka jawab baqi hai</span>${ic('chev')}</button>` : ''}
     ${payDueHtml(events, me, team)}
     ${nx ? `<div class="hero" data-open="${nx.id}">
       <div class="hero-top"><small>${tr('next_event')}</small><span class="h-c">${ic('clock', 's')}${countdown(nx)}</span></div>
       <div class="h-t">${esc(titleOf(nx))}</div>
       <div class="h-m">${fmtDate(nx.date)}${nx.start ? ' · ' + t12(nx.start) : ''}${nx.venue ? ' · ' + esc(nx.venue) : ''}</div>
     </div>` : ''}
-    ${agendaHtml(ctx)}
+    ${upcoming7Html(ctx)}
     <div class="money" data-v="khata">
       <div class="mh">${ic('wallet', 's')}<span>${tr('kh_hero_lbl')}</span><span class="link">${tr('nav_khata')} &rarr;</span></div>
       <div class="mg">

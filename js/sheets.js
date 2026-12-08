@@ -14,7 +14,7 @@ import {
   ACCP, KROLE, acct, formatKhataStatement, khataData, partySuggestions,
   recentVenues, sixMonthSeries, ymOf
 } from './ledger.js';
-import { REM_PRE, latestUpdate, remLbl, remList } from './native.js';
+import { REM_PRE, latestUpdate, notifDiagnostics, remLbl, remList } from './native.js';
 import { empty, evItem, sec } from './views.js';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -58,12 +58,14 @@ export function showAutocomplete(inp, ctx) {
   const box = document.querySelector(`.ac-drop[data-ac="${inp.id}"]`);
   if (!box) return;
   const q = inp.value.trim().toLowerCase();
+  const qDigits = q.replace(/\D/g, '');
   const rolePref = box.dataset.role || '';
+  const nid = box.dataset.nid || inp.id;
   const pid = box.dataset.pid || '';
   const fid = box.dataset.fid || '';
   const all = partySuggestions(ctx.events, ctx.studios, ctx.me, ctx.team);
   const matches = all
-    .filter(p => !q || p.name.toLowerCase().includes(q) || (p.phone || '').includes(q))
+    .filter(p => !q || p.name.toLowerCase().includes(q) || (p.phone || '').toLowerCase().includes(q) || (qDigits.length >= 3 && (p.phone || '').replace(/\D/g, '').includes(qDigits)))
     .sort((a, b) => {
       const ar = a.roles.includes(rolePref) ? 0 : 1;
       const br = b.roles.includes(rolePref) ? 0 : 1;
@@ -71,7 +73,7 @@ export function showAutocomplete(inp, ctx) {
     })
     .slice(0, 6);
 
-  if (!matches.length || (matches.length === 1 && matches[0].name.toLowerCase() === q)) {
+  if (!matches.length || (matches.length === 1 && (matches[0].name.toLowerCase() === q || (qDigits.length >= 10 && (matches[0].phone || '').replace(/\D/g, '').endsWith(qDigits))))) {
     box.innerHTML = '';
     box.classList.add('hidden');
     return;
@@ -79,7 +81,7 @@ export function showAutocomplete(inp, ctx) {
   box.classList.remove('hidden');
   box.innerHTML = matches.map(x => {
     const tag = x.roles.includes('hired') ? 'Crew' : x.roles.includes('client') ? 'Client' : 'Studio';
-    return `<button type="button" class="ac-opt" data-acpick="${inp.id}|${pid}|${fid}" data-n="${esc(x.name)}" data-p="${esc(x.phone || '')}" data-f="${x.lastFee || 0}">
+    return `<button type="button" class="ac-opt" data-acpick="${nid}|${pid}|${fid}" data-n="${esc(x.name)}" data-p="${esc(x.phone || '')}" data-f="${x.lastFee || 0}">
       <div><b>${esc(x.name)}</b><small>${esc(x.phone || 'Number nahi')}${x.lastFee && rolePref === 'hired' ? ' · Rate ' + rs(x.lastFee) : ''}</small></div>
       <span class="chip">${tag}</span>
     </button>`;
@@ -200,7 +202,10 @@ export const hireHtml = () => FS.hires.map((h, i) => `<div class="hire pop">
     ${fld('hn' + i, 'Naam (likhte hi search hoga)', h.name, `placeholder="Maslan: Waqas Photographer" autocomplete="off" data-acinput="hn${i}"`)}
     <div class="ac-drop hidden" data-ac="hn${i}" data-pid="hp${i}" data-fid="hf${i}" data-role="hired"></div>
   </div>
-  ${fld('hp' + i, 'Phone number', h.phone, 'type="tel" inputmode="tel" placeholder="03xx xxxxxxx"')}
+  <div class="ac-wrap">
+    ${fld('hp' + i, 'Phone number (number likh kar bhi search karein)', h.phone, `type="tel" inputmode="tel" placeholder="03xx xxxxxxx" autocomplete="off" data-acinput="hp${i}"`)}
+    <div class="ac-drop hidden" data-ac="hp${i}" data-nid="hn${i}" data-pid="hp${i}" data-fid="hf${i}" data-role="hired"></div>
+  </div>
   <button type="button" class="btn-tonal pick" data-pick="hn${i}|hp${i}||hh${i}">${ic('person', 's')}Phone Contacts se chunein</button>
   <p class="hint" id="hh${i}"></p>
   <p class="hint warnh hidden" id="hclash${i}"></p>
@@ -321,7 +326,10 @@ function personBlock(o, own) {
       ${own && o.rolePref ? `<div class="ac-drop hidden" data-ac="${o.name}" data-pid="${o.phone}" data-role="${o.rolePref}"></div>` : ''}
     </div>
     ${own ? `<button type="button" class="btn-tonal pick" data-pick="${o.name}|${o.phone}|${o.email || ''}|${o.hint}">${ic('person', 's')}Phone Contacts se chunein</button>` : ''}
-    ${fld(o.phone, 'Phone number', o.vPhone, `type="tel" inputmode="tel" placeholder="03xx xxxxxxx" ${A} ${W}`)}
+    <div class="ac-wrap">
+      ${fld(o.phone, 'Phone number (number likh kar bhi search karein)', o.vPhone, `type="tel" inputmode="tel" placeholder="03xx xxxxxxx" autocomplete="off" ${own ? `data-acinput="${o.phone}"` : ''} ${A} ${W}`)}
+      ${own && o.rolePref ? `<div class="ac-drop hidden" data-ac="${o.phone}" data-nid="${o.name}" data-pid="${o.phone}" data-role="${o.rolePref}"></div>` : ''}
+    </div>
     ${o.email ? `<div id="inviteeWrap" class="${o.hideEmail ? 'hidden' : ''}">${fld(o.email, 'Studio ka Username / Email (agar MyEvent use karte hain)', o.vEmail, `type="text" inputmode="email" autocapitalize="none" placeholder="@studio, email ya phone (zaroori nahi)" ${A} ${W}`)}</div>` : ''}
     <div class="who hidden" id="who_${o.hint}"></div>
     <p class="hint" id="${o.hint}"></p>`;
@@ -454,7 +462,10 @@ export function showForm(e, kind, ctx, presetDate = '') {
       <div class="ac-drop hidden" id="vSug"></div>
     </div>
     <a class="link maplink" id="mapLink" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(v('venue'))}">${ic('pin', 's')}Google Maps mein kholein</a>
-    ${!X ? `${fld('fClientNo', 'Client ka number', v('clientPhone') || findNum(v('client')), 'type="tel" inputmode="tel" placeholder="03xx xxxxxxx"')}
+    ${!X ? `<div class="ac-wrap">
+      ${fld('fClientNo', 'Client ka number (number se bhi search karein)', v('clientPhone') || findNum(v('client')), 'type="tel" inputmode="tel" placeholder="03xx xxxxxxx" autocomplete="off" data-acinput="fClientNo"')}
+      <div class="ac-drop hidden" data-ac="fClientNo" data-nid="fClient" data-pid="fClientNo" data-role="client"></div>
+    </div>
     <button type="button" class="btn-tonal pick" data-pick="fClient|fClientNo||hCl">${ic('person', 's')}Client ko Contacts se chunein</button><p class="hint" id="hCl"></p>` : ''}
     ${outClientBlock}
     <div class="sub">Payment &amp; Khata</div>
@@ -780,16 +791,20 @@ export const remChipsHtml = () => {
   return all.map(m => `<button type="button" data-rem="${m}" class="${cur.includes(m) ? 'on' : ''}">${cur.includes(m) ? ic('check', 's') : ''}${remLbl(m)}</button>`).join('');
 };
 
+export const MODES = [
+  ['auto', 'Auto'],
+  ['light', 'Day'],
+  ['dark', 'Dark'],
+  ['jet', 'Jet Black']
+];
+
 export const THEMES = [
-  ['auto', 'Auto', '#0f766e'],
-  ['light', 'Light', '#f6f5f0'],
-  ['dark', 'Dark', '#16191f'],
+  ['teal', 'Teal Studio', '#0f766e'],
   ['purple', 'Purple Contrast', '#7e22ce'],
-  ['blue', 'Blue Contrast', '#0284c7'],
-  ['black', 'Black Contrast', '#18181b'],
-  ['jet', 'Jet Black', '#000000'],
-  ['emerald', 'Emerald Pro', '#065f46'],
-  ['crimson', 'Crimson Gold', '#9f1239']
+  ['blue', 'Blue Contrast', '#1d4ed8'],
+  ['emerald', 'Emerald Pro', '#047857'],
+  ['crimson', 'Crimson Gold', '#be123c'],
+  ['mono', 'Mono Contrast', '#18181b']
 ];
 
 export function showSettings(ctx) {
@@ -798,6 +813,7 @@ export function showSettings(ctx) {
   const isAdmin = ctx.me.email === ADMIN_EMAIL;
   const trashCount = ctx.trash.filter(e => canDelete(e, ctx.me, ctx.team)).length;
   const lastBk = lsGet('me_last_backup', '');
+  const nd = notifDiagnostics();
 
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${tr('settings_title')}</div></div>
     <div class="sh-body">
@@ -828,7 +844,8 @@ export function showSettings(ctx) {
       ${fld('bkId', 'Backup Email / Google ID (WhatsApp jaisa)', getBackupId(ctx.me), 'type="email" inputmode="email" autocapitalize="none" placeholder="apna-backup@gmail.com"')}
       <button class="btn-tonal" data-act="savebkid">Backup ID Save &amp; Sync Karo</button>
       <div class="row-sw" style="margin-top:10px"><div class="tx"><b>Auto-Backup (Har Event Par)</b><small>Event save ya update hote hi khud backup sync ho</small></div><label class="sw"><input type="checkbox" id="fAutoBk" ${isAutoBackup() ? 'checked' : ''}><i></i></label></div>
-      <button class="btn" data-act="gdrive" style="margin-top:10px">${ic('download', 's')} Google Drive / File Backup Save Karein</button>
+      <button class="btn" data-act="gdrive" style="margin-top:10px">${ic('download', 's')} Google Drive / Phone Mein Save Karein</button>
+      <button class="btn-tonal" data-act="sharebk" style="margin-top:8px">${ic('share', 's')} Google Drive App Par Share Karein</button>
       <div class="two" style="margin-top:8px">
         <button class="btn-tonal" style="margin-top:0" data-act="restorebkid">Backup ID Se Restore</button>
         <button class="btn-tonal" style="margin-top:0" data-act="restorepick">File Se Restore</button>
@@ -865,9 +882,18 @@ export function showSettings(ctx) {
       <button class="btn-tonal" data-act="calsync">Google Calendar Sync: ${lsGet('me_cal', '1') === '1' && lsGet('me_cal_ok') === '1' ? 'ON' : 'OFF'}</button>
       <div class="remchips" id="remChips">${remChipsHtml()}</div>
       <div class="remadd"><input id="remN" type="number" inputmode="numeric" min="1" max="99" placeholder="30"><select id="remU"><option value="1">minute pehle</option><option value="60">ghante pehle</option><option value="1440">din pehle</option></select><button type="button" class="btn-s fill" data-act="remadd">Add</button></div>
-      <button class="btn-tonal" data-act="testnote">Test Notification Bhejein</button>
-      ${sec('Theme &amp; Contrast')}
-      <div class="th-grid" id="thSeg">${THEMES.map(([k, l, c]) => `<button type="button" data-th="${k}" class="${ctx.themePref === k ? 'on' : ''}"><i style="background:${c}"></i><span>${l}</span></button>`).join('')}</div>
+      <div class="dcard" style="margin-top:10px">
+        <div class="drow"><span>Partner Push (FCM)</span><b style="color:${nd.fcmReady ? 'var(--ok)' : 'var(--warn)'}">${nd.fcmReady ? 'Connected' : (nd.err || 'Not registered')}</b></div>
+        ${nd.lastPush ? `<div class="drow"><span>Aakhri Push Ping</span><b>${esc(nd.lastPush)}</b></div>` : ''}
+      </div>
+      <div class="two" style="margin-top:8px">
+        <button class="btn-tonal" style="margin-top:0" data-act="resyncpush">Push Re-Sync</button>
+        <button class="btn-tonal" style="margin-top:0" data-act="testnote">Test Alert</button>
+      </div>
+      ${sec('Mode (Day / Dark / Jet Black)')}
+      <div class="seg" id="thModeSeg" style="margin-top:0">${MODES.map(([k, l]) => `<button type="button" data-th="${k}" class="${ctx.themePref === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      ${sec('Theme Color (Day &amp; Dark dono mein)')}
+      <div class="th-grid" id="thSeg">${THEMES.map(([k, l, c]) => `<button type="button" data-accent="${k}" class="${ctx.accentPref === k ? 'on' : ''}"><i style="background:${c}"></i><span>${l}</span></button>`).join('')}</div>
       ${sec(tr('about_title'))}
       <div class="about-card">
         <div class="about-brand">
