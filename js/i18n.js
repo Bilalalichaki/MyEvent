@@ -73,7 +73,8 @@ const DICT = {
     lang_ur: 'Roman Urdu',
     lang_en: 'English',
     settings_title: 'Studio & Settings',
-    logout: 'Logout'
+    logout: 'Logout',
+    backup_title: 'Cloud Storage & Google Drive Backup'
   },
   en: {
     app_sub: 'Studio Operations & Ledger',
@@ -136,7 +137,8 @@ const DICT = {
     lang_ur: 'Roman Urdu',
     lang_en: 'English',
     settings_title: 'Studio & Settings',
-    logout: 'Sign Out'
+    logout: 'Sign Out',
+    backup_title: 'Cloud Storage & Google Drive Backup'
   }
 };
 

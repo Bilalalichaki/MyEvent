@@ -220,8 +220,7 @@ export function rDash(ctx) {
   const stat = (n, l, c, i, k) =>
     `<div class="stat tap s${i}" data-stat="${k}" style="--i:${i}"><b style="color:${c}" data-n="${n}">${n}</b><span>${l}</span></div>`;
 
-  return `${teamStrip(me, team)}
-    <div class="qa-bar">
+  return `<div class="qa-bar">
       <button class="qa-btn" data-kind="personal">${ic('camera', 's')}<span>${tr('qa_personal')}</span></button>
       <button class="qa-btn" data-kind="received">${ic('swap', 's')}<span>${tr('qa_cross')}</span></button>
       <button class="qa-btn" data-v="khata">${ic('wallet', 's')}<span>${tr('qa_khata')}</span></button>

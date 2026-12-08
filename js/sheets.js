@@ -3,6 +3,7 @@ import {
   haptic, ic, intl, lsGet, normPhone, rs, shortDate, t12, telNum, today
 } from './utils.js';
 import { ADMIN_EMAIL, getLang, tr } from './i18n.js';
+import { getDriveClientId } from './backup.js';
 import {
   VERB, canDelete, canEdit, canPhase, clientPhoneOf, crewClashes, crossOutDue,
   crossOutPaid, crossOutTotal, hireDue, hirePaid, hiresOf, incomeDue, incomeGot,
@@ -779,12 +780,24 @@ export const remChipsHtml = () => {
   return all.map(m => `<button type="button" data-rem="${m}" class="${cur.includes(m) ? 'on' : ''}">${cur.includes(m) ? ic('check', 's') : ''}${remLbl(m)}</button>`).join('');
 };
 
+export const THEMES = [
+  ['auto', 'Auto', '#0f766e'],
+  ['light', 'Light', '#f6f5f0'],
+  ['dark', 'Dark', '#16191f'],
+  ['purple', 'Purple Contrast', '#7e22ce'],
+  ['blue', 'Blue Contrast', '#0284c7'],
+  ['black', 'Black Contrast', '#18181b'],
+  ['jet', 'Jet Black', '#000000'],
+  ['emerald', 'Emerald Pro', '#065f46'],
+  ['crimson', 'Crimson Gold', '#9f1239']
+];
+
 export function showSettings(ctx) {
   const ini = (ctx.me.name || '?').trim().charAt(0).toUpperCase();
-  const tb = (k, l) => `<button data-th="${k}" class="${ctx.themePref === k ? 'on' : ''}">${l}</button>`;
   const lang = getLang();
   const isAdmin = ctx.me.email === ADMIN_EMAIL;
   const trashCount = ctx.trash.filter(e => canDelete(e, ctx.me, ctx.team)).length;
+  const lastBk = lsGet('me_last_backup', '');
 
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${tr('settings_title')}</div></div>
     <div class="sh-body">
@@ -805,6 +818,23 @@ export function showSettings(ctx) {
       <button class="btn-tonal" data-act="saveuser">Username Save Karo</button>
       ${fld('sPhone', 'Mera Phone Number', lsGet('me_phone', ''), 'type="tel" inputmode="tel" placeholder="03xx xxxxxxx"')}
       <button class="btn-tonal" data-act="savephone">Number Save Karo</button>
+      ${sec(tr('backup_title'))}
+      <div class="dcard" style="margin-top:4px">
+        <div class="drow"><span>Live Cloud</span><b style="color:var(--ok)">${ctx.store && ctx.store.mode === 'online' ? 'Firebase Cloud Sync ON' : 'Local Demo Mode'}</b></div>
+        <div class="drow"><span>Total Records</span><b>${(ctx.allEv || []).length} events · ${(ctx.studios || []).length} contacts</b></div>
+        ${lastBk ? `<div class="drow"><span>Aakhri Backup</span><b>${fmtStamp(lastBk)}</b></div>` : ''}
+      </div>
+      <button class="btn" data-act="gdrive" style="margin-top:10px">${ic('download', 's')} Google Drive Par Backup Save Karein</button>
+      <button class="btn-tonal" data-act="restorepick">${ic('share', 's')} Backup File Se Restore Karein</button>
+      <input type="file" id="restoreFile" accept=".json,application/json" class="hidden">
+      <details class="acc" style="margin-top:10px">
+        <summary>Google Drive Direct Connect (Optional) <span class="cnt">${getDriveClientId() ? 'Set' : 'Share mode'}</span></summary>
+        <div class="accb">
+          <p class="hint" style="margin-top:0">Agar direct API upload chahiye to Google Cloud OAuth Client ID dalein; warna upar wala button Android Share se seedha Google Drive mein save karta hai.</p>
+          ${fld('gdCid', 'Google OAuth Client ID', getDriveClientId(), 'placeholder="xxxx.apps.googleusercontent.com"')}
+          <button class="btn-tonal" data-act="savegdcid">Client ID Save Karo</button>
+        </div>
+      </details>
       ${sec(tr('language_lbl'))}
       <div class="seg" id="langSeg" style="margin-top:0">
         <button type="button" data-setlang="ur" class="${lang === 'ur' ? 'on' : ''}">${tr('lang_ur')}</button>
@@ -813,14 +843,21 @@ export function showSettings(ctx) {
       ${sec('App Updates')}
       ${latestUpdate ? `<button class="btn" data-act="updshow" style="margin-bottom:8px">Update Download Karo (Build ${latestUpdate.n})</button>` : ''}
       <button class="btn-tonal" data-act="upd">${ic('download', 's')}Naya Update Check Karo</button>
-      ${sec('Notifications &amp; Calendar')}
+      ${sec('Fixed Event Reminders &amp; Calendar')}
+      <div class="dcard" style="margin-top:4px">
+        <div class="drow"><span>3 din pehle</span><b>9:00 AM</b></div>
+        <div class="drow"><span>1 din pehle</span><b>12:00 AM (Raat)</b></div>
+        <div class="drow"><span>Event wale din</span><b>10:00 AM &amp; 3:00 PM</b></div>
+        <div class="drow"><span>Event shuru hone se</span><b>1 ghanta pehle</b></div>
+      </div>
+      <p class="hint">Ye fixed reminders Apna Event, Crossing Mili aur Crossing Di sab par auto chalte hain.</p>
       <button class="btn-tonal" data-act="batt">Battery Unrestricted (Notifications pakki)</button>
       <button class="btn-tonal" data-act="calsync">Google Calendar Sync: ${lsGet('me_cal', '1') === '1' && lsGet('me_cal_ok') === '1' ? 'ON' : 'OFF'}</button>
       <div class="remchips" id="remChips">${remChipsHtml()}</div>
       <div class="remadd"><input id="remN" type="number" inputmode="numeric" min="1" max="99" placeholder="30"><select id="remU"><option value="1">minute pehle</option><option value="60">ghante pehle</option><option value="1440">din pehle</option></select><button type="button" class="btn-s fill" data-act="remadd">Add</button></div>
       <button class="btn-tonal" data-act="testnote">Test Notification Bhejein</button>
-      ${sec('Appearance')}
-      <div class="seg" id="thSeg" style="margin-top:0">${tb('auto', 'Auto')}${tb('light', 'Light')}${tb('dark', 'Dark')}</div>
+      ${sec('Theme &amp; Contrast')}
+      <div class="th-grid" id="thSeg">${THEMES.map(([k, l, c]) => `<button type="button" data-th="${k}" class="${ctx.themePref === k ? 'on' : ''}"><i style="background:${c}"></i><span>${l}</span></button>`).join('')}</div>
       ${sec(tr('about_title'))}
       <div class="about-card">
         <div class="about-brand">
@@ -833,7 +870,7 @@ export function showSettings(ctx) {
         <a class="btn-tonal" href="https://github.com/bilalalichaki" target="_blank" rel="noopener">GitHub: @bilalalichaki</a>
       </div>
       <button class="btn-del" data-act="logout">${tr('logout')}</button>
-      <div class="ver muted">MyEvent Studio Pro 2.1 (Build ${window.APP_BUILD || 0}) ${ctx.store && ctx.store.mode === 'demo' ? '· Demo Mode' : ''}</div>
+      <div class="ver muted">MyEvent Studio Pro 2.2 (Build ${window.APP_BUILD || 0}) ${ctx.store && ctx.store.mode === 'demo' ? '· Demo Mode' : ''}</div>
     </div>`, 'tall');
 }
 

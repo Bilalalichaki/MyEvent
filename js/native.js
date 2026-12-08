@@ -17,7 +17,7 @@ export const remList = () => {
     const a = JSON.parse(lsGet('me_rem', ''));
     if (Array.isArray(a)) return [...new Set(a.map(Number).filter(n => n >= 0 && n <= 20160))].sort((x, y) => y - x).slice(0, 8);
   } catch { /* default */ }
-  return [1440, 60];
+  return [60];
 };
 
 export const remLbl = m => m === 0 ? 'Event ke waqt'
@@ -31,20 +31,36 @@ const remBody = m => m === 0 ? 'Abhi shuru hai'
   : m > 1440 ? `${Math.round(m / 1440)} din baad event`
   : `Event ${m % 60 === 0 ? m / 60 + ' ghante' : m + ' minute'} mein`;
 
+/* Fixed schedule: 3 din pehle (9am), 1 din pehle (12am), Event day (10am & 3pm), Event se 1 ghanta pehle
+   Sabhi events par chalta hai: Apna Event, Crossing Mili, aur Crossing Di */
 export function slots(e, me, team) {
   if (!e.date || e.remind === false) return [];
   const [y, m, d] = e.date.split('-').map(Number);
-  const [sh, sm] = (e.start || '09:00').split(':').map(Number);
-  const base = new Date(y, m - 1, d, sh, sm || 0);
+  const [sh, sm] = (e.start || '10:00').split(':').map(Number);
   const hold = phaseOf(e) === 'hold';
-  const when = e.start ? ` (${t12(e.start)})` : '', at = e.venue ? ` - ${e.venue}` : '';
-  const name = (hold ? 'HOLD: ' : '') + titleOf(e);
-  const out = remList().map((min, i) => ({
-    k: i,
-    at: new Date(base.getTime() - min * 60000),
-    title: name,
-    body: `${remBody(min)}${when}${at}`
-  }));
+  const kindTag = e.kind === 'received' ? 'Crossing Mili: ' : e.kind === 'given' ? 'Crossing Di: ' : '';
+  const when = e.start ? ` (${t12(e.start)})` : '', at = e.venue ? ` · ${e.venue}` : '';
+  const name = `${hold ? 'HOLD · ' : ''}${kindTag}${titleOf(e)}`;
+
+  const dtAt = (dayOffset, hr, min = 0) => new Date(y, m - 1, d + dayOffset, hr, min, 0);
+  const out = [
+    { k: 1, at: dtAt(-3, 9, 0), title: name, body: `3 din baad event hai${when}${at}` },
+    { k: 2, at: dtAt(-1, 0, 0), title: name, body: `Kal event hai (12 AM reminder)${when}${at}` },
+    { k: 3, at: dtAt(0, 10, 0), title: name, body: `Aaj event hai (10 AM reminder)${when}${at}` },
+    { k: 4, at: dtAt(0, 15, 0), title: name, body: `Aaj event hai (3 PM reminder)${when}${at}` },
+    { k: 5, at: new Date(dtAt(0, sh, sm || 0).getTime() - 60 * 60000), title: name, body: `1 ghante mein event shuru${when}${at}` }
+  ];
+
+  /* Extra custom reminders if user added any beyond 60m */
+  remList().filter(min => min !== 60).forEach((min, idx) => {
+    out.push({
+      k: 10 + idx,
+      at: new Date(dtAt(0, sh, sm || 0).getTime() - min * 60000),
+      title: name,
+      body: `${remBody(min)}${when}${at}`
+    });
+  });
+
   if (hold && e.holdUntil && isStudioPartner(e, me, team)) {
     const [hy, hm, hd] = e.holdUntil.split('-').map(Number);
     out.push({
@@ -57,24 +73,55 @@ export function slots(e, me, team) {
   return out;
 }
 
-const nid = (id, k) => (hash(id) % 190000000) * 10 + k;
+const nid = (id, k) => (hash(id) % 90000000) * 20 + k;
 
-let schedSig = '', syncT = 0;
+let schedSig = '', syncT = 0, chanReady = false;
 export function resetSchedSig() { schedSig = ''; }
+
+async function ensureChannel() {
+  const LN = Plug('LocalNotifications');
+  if (!LN) return null;
+  if (!chanReady) {
+    try {
+      await LN.createChannel({
+        id: 'events',
+        name: 'Event & Partner Alerts',
+        description: 'Event reminders, partner updates aur crossing alerts',
+        importance: 5,
+        visibility: 1,
+        vibration: true
+      });
+      const p = await LN.checkPermissions();
+      if (p.display !== 'granted') await LN.requestPermissions();
+      chanReady = true;
+    } catch { /* ignore */ }
+  }
+  return LN;
+}
 
 export function queueSync(getCtx) {
   clearTimeout(syncT);
-  syncT = setTimeout(() => syncNotifications(getCtx()), 700);
+  syncT = setTimeout(() => syncNotifications(getCtx()), 500);
 }
 
 export async function syncNotifications({ events, me, team }) {
-  const LN = Plug('LocalNotifications'); if (!LN || !me) return;
-  const from = Date.now() + 10000, items = [];
-  events.filter(e => attending(e, me, team) && live(e)).forEach(e => slots(e, me, team).forEach(s => {
-    if (s.at.getTime() > from) {
-      items.push({ id: nid(e.id, s.k), title: s.title, body: s.body, schedule: { at: s.at, allowWhileIdle: true }, channelId: 'events', extra: { id: e.id } });
-    }
-  }));
+  const LN = await ensureChannel();
+  if (!LN || !me) return;
+  const from = Date.now() + 5000, items = [];
+  events.filter(e => (attending(e, me, team) || isStudioPartner(e, me, team)) && live(e)).forEach(e => {
+    slots(e, me, team).forEach(s => {
+      if (s.at.getTime() > from) {
+        items.push({
+          id: nid(e.id, s.k),
+          title: s.title,
+          body: s.body,
+          schedule: { at: s.at, allowWhileIdle: true },
+          channelId: 'events',
+          extra: { id: e.id }
+        });
+      }
+    });
+  });
   items.sort((a, b) => a.schedule.at - b.schedule.at);
   const lst = items.slice(0, 120);
   const sig = JSON.stringify(lst.map(i => [i.id, +i.schedule.at, i.title, i.body]));
@@ -88,25 +135,33 @@ export async function syncNotifications({ events, me, team }) {
   } catch { /* ignore */ }
 }
 
-export function pushLocal(title, body, id, eventId) {
-  const LN = Plug('LocalNotifications');
+export async function pushLocal(title, body, id, eventId) {
+  const LN = await ensureChannel();
   if (LN) {
-    LN.schedule({
-      notifications: [{
-        id: hash(id) % 2000000000,
-        title, body,
-        schedule: { at: new Date(Date.now() + 1500), allowWhileIdle: true },
-        channelId: 'events',
-        ...(eventId ? { actionTypeId: 'INVITE', extra: { eventId } } : {})
-      }]
-    }).catch(() => {});
+    try {
+      await LN.schedule({
+        notifications: [{
+          id: (hash(id) % 1800000000) + 1000,
+          title,
+          body,
+          schedule: { at: new Date(Date.now() + 800), allowWhileIdle: true },
+          channelId: 'events',
+          ...(eventId ? { actionTypeId: 'INVITE', extra: { eventId } } : {})
+        }]
+      });
+    } catch {
+      toast(body);
+    }
   } else {
     toast(body);
+    if ('Notification' in window && Notification.permission === 'granted') {
+      try { new Notification(title, { body }); } catch { /* ignore */ }
+    }
   }
 }
 
 export async function pushPing(store, ids) {
-  if (!PUSH_URL || !store || !store.idToken) return;
+  if (!PUSH_URL || !store || !store.idToken || !ids.length) return;
   try {
     const t = await store.idToken(); if (!t) return;
     await Promise.all(ids.map(notifId =>
@@ -131,6 +186,11 @@ export async function pushSetup(store, me, onOpenNotifs) {
   try {
     await PN.addListener('registration', t => { lsSet('me_fcm', t.value); lsSet('me_push_ok', '1'); saveToken(store, me, true); });
     await PN.addListener('registrationError', () => lsSet('me_push_ok', '0'));
+    await PN.addListener('pushNotificationReceived', n => {
+      const title = (n && n.title) || 'MyEvent';
+      const body = (n && n.body) || 'Nayi update aayi hai';
+      pushLocal(title, body, 'fcm' + Date.now());
+    });
     await PN.addListener('pushNotificationActionPerformed', () => { if (onOpenNotifs) onOpenNotifs(); });
     const p = await PN.checkPermissions(); if (p.receive !== 'granted') await PN.requestPermissions();
     await PN.register();
@@ -138,11 +198,9 @@ export async function pushSetup(store, me, onOpenNotifs) {
 }
 
 export async function initNative(store, me, { onInviteAction, onOpenNotifs, getEvents }) {
-  const LN = Plug('LocalNotifications'); if (!LN) return;
+  const LN = await ensureChannel();
+  if (!LN) return;
   try {
-    await LN.createChannel({ id: 'events', name: 'Event reminders', description: 'Event, crossing aur update alerts', importance: 4, visibility: 1, vibration: true });
-    const p = await LN.checkPermissions();
-    if (p.display !== 'granted') await LN.requestPermissions();
     await LN.registerActionTypes({ types: [{ id: 'INVITE', actions: [{ id: 'accept', title: 'Qubool' }, { id: 'decline', title: 'Radd' }] }] });
     LN.addListener('localNotificationActionPerformed', async ev => {
       const id = ev && ev.notification && ev.notification.extra && ev.notification.extra.eventId;
@@ -234,7 +292,7 @@ export async function syncDeviceCalendar({ events, me, team }) {
 export function webReminders(events, me, team) {
   if (NATIVE || !me) return;
   const done = jget('me_notified', {}), now = Date.now();
-  events.filter(e => attending(e, me, team) && live(e)).forEach(e => slots(e, me, team).forEach(s => {
+  events.filter(e => (attending(e, me, team) || isStudioPartner(e, me, team)) && live(e)).forEach(e => slots(e, me, team).forEach(s => {
     const k = `${e.id}:${s.k}:${e.date}`, diff = now - s.at.getTime();
     if (diff >= 0 && diff < 180000 && !done[k]) {
       done[k] = 1; lsSet('me_notified', JSON.stringify(done));
@@ -245,12 +303,12 @@ export function webReminders(events, me, team) {
 }
 
 export async function testNote(store, me, callbacks) {
-  const LN = Plug('LocalNotifications');
+  const LN = await ensureChannel();
   if (LN) {
     try {
       await initNative(store, me, callbacks);
-      await LN.schedule({ notifications: [{ id: 7, title: 'MyEvent', body: 'Reminder aur notification system bilkul theek chal raha hai', schedule: { at: new Date(Date.now() + 5000), allowWhileIdle: true }, channelId: 'events' }] });
-      toast('5 second mein notification aaye gi');
+      await LN.schedule({ notifications: [{ id: 7, title: 'MyEvent', body: 'Reminder aur partner alerts bilkul theek chal rahe hain', schedule: { at: new Date(Date.now() + 3000), allowWhileIdle: true }, channelId: 'events' }] });
+      toast('3 second mein notification aaye gi');
     } catch (er) { toast('Notification ki ijazat dein: ' + (er.message || er)); }
   } else if ('Notification' in window) {
     const p = await Notification.requestPermission();
