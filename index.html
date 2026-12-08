@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#f6f5f0">
 <meta name="color-scheme" content="light dark">
 <script>try{var m=localStorage.getItem('me_theme')||'auto',c=localStorage.getItem('me_accent')||'teal';if(['purple','blue','emerald','crimson'].includes(m)){c=m;m='dark'}if(m==='black'){c='mono';m='dark'}var th=m==='auto'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):m;document.documentElement.dataset.theme=th;document.documentElement.dataset.accent=c}catch(e){}</script>
-<style>html,body{background:#f6f5f0}html[data-theme=dark],html[data-theme=dark] body{background:#0d0f12}html[data-theme=jet],html[data-theme=jet] body{background:#000}</style>
+<style>html,body{background:var(--bg,#f6f5f0)}html[data-theme=dark],html[data-theme=dark] body{background:var(--bg,#0d0f12)}html[data-theme=jet],html[data-theme=jet] body{background:var(--bg,#000)}</style>
 <link rel="manifest" href="manifest.json">
 <title>MyEvent — Studio Operations &amp; Ledger</title>
 <link rel="stylesheet" href="style.css">

@@ -1,3 +1,7 @@
+## MyEvent 2.5
+- Google Drive: Settings se apna Google account chunein (agar phone mein 2-3 ID hon to chunne ka option aata hai). Us ke baad har event/crossing/date save par backup khud us Drive mein update hota hai
+- Theme color ka asar ab poore background par (dark mode mein bhi)
+
 ## MyEvent 2.4
 - Google Drive Native Picker & Share Backup (ApkUpdaterPlugin saveBackupPicker + shareBackup) — ab phone ke kisi bhi Google Drive account mein backup save hota hai
 - Theme Color + Day / Night / Jet Black Mode: ab har theme color (Teal, Purple, Blue, Emerald, Crimson, Mono) Day aur Dark/Jet Black dono modes mein chalta hai

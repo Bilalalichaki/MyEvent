@@ -1,7 +1,15 @@
 package com.bilal.myevent;
 
 import android.app.Activity;
+import android.accounts.Account;
 import android.content.Intent;
+import android.content.IntentSender;
+import com.google.android.gms.auth.api.identity.AuthorizationRequest;
+import com.google.android.gms.auth.api.identity.AuthorizationResult;
+import com.google.android.gms.auth.api.identity.Identity;
+import com.google.android.gms.auth.api.signin.GoogleSignInAccount;
+import com.google.android.gms.common.api.Scope;
+import java.util.Collections;
 import android.net.Uri;
 import android.content.Context;
 import android.os.Build;
@@ -23,7 +31,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
-@CapacitorPlugin(name = "ApkUpdater")
+@CapacitorPlugin(name = "ApkUpdater", requestCodes = {9301})
 public class ApkUpdaterPlugin extends Plugin {
 
     private String pendingBackupContent = null;
@@ -84,6 +92,76 @@ public class ApkUpdaterPlugin extends Plugin {
             call.resolve(r);
         } catch (Exception e) {
             call.reject("Save nahi hua: " + e.getMessage());
+        }
+    }
+
+    /* ===== Google Drive: account chunna + token (Google Play Services) ===== */
+    private PluginCall pendingDriveCall = null;
+
+    private void driveDone(PluginCall call, AuthorizationResult res, String fallbackEmail) {
+        JSObject r = new JSObject();
+        String email = fallbackEmail == null ? "" : fallbackEmail;
+        try {
+            GoogleSignInAccount acc = res.toGoogleSignInAccount();
+            if (acc != null && acc.getEmail() != null) email = acc.getEmail();
+        } catch (Exception ignored) { }
+        r.put("token", res.getAccessToken());
+        r.put("email", email);
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void driveAuth(final PluginCall call) {
+        final boolean interactive = Boolean.TRUE.equals(call.getBoolean("interactive", false));
+        final String email = call.getString("email", "");
+        try {
+            AuthorizationRequest.Builder b = AuthorizationRequest.builder()
+                .setRequestedScopes(Collections.singletonList(new Scope("https://www.googleapis.com/auth/drive.file")));
+            if (email != null && !email.isEmpty() && !interactive) b.setAccount(new Account(email, "com.google"));
+            Identity.getAuthorizationClient(getActivity()).authorize(b.build())
+                .addOnSuccessListener(res -> {
+                    if (res.hasResolution()) {
+                        if (!interactive) {
+                            JSObject r = new JSObject();
+                            r.put("needsUi", true);
+                            call.resolve(r);
+                            return;
+                        }
+                        try {
+                            pendingDriveCall = call;
+                            getActivity().startIntentSenderForResult(res.getPendingIntent().getIntentSender(), 9301, null, 0, 0, 0);
+                        } catch (IntentSender.SendIntentException e) {
+                            pendingDriveCall = null;
+                            call.reject("Google screen nahi khuli: " + e.getMessage());
+                        }
+                    } else {
+                        driveDone(call, res, email);
+                    }
+                })
+                .addOnFailureListener(e -> call.reject("Google Drive: " + e.getMessage()));
+        } catch (Exception e) {
+            call.reject("Google Drive: " + e.getMessage());
+        }
+    }
+
+    @Override
+    protected void handleOnActivityResult(int requestCode, int resultCode, Intent data) {
+        super.handleOnActivityResult(requestCode, resultCode, data);
+        if (requestCode != 9301) return;
+        PluginCall call = pendingDriveCall;
+        pendingDriveCall = null;
+        if (call == null) return;
+        if (resultCode != Activity.RESULT_OK || data == null) {
+            JSObject r = new JSObject();
+            r.put("cancelled", true);
+            call.resolve(r);
+            return;
+        }
+        try {
+            AuthorizationResult res = Identity.getAuthorizationClient(getActivity()).getAuthorizationResultFromIntent(data);
+            driveDone(call, res, "");
+        } catch (Exception e) {
+            call.reject("Google Drive: " + e.getMessage());
         }
     }
 

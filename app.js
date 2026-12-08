@@ -10,7 +10,7 @@ import {
   phaseOf, titleOf
 } from './js/model.js';
 import { firebaseStore, localStore } from './js/store.js';
-import { driveUploadDirect, queueAutoBackup, restoreFromBackupId, restoreFromFile, runAutoBackup, setAutoBackup, setBackupId, setDriveClientId, shareBackupToDrive } from './js/backup.js';
+import { driveConnect, driveDisconnect, driveSync, driveUploadDirect, queueAutoBackup, restoreFromBackupId, restoreFromFile, runAutoBackup, setAutoBackup, setBackupId, setDriveClientId, shareBackupToDrive } from './js/backup.js';
 import { formatKhataStatement, khKey, khataData } from './js/ledger.js';
 import {
   batteryAsk, calEnable, checkUpdate, initNative, latestUpdate, pushLocal,
@@ -1007,6 +1007,9 @@ document.addEventListener('click', async ev => {
     });
     return;
   }
+  if (d.act === 'drvconnect') { if (await driveConnect(ctx)) showSettings(ctx); return; }
+  if (d.act === 'drvnow') { await driveSync(ctx, false); showSettings(ctx); return; }
+  if (d.act === 'drvoff') { driveDisconnect(ctx.me); return showSettings(ctx); }
   if (d.act === 'gdrive') return driveUploadDirect(ctx);
   if (d.act === 'sharebk') return shareBackupToDrive(ctx);
   if (d.act === 'savebkid') { if (setBackupId($('#bkId')?.value || '')) { await runAutoBackup(ctx, false); showSettings(ctx); } return; }
