@@ -10,6 +10,7 @@ import {
   phaseOf, titleOf
 } from './js/model.js';
 import { firebaseStore, localStore } from './js/store.js';
+import { driveUploadDirect, restoreFromFile, setDriveClientId } from './js/backup.js';
 import { formatKhataStatement, khKey, khataData } from './js/ledger.js';
 import {
   batteryAsk, calEnable, checkUpdate, initNative, latestUpdate, pushLocal,
@@ -84,13 +85,21 @@ function applyLangUI() {
   if (ctx.me) { render.k = ''; render(); }
 }
 
+const THEME_COLORS = {
+  light: '#f6f5f0', dark: '#0d0f12', purple: '#0d0817',
+  blue: '#060e1c', black: '#000000', jet: '#000000',
+  emerald: '#041410', crimson: '#12080c'
+};
 const mq = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
 function applyTheme() {
-  const dark = ctx.themePref === 'dark' || (ctx.themePref === 'auto' && mq && mq.matches);
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  const th = ctx.themePref === 'auto'
+    ? ((mq && mq.matches) ? 'dark' : 'light')
+    : ctx.themePref;
+  const isLight = th === 'light';
+  document.documentElement.dataset.theme = th;
   const m = document.querySelector('meta[name=theme-color]');
-  if (m) m.setAttribute('content', dark ? '#0d0f12' : '#f6f5f0');
-  try { const sb = Plug('StatusBar'); if (sb) sb.setStyle({ style: dark ? 'DARK' : 'LIGHT' }); } catch { /* ignore */ }
+  if (m) m.setAttribute('content', THEME_COLORS[th] || '#0d0f12');
+  try { const sb = Plug('StatusBar'); if (sb) sb.setStyle({ style: isLight ? 'LIGHT' : 'DARK' }); } catch { /* ignore */ }
 }
 if (mq && mq.addEventListener) mq.addEventListener('change', applyTheme);
 
@@ -174,18 +183,22 @@ function setView(v) {
 }
 
 /* ================= Notifications ================= */
-const membersFor = e => [...new Set([
+const membersFor = (e, old = null) => [...new Set([
+  ctx.me ? ctx.me.email : '',
   e.ownerEmail,
   ...ctx.team.map(t => t.email),
   ...(e.teamEmails || []),
+  ...(old ? old.members || [] : []),
   ...(e.inviteeEmail ? [e.inviteeEmail] : []),
   ...(e.watchers || [])
 ])].filter(Boolean);
 
-const teamEmailsFor = e => [...new Set([
+const teamEmailsFor = (e, old = null) => [...new Set([
+  ctx.me ? ctx.me.email : '',
   e.ownerEmail,
   ...ctx.team.map(t => t.email),
-  ...(e.teamEmails || [])
+  ...(e.teamEmails || []),
+  ...(old ? (old.members || []).filter(m => m !== old.inviteeEmail && !(old.watchers || []).includes(m)) : [])
 ])].filter(Boolean);
 
 const others = ev => (ev.members || []).filter(m => m !== ctx.me.email);
@@ -241,9 +254,8 @@ function alertNew() {
   if (ctx.me && ctx.me.email === ADMIN_EMAIL && fresh.some(n => n.type === 'signup_req')) {
     refreshPendingUsers();
   }
-  const viaPush = lsGet('me_push_ok') === '1';
-  const stale = n => viaPush && (document.visibilityState !== 'visible' || Date.now() - new Date(n.createdAt).getTime() > 90000);
-  fresh.filter(n => !stale(n)).slice(0, 5).forEach(n => {
+  /* Always surface unseen partner/crossing notifications as device alerts (deduped via me_nshown) */
+  fresh.slice(0, 5).forEach(n => {
     const ev = n.type === 'invite' && ctx.events.find(x => x.id === n.eventId);
     pushLocal(n.fromName || 'MyEvent', n.text, n.id, ev && pendingIn(ev, ctx.me) ? n.eventId : '');
   });
@@ -356,8 +368,8 @@ async function saveForm() {
     updatedAt: new Date().toISOString()
   });
 
-  ev.teamEmails = teamEmailsFor(ev);
-  ev.members = membersFor(ev);
+  ev.teamEmails = teamEmailsFor(ev, old);
+  ev.members = membersFor(ev, old);
 
   if (kind !== 'given' && ev.date && phaseOf(ev) !== 'cancelled') {
     const clash = ctx.events.filter(o => o.id !== ev.id && o.date === ev.date && live(o) && overlap(o, ev));
@@ -367,17 +379,18 @@ async function saveForm() {
     }
   }
 
+  /* Optimistic instant save: UI turant update aur sheet band, background mein Firestore sync */
   saving = true;
-  try {
-    await ctx.store.save(ev);
-    haptic('heavy');
-    closeSheet(ctx);
-    toast('Save ho gaya' + (ev.members.length > 1 ? ' · partners ko notify kar diya' : ''));
-    afterSave(old, ev);
-  } catch (er) {
-    toast('Save nahi hua: ' + (er.message || er));
-  }
+  ctx.events = old ? ctx.events.map(x => x.id === ev.id ? ev : x) : [ev, ...ctx.events];
+  haptic('heavy');
+  closeSheet(ctx);
+  render();
+  toast('Save ho gaya' + (ev.members.length > 1 ? ' · partners ko notify kar diya' : ''));
   saving = false;
+
+  Promise.resolve(ctx.store.save(ev))
+    .then(() => afterSave(old, ev))
+    .catch(er => toast('Cloud sync masla: ' + (er && er.message ? er.message : er)));
 }
 
 async function afterSave(old, ev) {
@@ -929,7 +942,17 @@ document.addEventListener('click', async ev => {
     if (await ask('Ye event dustbin mein daal dun? Partner ko khabar jaye gi aur 30 din tak restore ho sakta hai.', 'Delete Karo', 'Nahi')) softDelete(ctx.editing);
     return;
   }
-  if (d.act === 'logout') { closeSheet(ctx); await saveToken(ctx.store, ctx.me, false); return ctx.store.signOut(); }
+  if (d.act === 'logout') {
+    const st = ctx.store, meSnap = ctx.me;
+    showAuth();
+    Promise.resolve(saveToken(st, meSnap, false)).catch(() => {}).finally(() => {
+      if (st && st.signOut) st.signOut().catch(() => {});
+    });
+    return;
+  }
+  if (d.act === 'gdrive') return driveUploadDirect(ctx);
+  if (d.act === 'restorepick') { const f = $('#restoreFile'); if (f) f.click(); return; }
+  if (d.act === 'savegdcid') { setDriveClientId($('#gdCid')?.value || ''); toast('Google Drive Client ID save ho gaya'); return showSettings(ctx); }
   if (d.act === 'testnote') return testNote(ctx.store, ctx.me, { onInviteAction: answerInvite, onOpenNotifs: () => showNotifs(ctx), getEvents: () => ctx.events });
   if (d.pick) return pickContact(d.pick);
   if (d.kind) return showForm(null, d.kind, ctx, ctx.presetDate);
@@ -954,6 +977,11 @@ document.addEventListener('click', async ev => {
 
 document.addEventListener('change', async ev => {
   const t = ev.target;
+  if (t.id === 'restoreFile') {
+    const f = t.files && t.files[0];
+    if (f) { await restoreFromFile(f, ctx); t.value = ''; render(); }
+    return;
+  }
   if (t.id === 'fHold') { $('#holdBox')?.classList.toggle('hidden', !t.checked); return; }
   if (t.id === 'fDate' || t.id === 'fStart' || t.id === 'fEnd') {
     checkAllHireClashes(ctx);
@@ -1251,6 +1279,7 @@ async function loadProfile(u) {
   setBar(); render();
   if (!ctx.me.studio) askStudio(setStudio);
   if (u.email === ADMIN_EMAIL) refreshPendingUsers();
+  if (ctx.team.length) syncMembers();
   const prof = { email: u.email, name: u.name }, ph = normPhone(lsGet('me_phone', ''));
   if (ph) prof.phone = ph;
   if (ctx.me.studio) prof.studio = ctx.me.studio;
@@ -1261,6 +1290,15 @@ function connect(u) {
   if (!ctx.store) return;
   try { unsubE(); } catch {} try { unsubN(); } catch {} try { unsubS(); } catch {} try { unsubP(); } catch {}
   lsSet('me_user', JSON.stringify({ email: u.email, name: u.name }));
+
+  if (NATIVE && !nativeInit) {
+    nativeInit = true;
+    initNative(ctx.store, ctx.me, { onInviteAction: answerInvite, onOpenNotifs: () => showNotifs(ctx), getEvents: () => ctx.events });
+  } else if (NATIVE) {
+    saveToken(ctx.store, ctx.me, true);
+  } else if ('Notification' in window && Notification.permission === 'default') {
+    try { Notification.requestPermission(); } catch { /* ignore */ }
+  }
 
   if (ctx.store.onProfile) {
     unsubP = ctx.store.onProfile(u.email, p => {
@@ -1289,14 +1327,6 @@ function connect(u) {
     updateBell(); alertNew(); processTeamNotifs();
   }, () => {}) || (() => {});
   loadProfile(u);
-  if (NATIVE && !nativeInit) {
-    nativeInit = true;
-    initNative(ctx.store, ctx.me, { onInviteAction: answerInvite, onOpenNotifs: () => showNotifs(ctx), getEvents: () => ctx.events });
-  } else if (NATIVE) {
-    saveToken(ctx.store, ctx.me, true);
-  } else if ('Notification' in window && Notification.permission === 'default') {
-    try { Notification.requestPermission(); } catch { /* ignore */ }
-  }
 }
 
 function onUser(u) {

@@ -1,7 +1,8 @@
-## MyEvent 2.1
-- Khata Upgrade: Studios | Hire | Clients tabs top par, alag-alag balance card (Studios se Milna, Clients Remaining, Hire Dena Baqi), aur Summary & Report click sheet
-- Golden Studio / Hire calculation fix: event ki date guzarne aur "Haan, Hua" confirm hone par hi khate mein debit hoga; Hire aur Studio hisab bilkul alag
-- Team Contacts Sync: har partner ke saved contacts & studios auto sync
-- Crossing mein "Maine Di" tab + left/right swipe gesture
-- English aur Roman Urdu language switch (Sign Up aur Settings mein)
-- Admin Signup Approval system (bilalalichaki@gmail.com) aur About BilDevTech (@bilalalichaki)
+## MyEvent 2.2
+- Fix: Partner event save karne par event ghaib hone wala bug khatam (members & teamEmails ab hamesha mehfooz rehte hain)
+- Fix: Partner event aur notification alerts ab bina miss hue phone par aate hain
+- Fixed Event Reminders: 3 din pehle (9 AM), 1 din pehle (12 AM), event wale din (10 AM & 3 PM), aur 1 ghanta pehle — Apna Event, Crossing Mili aur Crossing Di sab par
+- Fast Save, Login & Logout (instant UI update + background cloud sync)
+- Google Drive Backup & Restore + Firebase Cloud Status Settings mein
+- 9 Themes: Auto, Light, Dark, Purple Contrast, Blue Contrast, Black Contrast, Jet Black, Emerald Pro, Crimson Gold
+- Dashboard se Team card hata kar Settings mein shift kiya gaya
