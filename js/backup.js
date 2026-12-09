@@ -253,8 +253,20 @@ export const driveNative = () => { const AU = Plug('ApkUpdater'); return !!(AU &
 async function driveToken(me, interactive) {
   const AU = Plug('ApkUpdater');
   if (!AU || !AU.driveAuth) throw new Error('Ye sirf Android app mein chalta hai');
-  const r = await AU.driveAuth({ interactive, email: driveEmail(me) });
-  if (r && r.token) { if (r.email) lsSet(gk(me, 'email'), r.email); return r.token; }
+  const cur = driveEmail(me);
+  const r = await AU.driveAuth({ interactive, email: cur.includes('@') ? cur : '' });
+  if (r && r.token) {
+    let em = r.email || '';
+    if (!em && !cur) {
+      try {
+        const a = await fetch('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)', { headers: { Authorization: 'Bearer ' + r.token } });
+        if (a.ok) { const j = await a.json(); em = (j && j.user && j.user.emailAddress) || ''; }
+      } catch { /* ignore */ }
+    }
+    if (em) lsSet(gk(me, 'email'), em);
+    else if (!cur) lsSet(gk(me, 'email'), 'Google account');
+    return r.token;
+  }
   return '';
 }
 
