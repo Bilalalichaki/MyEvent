@@ -370,12 +370,17 @@ export async function checkUpdate(manual, onAvailable) {
   updLast = Date.now();
   const cur = Number(window.APP_BUILD || 0);
   try {
-    const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest?t=${Date.now()}`, {
+    const beta = (() => { try { return localStorage.getItem('me_beta') === '1'; } catch { return false; } })();
+    const r = await fetch(`https://api.github.com/repos/${REPO}/releases${beta ? '?per_page=15' : '/latest'}${beta ? '&' : '?'}t=${Date.now()}`, {
       headers: { Accept: 'application/vnd.github+json' },
       cache: 'no-store'
     });
     if (!r.ok) throw new Error('fetch');
-    const j = await r.json();
+    let j = await r.json();
+    if (beta) {
+      const bn = x => parseInt(String(x.tag_name || '').replace(/\D/g, ''), 10) || 0;
+      j = (Array.isArray(j) ? j : []).filter(x => !x.draft).sort((a, b) => bn(b) - bn(a))[0] || {};
+    }
     const n = parseInt(String(j.tag_name || '').replace(/\D/g, ''), 10) || 0;
     const apkAsset = (j.assets || []).find(a => /\.apk$/i.test(a.name || '')) || {};
     const dlUrl = apkAsset.browser_download_url || APK_URL;

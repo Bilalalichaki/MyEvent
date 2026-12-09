@@ -59,13 +59,12 @@ export function buildBackupPayload(ctx) {
 }
 
 let bkTimer = 0;
+export const isOwner = me => !me || me.role !== 'member';
+
 export function queueAutoBackup(ctx) {
-  if (!ctx || !ctx.me || !ctx.store) return;
+  if (!ctx || !ctx.me || !ctx.store || !isOwner(ctx.me)) return;
   clearTimeout(bkTimer);
-  bkTimer = setTimeout(() => {
-    if (isAutoBackup()) runAutoBackup(ctx, true);
-    if (driveEmail(ctx.me)) driveSync(ctx, true);
-  }, 800);
+  bkTimer = setTimeout(() => { if (driveEmail(ctx.me)) driveSync(ctx, true); }, 800);
 }
 
 export async function runAutoBackup(ctx, quiet = false) {
@@ -85,19 +84,8 @@ export async function runAutoBackup(ctx, quiet = false) {
   }
 }
 
-export async function restoreFromBackupId(id, ctx) {
-  const key = String(id || getBackupId(ctx.me)).trim().toLowerCase();
-  if (!key || !ctx.store) return toast('Backup Email ID likhein');
-  try {
-    let data = ctx.store.loadBackup ? await ctx.store.loadBackup(key) : null;
-    if (!data) {
-      try {
-        const c = JSON.parse(lsGet('me_auto_backup_cache', 'null'));
-        if (c && c.backupId === key) data = c;
-      } catch { /* ignore */ }
-    }
-    if (!data || !Array.isArray(data.events)) return toast('Is ID par koi backup nahi mila');
-    let count = 0;
+export function importPayload(data, ctx) {
+  let count = 0;
     for (const raw of data.events) {
       const ev = norm(raw);
       if (!ev.id) continue;
@@ -111,6 +99,22 @@ export async function restoreFromBackupId(id, ctx) {
         if (s && s.id && s.name) ctx.store.saveStudio(s).catch(() => {});
       }
     }
+  return count;
+}
+
+export async function restoreFromBackupId(id, ctx) {
+  const key = String(id || getBackupId(ctx.me)).trim().toLowerCase();
+  if (!key || !ctx.store) return toast('Backup Email ID likhein');
+  try {
+    let data = ctx.store.loadBackup ? await ctx.store.loadBackup(key) : null;
+    if (!data) {
+      try {
+        const c = JSON.parse(lsGet('me_auto_backup_cache', 'null'));
+        if (c && c.backupId === key) data = c;
+      } catch { /* ignore */ }
+    }
+    if (!data || !Array.isArray(data.events)) return toast('Is ID par koi backup nahi mila');
+    const count = importPayload(data, ctx);
     toast(`${count} events (${key}) se restore ho gaye!`);
   } catch (er) {
     toast((er && er.message) || 'Restore nahi ho saka');
@@ -329,4 +333,22 @@ export function driveDisconnect(me) {
 
 export function driveStatus(me) {
   return { email: driveEmail(me), last: lsGet(gk(me, 'last'), ''), err: lsGet(gk(me, 'err'), '') };
+}
+
+export async function driveFindBackup(ctx) {
+  const token = await driveToken(ctx.me, !driveEmail(ctx.me));
+  if (!token) return null;
+  const q = encodeURIComponent("name contains 'MyEvent-Backup' and trashed=false");
+  const r = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime%20desc&pageSize=5&fields=files(id,name,modifiedTime)`, { headers: { Authorization: 'Bearer ' + token } });
+  if (!r.ok) throw new Error(r.status === 403 ? 'Drive API band hai' : 'Drive search nahi hua (' + r.status + ')');
+  const f = ((await r.json()).files || [])[0];
+  return f ? { ...f, token } : null;
+}
+
+export async function driveRestoreFile(ctx, f) {
+  const r = await fetch(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`, { headers: { Authorization: 'Bearer ' + f.token } });
+  if (!r.ok) throw new Error('Backup file download nahi hui (' + r.status + ')');
+  const data = await r.json();
+  if (!data || !Array.isArray(data.events)) throw new Error('Ye MyEvent ka backup nahi lagta');
+  return importPayload(data, ctx);
 }

@@ -3,7 +3,7 @@ import {
   haptic, ic, intl, lsGet, normPhone, rs, shortDate, t12, telNum, today
 } from './utils.js';
 import { ADMIN_EMAIL, getLang, tr } from './i18n.js';
-import { driveNative, driveStatus, getBackupId, getDriveClientId, isAutoBackup } from './backup.js';
+import { driveNative, driveStatus, isOwner } from './backup.js';
 import {
   VERB, canDelete, canEdit, canPhase, clientPhoneOf, crewClashes, crossOutDue,
   crossOutPaid, crossOutTotal, hireDue, hirePaid, hiresOf, incomeDue, incomeGot,
@@ -214,7 +214,7 @@ export const hireHtml = () => FS.hires.map((h, i) => `<div class="hire pop">
     ${fld('ha' + i, 'Advance diya (Rs)', h.advance || '', 'inputmode="numeric" placeholder="0"')}
   </div>
   ${ckb(`id="hd${i}"`, 'Poori payment de di (Clear)', h.paid)}
-</div>`).join('') || '<p class="hint">Busy date par kisi ko hire karein to yahan add karein — Hire tab mein us ka khata auto banega.</p>';
+</div>`).join('') || '<p class="hint">Studio ne event diya aur aap busy hain? Jis ko aage bheja uska naam aur fee yahan likhein. Studio se milna aur is banday ko dena, dono khate alag alag ban jayenge.</p>';
 
 export function readHires() {
   FS.hires = FS.hires.map((h, i) => ({
@@ -834,38 +834,12 @@ export function showSettings(ctx) {
       <button class="btn-tonal" data-act="saveuser">Username Save Karo</button>
       ${fld('sPhone', 'Mera Phone Number', lsGet('me_phone', ''), 'type="tel" inputmode="tel" placeholder="03xx xxxxxxx"')}
       <button class="btn-tonal" data-act="savephone">Number Save Karo</button>
-      ${sec(tr('backup_title'))}
-      <div class="dcard" style="margin-top:4px">
-        <div class="drow"><span>Live Cloud</span><b style="color:var(--ok)">${ctx.store && ctx.store.mode === 'online' ? 'Firebase Cloud Sync ON' : 'Local Demo Mode'}</b></div>
-        <div class="drow"><span>Backup ID</span><b>${esc(getBackupId(ctx.me))}</b></div>
-        <div class="drow"><span>Total Records</span><b>${(ctx.allEv || []).length} events · ${(ctx.studios || []).length} contacts</b></div>
-        ${lastBk ? `<div class="drow"><span>Aakhri Backup</span><b>${fmtStamp(lastBk)}</b></div>` : ''}
-      </div>
-      ${fld('bkId', 'Backup Email / Google ID (WhatsApp jaisa)', getBackupId(ctx.me), 'type="email" inputmode="email" autocapitalize="none" placeholder="apna-backup@gmail.com"')}
-      <button class="btn-tonal" data-act="savebkid">Backup ID Save &amp; Sync Karo</button>
-      <div class="row-sw" style="margin-top:10px"><div class="tx"><b>Auto-Backup (Har Event Par)</b><small>Event save ya update hote hi khud backup sync ho</small></div><label class="sw"><input type="checkbox" id="fAutoBk" ${isAutoBackup() ? 'checked' : ''}><i></i></label></div>
-      ${(() => { const ds = driveStatus(ctx.me); return `<div class="dcard" style="margin-top:12px"><div class="drow"><span>Google Drive</span><b style="color:${ds.email ? 'var(--ok)' : 'var(--warn)'}">${ds.email ? 'Connected' : 'Connect nahi'}</b></div>${ds.email ? `<div class="drow"><span>Account</span><b>${esc(ds.email)}</b></div>` : ''}${ds.last ? `<div class="drow"><span>Aakhri Drive Backup</span><b>${fmtStamp(ds.last)}</b></div>` : ''}${ds.err ? `<div class="drow"><span>Masla</span><b style="color:var(--bad)">${esc(ds.err)}</b></div>` : ''}</div>
-      <p class="hint">Event, crossing ya date add/edit karte hi backup aap ke chune hue Google account ke Drive mein khud save ho jata hai.</p>
+      ${isOwner(ctx.me) ? `${sec('Google Drive Backup')}
+      ${(() => { const ds = driveStatus(ctx.me); return `<div class="dcard" style="margin-top:4px"><div class="drow"><span>Google Drive</span><b style="color:${ds.email ? 'var(--ok)' : 'var(--warn)'}">${ds.email ? 'Connected' : 'Connect nahi'}</b></div>${ds.email ? `<div class="drow"><span>Account</span><b>${esc(ds.email)}</b></div>` : ''}${ds.last ? `<div class="drow"><span>Aakhri Drive Backup</span><b>${fmtStamp(ds.last)}</b></div>` : ''}${ds.err ? `<div class="drow"><span>Masla</span><b style="color:var(--bad)">${esc(ds.err)}</b></div>` : ''}<div class="drow"><span>Records</span><b>${(ctx.allEv || []).length} events · ${(ctx.studios || []).length} contacts</b></div></div>
+      <p class="hint">Event, crossing ya date add/edit karte hi backup aap ke chune hue Google account ke Drive mein khud save ho jata hai. Sirf studio owner ko ye dikhta hai.</p>
       <button class="btn" data-act="drvconnect" ${driveNative() ? '' : 'disabled'}>${ic('download', 's')} ${ds.email ? 'Dosra Google Account Chunein' : 'Google Account Chunein (Drive)'}</button>
-      ${ds.email ? '<div class="two" style="margin-top:8px"><button class="btn-tonal" style="margin-top:0" data-act="drvnow">Abhi Backup Karo</button><button class="btn-tonal bad" style="margin-top:0" data-act="drvoff">Disconnect</button></div>' : ''}`; })()}
-      <button class="btn-tonal" data-act="gdrive" style="margin-top:10px">${ic('download', 's')} Google Drive / Phone Mein Save Karein</button>
-      <button class="btn-tonal" data-act="sharebk" style="margin-top:8px">${ic('share', 's')} Google Drive App Par Share Karein</button>
-      <div class="two" style="margin-top:8px">
-        <button class="btn-tonal" style="margin-top:0" data-act="restorebkid">Backup ID Se Restore</button>
-        <button class="btn-tonal" style="margin-top:0" data-act="restorepick">File Se Restore</button>
-      </div>
-      <input type="file" id="restoreFile" accept=".json,application/json" class="hidden">
-      <details class="acc" style="margin-top:10px">
-        <summary>Google Drive Direct API (Optional) <span class="cnt">${getDriveClientId() ? 'Set' : 'Share mode'}</span></summary>
-        <div class="accb">
-          <p class="hint" style="margin-top:0">Sirf tab bharein jab Google Cloud Web OAuth Client ID (<code>...apps.googleusercontent.com</code>) ho. Warna upar wala button Android Share se seedha kisi bhi Google Drive ID mein save karta hai.</p>
-          ${fld('gdCid', 'Google OAuth Client ID', getDriveClientId(), 'placeholder="123456-xxx.apps.googleusercontent.com"')}
-          <div class="two" style="margin-top:8px">
-            <button class="btn-tonal" style="margin-top:0" data-act="savegdcid">Client ID Save</button>
-            <button class="btn-tonal bad" style="margin-top:0" data-act="clrgdcid">Reset / Clear</button>
-          </div>
-        </div>
-      </details>
+      ${ds.email ? '<div class="two" style="margin-top:8px"><button class="btn-tonal" style="margin-top:0" data-act="drvnow">Abhi Backup Karo</button><button class="btn-tonal bad" style="margin-top:0" data-act="drvoff">Disconnect</button></div>' : ''}
+      <button class="btn-tonal" data-act="drvrestore" style="margin-top:8px" ${driveNative() ? '' : 'disabled'}>Drive Se Purana Data Restore Karo</button>`; })()}` : ''}
       ${sec(tr('language_lbl'))}
       <div class="seg" id="langSeg" style="margin-top:0">
         <button type="button" data-setlang="ur" class="${lang === 'ur' ? 'on' : ''}">${tr('lang_ur')}</button>
@@ -874,6 +848,7 @@ export function showSettings(ctx) {
       ${sec('App Updates')}
       ${latestUpdate ? `<button class="btn" data-act="updshow" style="margin-bottom:8px">Update Download Karo (Build ${latestUpdate.n})</button>` : ''}
       <button class="btn-tonal" data-act="upd">${ic('download', 's')}Naya Update Check Karo</button>
+      <div class="row-sw" style="margin-top:10px"><div class="tx"><b>Beta Tester</b><small>Naye features pehle milein (beta version). Band karne par sirf stable updates aayengi</small></div><label class="sw"><input type="checkbox" id="fBeta" ${lsGet('me_beta', '') === '1' ? 'checked' : ''}><i></i></label></div>
       ${sec('Fixed Event Reminders &amp; Calendar')}
       <div class="dcard" style="margin-top:4px">
         <div class="drow"><span>3 din pehle</span><b>9:00 AM</b></div>
