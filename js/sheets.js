@@ -845,10 +845,10 @@ export function showSettings(ctx) {
         <button type="button" data-setlang="ur" class="${lang === 'ur' ? 'on' : ''}">${tr('lang_ur')}</button>
         <button type="button" data-setlang="en" class="${lang === 'en' ? 'on' : ''}">${tr('lang_en')}</button>
       </div>
-      ${sec('App Updates')}
+      <div id="updHead">${sec('App Updates')}</div>
       ${latestUpdate ? `<button class="btn" data-act="updshow" style="margin-bottom:8px">Update Download Karo (Build ${latestUpdate.n})</button>` : ''}
       <button class="btn-tonal" data-act="upd">${ic('download', 's')}Naya Update Check Karo</button>
-      <div class="row-sw" style="margin-top:10px"><div class="tx"><b>Beta Tester</b><small>Naye features pehle milein (beta version). Band karne par sirf stable updates aayengi</small></div><label class="sw"><input type="checkbox" id="fBeta" ${lsGet('me_beta', '') === '1' ? 'checked' : ''}><i></i></label></div>
+      ${(isAdmin || lsGet('me_beta_ok', '') === '1') ? `<div class="row-sw" style="margin-top:10px"><div class="tx"><b>Beta Tester</b><small>Naye features pehle milein (beta version). Band karne par sirf stable updates aayengi</small></div><label class="sw"><input type="checkbox" id="fBeta" ${lsGet('me_beta', '') === '1' ? 'checked' : ''}><i></i></label></div>` : ''}
       ${sec('Fixed Event Reminders &amp; Calendar')}
       <div class="dcard" style="margin-top:4px">
         <div class="drow"><span>3 din pehle</span><b>9:00 AM</b></div>
