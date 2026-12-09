@@ -875,6 +875,7 @@ async function listPick(C, spec) {
 
 /* ================= Event Delegation & Gestures ================= */
 document.addEventListener('click', async ev => {
+  if (ev.target.closest('#updHead')) { betaTaps = (Date.now() - betaT0 > 3000 ? 0 : betaTaps) + 1; betaT0 = Date.now(); if (betaTaps >= 7 && lsGet('me_beta_ok', '') !== '1') { lsSet('me_beta_ok', '1'); toast('Beta Tester option khul gaya'); showSettings(ctx); } }
   if (!ev.target.closest('.ac-wrap')) {
     document.querySelectorAll('.ac-drop').forEach(d => d.classList.add('hidden'));
   }
@@ -1388,6 +1389,7 @@ async function loadProfile(u) {
 }
 
 
+let betaTaps = 0, betaT0 = 0;
 async function driveRestoreFlow(auto) {
   try {
     const f = await driveFindBackup(ctx);
