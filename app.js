@@ -10,7 +10,7 @@ import {
   phaseOf, titleOf
 } from './js/model.js';
 import { firebaseStore, localStore } from './js/store.js';
-import { driveConnect, driveDisconnect, driveSync, driveUploadDirect, queueAutoBackup, restoreFromBackupId, restoreFromFile, runAutoBackup, setAutoBackup, setBackupId, setDriveClientId, shareBackupToDrive } from './js/backup.js';
+import { driveConnect, driveDisconnect, driveEmail, driveFindBackup, driveNative, driveRestoreFile, driveSync, isOwner, driveUploadDirect, queueAutoBackup, restoreFromBackupId, restoreFromFile, runAutoBackup, setAutoBackup, setBackupId, setDriveClientId, shareBackupToDrive } from './js/backup.js';
 import { formatKhataStatement, khKey, khataData } from './js/ledger.js';
 import {
   batteryAsk, calEnable, checkUpdate, initNative, latestUpdate, pushLocal,
@@ -1008,6 +1008,7 @@ document.addEventListener('click', async ev => {
     return;
   }
   if (d.act === 'drvconnect') { if (await driveConnect(ctx)) showSettings(ctx); return; }
+  if (d.act === 'drvrestore') { await driveRestoreFlow(false); return; }
   if (d.act === 'drvnow') { await driveSync(ctx, false); showSettings(ctx); return; }
   if (d.act === 'drvoff') { driveDisconnect(ctx.me); return showSettings(ctx); }
   if (d.act === 'gdrive') return driveUploadDirect(ctx);
@@ -1043,6 +1044,7 @@ document.addEventListener('click', async ev => {
 
 document.addEventListener('change', async ev => {
   const t = ev.target;
+  if (t.id === 'fBeta') { lsSet('me_beta', t.checked ? '1' : '0'); toast(t.checked ? 'Beta updates ON' : 'Sirf stable updates'); return; }
   if (t.id === 'fAutoBk') { setAutoBackup(t.checked); toast(t.checked ? 'Auto-Backup har event par ON hai' : 'Auto-Backup band'); return; }
   if (t.id === 'restoreFile') {
     const f = t.files && t.files[0];
@@ -1376,13 +1378,39 @@ async function loadProfile(u) {
   if (!ctx.me || ctx.me.email !== u.email) return;
   if (ctx.me.status === 'pending' || ctx.me.status === 'rejected') return;
   setBar(); render();
-  if (!ctx.me.studio) askStudio(setStudio);
+  if (!ctx.me.studio) askStudio(async n => { await setStudio(n); setTimeout(maybeAskDrive, 600); }); else setTimeout(maybeAskDrive, 1500);
   if (u.email === ADMIN_EMAIL) refreshPendingUsers();
   if (ctx.team.length) syncMembers();
   const prof = { email: u.email, name: u.name }, ph = normPhone(lsGet('me_phone', ''));
   if (ph) prof.phone = ph;
   if (ctx.me.studio) prof.studio = ctx.me.studio;
   try { ctx.store.saveProfile(prof).catch(() => {}); } catch { /* ignore */ }
+}
+
+
+async function driveRestoreFlow(auto) {
+  try {
+    const f = await driveFindBackup(ctx);
+    if (!f) { if (!auto) toast('Is Google account ke Drive mein MyEvent ka backup nahi mila'); return; }
+    const when = f.modifiedTime ? fmtDate(f.modifiedTime.slice(0, 10)) : '';
+    if (!(await ask(`Drive mein purana backup mila${when ? ' (' + when + ')' : ''}.<br>Restore kar dun?`, 'Restore karo', 'Nahi'))) return;
+    const n = await driveRestoreFile(ctx, f);
+    toast(`${n} events Drive se wapas aa gaye`);
+  } catch (er) { toast((er && er.message) || 'Restore nahi ho saka'); }
+}
+
+async function maybeAskDrive() {
+  const me = ctx.me;
+  if (!me || !driveNative() || !isOwner(me) || driveEmail(me)) return;
+  const k = 'me_gd_ask_' + me.email;
+  if (lsGet(k, '') === '1') return;
+  lsSet(k, '1');
+  const fresh = !(ctx.allEv || []).length;
+  const txt = fresh
+    ? 'Google Drive backup connect karein?<br><span class="muted">Naya phone hai aur pehle backup tha? Wahi Google account chunein, purana data wapas aa jaye ga. Naya account hai to bhi connect kar lein, aap ka data Drive mein safe rahe ga.</span>'
+    : 'Google Drive backup connect karein?<br><span class="muted">Har event ke baad data aap ke Google Drive mein khud save hota rahe ga.</span>';
+  if (!(await ask(txt, 'Connect karein', 'Baad mein'))) return;
+  if (await driveConnect(ctx)) { await driveRestoreFlow(true); showSettings(ctx); }
 }
 
 function connect(u) {
