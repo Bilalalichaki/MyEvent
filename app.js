@@ -181,15 +181,15 @@ if (mq && mq.addEventListener) mq.addEventListener('change', applyTheme);
 
 /* ================= Header & Render ================= */
 let rotI = 0;
+let lastSync = 0;
 function rotTick() {
   if (!ctx.me || ctx.view !== 'dash') return;
   const isAdmin = ctx.me.email === ADMIN_EMAIL;
-  const names = [
-    `${esc(ctx.me.name)}${isAdmin ? ` <span class="role">${tr('admin_badge')}</span>` : ' <span class="role">Active</span>'}`,
-    ...(ctx.team.length ? [`${esc(ctx.team.slice(0, 3).map(t => (t.name || '').split(' ')[0]).join(' · '))}${ctx.team.length > 3 ? ' +' + (ctx.team.length - 3) : ''} <span class="role">Synced</span>`] : [])
-  ];
-  const h = `<span class="rot"><i class="live"></i>${names[rotI % names.length]}</span>`;
-  rotI++;
+  const d = lastSync ? new Date(lastSync) : null;
+  const tm = d ? t12(String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0')) : '';
+  const off = typeof navigator !== 'undefined' && navigator.onLine === false;
+  const chip = off ? '<span class="role" style="background:var(--surface2);color:var(--muted)">Offline</span>' : (tm ? `<span class="role">Synced ${tm}</span>` : '');
+  const h = `<span class="rot"><i class="live"></i>${esc(ctx.me.name)}${isAdmin ? ` <span class="role">${tr('admin_badge')}</span>` : ''} ${chip}</span>`;
   const el = $('#abSub');
   if (el && el.dataset.k !== h) { el.dataset.k = h; el.innerHTML = h; }
 }
@@ -1572,7 +1572,7 @@ function connect(u) {
     }) || (() => {});
   }
 
-  unsubE = ctx.store.onEvents(l => applyEvents(l, u), er => toast(er && er.code === 'permission-denied' ? 'Firestore Rules update karein' : 'Data load nahi hua')) || (() => {});
+  unsubE = ctx.store.onEvents(l => { lastSync = Date.now(); rotTick(); applyEvents(l, u); }, er => toast(er && er.code === 'permission-denied' ? 'Firestore Rules update karein' : 'Data load nahi hua')) || (() => {});
   try { ctx.studios = JSON.parse(lsGet('me_st_' + u.email, '[]')) || []; } catch { ctx.studios = []; }
   unsubS = (ctx.store.onStudios && ctx.store.onStudios(l => {
     ctx.studios = l; lsSet('me_st_' + u.email, JSON.stringify(l));
