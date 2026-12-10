@@ -39,6 +39,8 @@ export function localStore() {
       authCb({ email, name: u.name });
     },
     async signOut() { localStorage.removeItem('me_session'); authCb(null); },
+    async saveCred(email, c) { const m = get('me_creds', {}); m[email] = c; set('me_creds', m); },
+    async getCred(email) { return get('me_creds', {})[email] || null; },
     async signInGoogle() { throw new Error('Google login sirf online app mein chalta hai'); },
     async deleteAccount() {
       const s = get('me_session', null), u = get('me_users', {});
@@ -173,6 +175,8 @@ export async function firebaseStore() {
       await A.signInWithEmailAndPassword(auth, email, pass);
     },
     async signOut() { await A.signOut(auth); },
+    async saveCred(email, c) { await F.setDoc(F.doc(db, 'creds', email), c); },
+    async getCred(email) { const d = await F.getDoc(F.doc(db, 'creds', email)); return d.exists() ? d.data() : null; },
     async signInGoogle(idToken) {
       await A.signInWithCredential(auth, A.GoogleAuthProvider.credential(idToken));
     },

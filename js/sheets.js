@@ -752,7 +752,7 @@ export function showTeam(ctx) {
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Studio Team (${esc(ctx.me.studio || 'Studio')})</div></div>
     <div class="sh-body">
       <p class="hint" style="margin-top:0">Team mein add har partner ko har event, crossing, hold, payment aur delete ki notification milti hai, contacts bhi live sync hote hain, aur dono edit/delete kar sakte hain.</p>
-      ${ctx.team.length ? ctx.team.map(t => `<div class="tmrow">${avatarOf(t.name)}<div><b>${esc(t.name)}</b><small>${t.username ? '@' + esc(t.username) + ' · ' : ''}${esc(t.email)}</small></div><button class="btn-s tonal" data-act="rmteam" data-id="${esc(t.email)}">Hatao</button></div>`).join('') : empty('users', 'Abhi koi partner/teammate add nahi')}
+      ${ctx.team.length ? ctx.team.map(t => `<div class="tmrow">${avatarOf(t.name)}<div><b>${esc(t.name)}</b><small>${t.username ? '@' + esc(t.username) + ' · ' : ''}${esc(t.email)}</small></div><div class="tmb"><button class="btn-s tonal" data-act="rnteam" data-id="${esc(t.email)}">Naam</button>${/@member\.myevent\.app$/.test(t.email) && isOwner(ctx.me) ? `<button class="btn-s tonal" data-act="credteam" data-id="${esc(t.email)}">Login</button>` : ''}<button class="btn-s tonal" data-act="rmteam" data-id="${esc(t.email)}">Hatao</button></div></div>`).join('') : empty('users', 'Abhi koi partner/teammate add nahi')}
       ${sec('Naye Partner / Member ka Account Banayen')}
       ${fld('mbName', 'Partner / Member ka naam', '', 'autocapitalize="words" autocomplete="off"')}
       ${fld('mbUser', 'Username (a-z, 0-9, . _)', '', 'autocapitalize="none" autocomplete="off" placeholder="maslan: hamza"')}
@@ -840,7 +840,7 @@ export function showSettings(ctx, page) {
       </div>
       <div class="setmenu">${PAGES.map(([k, l, i]) => `<button type="button" class="setrow" data-act="setpage" data-pg="${k}"><span>${ic(i, 's')}${l}</span><em>›</em></button>`).join('')}</div>
       <button class="btn-del" data-act="logout">${tr('logout')}</button>
-      <div class="ver muted">MyEvent Studio Pro 2.8 (Build ${window.APP_BUILD || 0}) ${ctx.store && ctx.store.mode === 'demo' ? '· Demo Mode' : ''}</div>`;
+      <div class="ver muted">MyEvent Studio Pro 2.9 (Build ${window.APP_BUILD || 0}) ${ctx.store && ctx.store.mode === 'demo' ? '· Demo Mode' : ''}</div>`;
   } else if (page === 'acc') {
     body = `
       <div class="prof">
@@ -930,7 +930,7 @@ export function showSettings(ctx, page) {
       ${latestUpdate ? `<button class="btn" data-act="updshow" style="margin-bottom:8px">Update Download Karo (Build ${latestUpdate.n})</button>` : ''}
       <button class="btn-tonal" data-act="upd">${ic('download', 's')}Naya Update Check Karo</button>
       ${(isAdmin || lsGet('me_beta_ok', '') === '1') ? `<div class="row-sw" style="margin-top:10px"><div class="tx"><b>Beta Tester</b><small>Naye features pehle milein (beta version). Band karne par sirf stable updates aayengi</small></div><label class="sw"><input type="checkbox" id="fBeta" ${lsGet('me_beta', '') === '1' ? 'checked' : ''}><i></i></label></div>` : ''}
-      <div class="ver muted">MyEvent Studio Pro 2.8 (Build ${window.APP_BUILD || 0}) ${ctx.store && ctx.store.mode === 'demo' ? '· Demo Mode' : ''}</div>`;
+      <div class="ver muted">MyEvent Studio Pro 2.9 (Build ${window.APP_BUILD || 0}) ${ctx.store && ctx.store.mode === 'demo' ? '· Demo Mode' : ''}</div>`;
   }
   openSheet(`${head}<div class="sh-body">${body}</div>`, 'tall');
 }
