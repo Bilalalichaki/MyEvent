@@ -10,7 +10,8 @@ import {
   phaseOf, titleOf
 } from './js/model.js';
 import { firebaseStore, localStore } from './js/store.js';
-import { driveConnect, driveDisconnect, driveSync, driveUploadDirect, queueAutoBackup, restoreFromBackupId, restoreFromFile, runAutoBackup, setAutoBackup, setBackupId, setDriveClientId, shareBackupToDrive } from './js/backup.js';
+import { applyBg, bgClear, bgLoad, bgPalette, bgReadFile, bgSave } from './js/bg.js';
+import { driveConnect, driveDisconnect, driveEmail, driveFindBackup, driveNative, driveRestoreFile, driveSync, isOwner, driveUploadDirect, queueAutoBackup, restoreFromBackupId, restoreFromFile, runAutoBackup, setAutoBackup, setBackupId, setDriveClientId, shareBackupToDrive } from './js/backup.js';
 import { formatKhataStatement, khKey, khataData } from './js/ledger.js';
 import {
   batteryAsk, calEnable, checkUpdate, initNative, latestUpdate, pushLocal,
@@ -21,7 +22,7 @@ import {
   crossList, khataList, mineList, rCal, rCross, rDash, rKhata, rMine, statItems
 } from './js/views.js';
 import {
-  FS, addProg, askStudio, calcRem, checkAllHireClashes, closeSheet, drawHires,
+  FS, addProg, askStudio, calcRem, checkAllHireClashes, closeBtn, closeSheet, drawHires, openSheet,
   drawProgs, khBody, readHires, readProgs, remChipsHtml, setXK,
   sheetOpen, showApprovals, showAutocomplete, showDetail, showForm, showKhata,
   showNotifs, showPast, showPayModal, showPicker, showSettings, showStat,
@@ -101,6 +102,68 @@ const THEME_COLORS = {
   light: '#f6f5f0', dark: '#0d0f12', jet: '#000000'
 };
 const mq = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
+
+/* ===== Background picture: preview first, then apply ===== */
+function showBgPicker(startFile) {
+  const cur = bgLoad();
+  const draft = { ...cur };
+  const th = () => document.documentElement.dataset.theme || 'dark';
+  const prevHtml = () => `
+    <div class="bgp" id="bgPrev"><i id="bgPi"></i><u id="bgPu"></u><h5 id="bgPh">Dashboard</h5>
+      <div id="bgPc"><b>Shehbaz Studio</b>Shadi · 14 Dec · Payment baqi</div></div>`;
+  const paint = () => {
+    const p = bgPalette(draft, th());
+    const i = $('#bgPi'); if (!i) return;
+    i.style.backgroundImage = draft.img ? `url("${draft.img}")` : 'none';
+    i.style.filter = `blur(${draft.blur}px)`;
+    $('#bgPu').style.background = draft.img ? p.dim : 'transparent';
+    const lightT = th() === 'light';
+    const ink = p.ink || (lightT ? '#12161c' : '#f1f3f5');
+    const card = p.tone ? p.card : (lightT ? '#fff' : '#16191f');
+    $('#bgPh').style.color = ink;
+    const c = $('#bgPc'); c.style.background = card; c.style.color = ink; c.style.borderColor = p.line || 'rgba(128,128,128,.25)';
+    $('#bgDimO').textContent = draft.dim + '%'; $('#bgBlurO').textContent = draft.blur;
+    document.querySelectorAll('#bgTxt button').forEach(b => b.classList.toggle('on', b.dataset.bt === draft.txt));
+    $('#bgGlass').checked = draft.glass || draft.txt !== 'auto';
+    $('#bgGlass').disabled = draft.txt !== 'auto';
+    $('#bgApply').disabled = !draft.img;
+  };
+  openSheet(`
+    <div class="sh-head">${closeBtn}<div class="sh-title">Background Picture</div></div>
+    <div class="sh-body">
+      ${prevHtml()}
+      <button class="btn-tonal" id="bgChoose" style="margin-top:10px">Gallery se picture chunein</button>
+      <div class="bgrow"><span style="width:74px">Andhera</span><input id="bgDim" type="range" min="0" max="80" step="5" value="${draft.dim}"><output id="bgDimO"></output></div>
+      <div class="bgrow"><span style="width:74px">Blur</span><input id="bgBlur" type="range" min="0" max="20" step="1" value="${draft.blur}"><output id="bgBlurO"></output></div>
+      <div class="bgrow"><span style="width:74px">Likhai ka rang</span></div>
+      <div class="seg" id="bgTxt" style="margin-top:6px"><button type="button" data-bt="auto">Auto</button><button type="button" data-bt="light">Safed</button><button type="button" data-bt="dark">Kala</button></div>
+      <label class="ck sm" style="margin-top:4px"><input type="checkbox" id="bgGlass"><span>Cards shaffaf (glass) rakhein</span></label>
+      <div class="two" style="margin-top:12px">
+        <button class="btn-tonal" id="bgRemove" style="margin-top:0">Background hatao</button>
+        <button class="btn" id="bgApply" style="margin-top:0">Apply karo</button>
+      </div>
+      <div class="muted" style="font-size:12px;margin-top:8px">Pehle yahan preview dekhein, Apply dabane par hi lagega.</div>
+    </div>`, 'tall');
+  paint();
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+  const load = async f => {
+    if (!f) return;
+    try { draft.img = await bgReadFile(f); paint(); } catch { toast('Picture khul nahi saki'); }
+  };
+  inp.onchange = () => load(inp.files && inp.files[0]);
+  $('#bgChoose').onclick = () => inp.click();
+  $('#bgDim').oninput = e => { draft.dim = +e.target.value; paint(); };
+  $('#bgBlur').oninput = e => { draft.blur = +e.target.value; paint(); };
+  $('#bgTxt').onclick = e => { const b = e.target.closest('button'); if (b) { draft.txt = b.dataset.bt; paint(); } };
+  $('#bgGlass').onchange = e => { draft.glass = e.target.checked; paint(); };
+  $('#bgRemove').onclick = () => { bgClear(); applyBg(th()); closeSheet(ctx); toast('Background hata diya'); };
+  $('#bgApply').onclick = () => {
+    if (!draft.img) return;
+    if (!bgSave(draft)) { toast('Picture bohat bari hai, doosri chunein'); return; }
+    applyBg(th()); closeSheet(ctx); toast('Background lag gaya');
+  };
+}
+
 function applyTheme() {
   const th = ctx.themePref === 'auto'
     ? ((mq && mq.matches) ? 'dark' : 'light')
@@ -110,6 +173,7 @@ function applyTheme() {
   document.documentElement.dataset.accent = ctx.accentPref || 'teal';
   const m = document.querySelector('meta[name=theme-color]');
   if (m) m.setAttribute('content', THEME_COLORS[th] || '#0d0f12');
+  try { applyBg(th); } catch { /* ignore */ }
   try { const sb = Plug('StatusBar'); if (sb) sb.setStyle({ style: isLight ? 'LIGHT' : 'DARK' }); } catch { /* ignore */ }
 }
 if (mq && mq.addEventListener) mq.addEventListener('change', applyTheme);
@@ -766,7 +830,7 @@ async function handleApproval(status, email) {
     await ctx.store.setUserStatus(email, status, ctx.me.email);
     ctx.pendingUsers = ctx.pendingUsers.filter(u => u.email !== email);
     await sendNotif([email], status === 'approved' ? 'approved' : 'declined',
-      status === 'approved' ? 'Mubarak! Admin ne aap ka MyEvent account approve kar diya hai.' : 'Admin ne aap ki signup request reject kar di.', null);
+      status === 'approved' ? 'Mubarak! Aap ka MyEvent account approve ho gaya hai.' : 'Aap ki signup request approve nahi ho saki.', null);
     toast(status === 'approved' ? `${email} approve ho gaya` : `${email} reject ho gaya`);
     showApprovals(ctx);
     render();
@@ -875,6 +939,7 @@ async function listPick(C, spec) {
 
 /* ================= Event Delegation & Gestures ================= */
 document.addEventListener('click', async ev => {
+  if (ev.target.closest('#updHead')) { betaTaps = (Date.now() - betaT0 > 3000 ? 0 : betaTaps) + 1; betaT0 = Date.now(); if (betaTaps >= 7 && lsGet('me_beta_ok', '') !== '1') { lsSet('me_beta_ok', '1'); toast('Beta Tester option khul gaya'); showSettings(ctx); } }
   if (!ev.target.closest('.ac-wrap')) {
     document.querySelectorAll('.ac-drop').forEach(d => d.classList.add('hidden'));
   }
@@ -1008,6 +1073,7 @@ document.addEventListener('click', async ev => {
     return;
   }
   if (d.act === 'drvconnect') { if (await driveConnect(ctx)) showSettings(ctx); return; }
+  if (d.act === 'drvrestore') { await driveRestoreFlow(false); return; }
   if (d.act === 'drvnow') { await driveSync(ctx, false); showSettings(ctx); return; }
   if (d.act === 'drvoff') { driveDisconnect(ctx.me); return showSettings(ctx); }
   if (d.act === 'gdrive') return driveUploadDirect(ctx);
@@ -1017,6 +1083,19 @@ document.addEventListener('click', async ev => {
   if (d.act === 'restorepick') { const f = $('#restoreFile'); if (f) f.click(); return; }
   if (d.act === 'savegdcid') { if (setDriveClientId($('#gdCid')?.value || '')) { toast('Google Drive Client ID save ho gaya'); showSettings(ctx); } return; }
   if (d.act === 'clrgdcid') { setDriveClientId(''); toast('OAuth Client ID clear kar diya — ab Share to Drive chalega'); return showSettings(ctx); }
+  if (d.act === 'setpage') return showSettings(ctx, d.pg);
+  if (d.act === 'setback') return showSettings(ctx, '');
+  if (d.act === 'delacc') {
+    if (!await ask('Aap ka account hamesha ke liye delete ho jaye ga. Ye wapas nahi ho sakta. Pakka delete karna hai?', 'Delete Karo', 'Nahi')) return;
+    try {
+      const st = ctx.store;
+      await st.deleteAccount();
+      ['me_session', 'me_notifs', 'me_nshown', 'me_username', 'me_phone', 'me_bg'].forEach(k => lsDel(k));
+      closeSheet(ctx); showAuth(); toast('Account delete ho gaya');
+    } catch (e) { toast(e && e.code === 'auth/requires-recent-login' ? 'Pehle logout karke dobara login karein, phir delete karein' : 'Delete nahi ho saka: ' + ((e && e.message) || '')); }
+    return;
+  }
+  if (d.act === 'bgpick') return showBgPicker();
   if (d.act === 'resyncpush') { await pushSetup(ctx.store, () => ctx.me, () => showNotifs(ctx)); toast('Push token re-sync ho gaya'); return showSettings(ctx); }
   if (d.act === 'testnote') return testNote(ctx.store, () => ctx.me, { onInviteAction: answerInvite, onOpenNotifs: () => showNotifs(ctx), getEvents: () => ctx.events });
   if (d.pick) return pickContact(d.pick);
@@ -1043,6 +1122,7 @@ document.addEventListener('click', async ev => {
 
 document.addEventListener('change', async ev => {
   const t = ev.target;
+  if (t.id === 'fBeta') { lsSet('me_beta', t.checked ? '1' : '0'); toast(t.checked ? 'Beta updates ON' : 'Sirf stable updates'); return; }
   if (t.id === 'fAutoBk') { setAutoBackup(t.checked); toast(t.checked ? 'Auto-Backup har event par ON hai' : 'Auto-Backup band'); return; }
   if (t.id === 'restoreFile') {
     const f = t.files && t.files[0];
@@ -1159,7 +1239,7 @@ $('#view').addEventListener('scroll', () => {
   else if (t < fabTop - 8 || t < 20) f.classList.remove('mini');
   fabTop = t;
 }, { passive: true });
-$('#btnAvatar').onclick = () => { if (ctx.store) showSettings(ctx); };
+$('#btnAvatar').onclick = () => { if (ctx.store) showSettings(ctx, ''); };
 $('#btnBell').onclick = () => showNotifs(ctx);
 setInterval(() => { if (!document.hidden) rotTick(); }, 5000);
 $('#sheet').addEventListener('click', ev => { if (ev.target.id === 'sheet') closeSheet(ctx); });
@@ -1267,6 +1347,7 @@ function showGate(status) {
   $('#gateTitle').textContent = status === 'rejected' ? tr('rejected_title') : tr('pending_title');
   $('#gateMsg').textContent = status === 'rejected' ? tr('rejected_msg') : tr('pending_msg');
   $('#gateEmail').textContent = ctx.me ? `${ctx.me.name} · ${ctx.me.email}` : '';
+  const wa = $('#gateWa'); if (wa) { wa.textContent = getLang() === 'en' ? 'Message us on WhatsApp' : 'WhatsApp par approval maangein'; wa.href = 'https://wa.me/923222058525?text=' + encodeURIComponent(`Assalamualaikum, mene MyEvent app par account banaya hai. Naam: ${ctx.me ? ctx.me.name : ''}, Email: ${ctx.me ? ctx.me.email : ''}. Meri approval kar dein.`); }
 }
 
 function enterWorkspace(u, first = true) {
@@ -1297,10 +1378,12 @@ function showUser(u) {
   }
 }
 
+const sinceJoin = (x, u) => !u || !u.created || u.email === ADMIN_EMAIL || !x || !x.createdAt || (Date.parse(x.createdAt) || 0) >= u.created - 600000;
+
 function applyEvents(l, u) {
   const prevMap = new Map(ctx.allEv.map(x => [x.id, x.updatedAt || x.createdAt || '']));
   const hadCache = prevMap.size > 0 || !!lsGet('me_ev_' + u.email);
-  const all = l.map(norm).filter(e => (e.members || []).includes(u.email));
+  const all = l.map(norm).filter(e => (e.members || []).includes(u.email) && sinceJoin(e, ctx.me));
   const sig = JSON.stringify(all);
   if (sig === evSig) return;
   evSig = sig;
@@ -1376,13 +1459,40 @@ async function loadProfile(u) {
   if (!ctx.me || ctx.me.email !== u.email) return;
   if (ctx.me.status === 'pending' || ctx.me.status === 'rejected') return;
   setBar(); render();
-  if (!ctx.me.studio) askStudio(setStudio);
+  if (!ctx.me.studio) askStudio(async n => { await setStudio(n); setTimeout(maybeAskDrive, 600); }); else setTimeout(maybeAskDrive, 1500);
   if (u.email === ADMIN_EMAIL) refreshPendingUsers();
   if (ctx.team.length) syncMembers();
   const prof = { email: u.email, name: u.name }, ph = normPhone(lsGet('me_phone', ''));
   if (ph) prof.phone = ph;
   if (ctx.me.studio) prof.studio = ctx.me.studio;
   try { ctx.store.saveProfile(prof).catch(() => {}); } catch { /* ignore */ }
+}
+
+
+let betaTaps = 0, betaT0 = 0;
+async function driveRestoreFlow(auto) {
+  try {
+    const f = await driveFindBackup(ctx);
+    if (!f) { if (!auto) toast('Is Google account ke Drive mein MyEvent ka backup nahi mila'); return; }
+    const when = f.modifiedTime ? fmtDate(f.modifiedTime.slice(0, 10)) : '';
+    if (!(await ask(`Drive mein purana backup mila${when ? ' (' + when + ')' : ''}.<br>Restore kar dun?`, 'Restore karo', 'Nahi'))) return;
+    const n = await driveRestoreFile(ctx, f);
+    toast(`${n} events Drive se wapas aa gaye`);
+  } catch (er) { toast((er && er.message) || 'Restore nahi ho saka'); }
+}
+
+async function maybeAskDrive() {
+  const me = ctx.me;
+  if (!me || !driveNative() || !isOwner(me) || driveEmail(me)) return;
+  const k = 'me_gd_ask_' + me.email;
+  if (lsGet(k, '') === '1') return;
+  lsSet(k, '1');
+  const fresh = !(ctx.allEv || []).length;
+  const txt = fresh
+    ? 'Google Drive backup connect karein?<br><span class="muted">Naya phone hai aur pehle backup tha? Wahi Google account chunein, purana data wapas aa jaye ga. Naya account hai to bhi connect kar lein, aap ka data Drive mein safe rahe ga.</span>'
+    : 'Google Drive backup connect karein?<br><span class="muted">Har event ke baad data aap ke Google Drive mein khud save hota rahe ga.</span>';
+  if (!(await ask(txt, 'Connect karein', 'Baad mein'))) return;
+  if (await driveConnect(ctx)) { await driveRestoreFlow(true); showSettings(ctx); }
 }
 
 function connect(u) {
@@ -1423,7 +1533,7 @@ function connect(u) {
     if (ctx.view === 'khata') render();
   }, () => {})) || (() => {});
   unsubN = ctx.store.onNotifs(l => {
-    ctx.notifs = l.filter(n => n.to === u.email).sort((a, b) => a.createdAt < b.createdAt ? 1 : -1);
+    ctx.notifs = l.filter(n => n.to === u.email && sinceJoin(n, ctx.me)).sort((a, b) => a.createdAt < b.createdAt ? 1 : -1);
     updateBell(); alertNew(); processTeamNotifs();
   }, () => {}) || (() => {});
   loadProfile(u);

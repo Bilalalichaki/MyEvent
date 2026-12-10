@@ -1,10 +1,12 @@
-## MyEvent 2.5
-- Google Drive: Settings se apna Google account chunein (agar phone mein 2-3 ID hon to chunne ka option aata hai). Us ke baad har event/crossing/date save par backup khud us Drive mein update hota hai
-- Theme color ka asar ab poore background par (dark mode mein bhi)
+## MyEvent 2.7
+- Settings ab alag-alag sections mein, account delete option
+- Settings alag-alag sections mein; account delete option
+- Privacy fix: naye account ko purani/dusron ki notifications aur events nahi dikhte
+- Background picture (preview ke baad apply), likhai ka rang, blur, glass cards
+- Approval screen par WhatsApp se rabta; admin ki email nahi dikhti
 
-## MyEvent 2.4
-- Google Drive Native Picker & Share Backup (ApkUpdaterPlugin saveBackupPicker + shareBackup) — ab phone ke kisi bhi Google Drive account mein backup save hota hai
-- Theme Color + Day / Night / Jet Black Mode: ab har theme color (Teal, Purple, Blue, Emerald, Crimson, Mono) Day aur Dark/Jet Black dono modes mein chalta hai
-- Dashboard: Aaj ke events ab bilkul top par dikhte hain
-- Shared Team Contacts: kisi bhi partner ke save kiye studio/client/hire contacts sab partners ko name aur phone number dono se search karne par milte hain
-- Partner & FCM Push Notifications fix: default_notification_channel_id=events AndroidManifest mein, events + events_v2 channels, aur Push Re-Sync + diagnostics Settings mein
+## MyEvent 2.6
+- Settings saaf: sirf Google Drive backup rakha (owner ko hi dikhta hai)
+- Naya account / naya phone par Google Drive connect aur purana data restore
+- Beta Tester option (Settings mein)
+- Hire aur khata ke hints behtar
