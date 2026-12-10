@@ -1,5 +1,5 @@
 import {
-  $, CHECKS, NATIVE, Plug, ask, cleanUser, esc, fmtDate, haptic, hydrate,
+  $, CHECKS, NATIVE, Plug, ask, cleanUser, esc, fmtDate, haptic, hydrate, ic,
   jget, lsDel, lsGet, lsSet, normPhone, num, rs, t12, today, toast
 } from './js/utils.js';
 import { ADMIN_EMAIL, getLang, setLang, tr } from './js/i18n.js';
@@ -10,6 +10,7 @@ import {
   phaseOf, titleOf
 } from './js/model.js';
 import { firebaseStore, localStore } from './js/store.js';
+import { googleNative, googlePick } from './js/gauth.js';
 import { applyBg, bgClear, bgLoad, bgPalette, bgReadFile, bgSave } from './js/bg.js';
 import { driveConnect, driveDisconnect, driveEmail, driveFindBackup, driveNative, driveRestoreFile, driveSync, isOwner, driveUploadDirect, queueAutoBackup, restoreFromBackupId, restoreFromFile, runAutoBackup, setAutoBackup, setBackupId, setDriveClientId, shareBackupToDrive } from './js/backup.js';
 import { formatKhataStatement, khKey, khataData } from './js/ledger.js';
@@ -1257,6 +1258,7 @@ function setAuthMode(m) {
   $('#btnAuth').textContent = m === 'in' ? tr('login') : tr('create_btn');
   $('#aPass').autocomplete = m === 'in' ? 'current-password' : 'new-password';
   $('#aErr').textContent = '';
+  try { $('#gLbl').textContent = m === 'in' ? 'Google se Login' : 'Google se Signup'; } catch { /* ignore */ }
 }
 $('#tabIn').onclick = () => setAuthMode('in');
 $('#tabUp').onclick = () => setAuthMode('up');
@@ -1334,7 +1336,7 @@ function showAuth() {
   unsubE = unsubN = unsubS = unsubP = () => {};
   lsDel('me_user');
   $('#boot').classList.add('hidden');
-  $('#auth').classList.remove('hidden'); $('#gate').classList.add('hidden'); $('#app').classList.add('hidden');
+  $('#auth').classList.remove('hidden'); $('#gate').classList.add('hidden'); $('#app').classList.add('hidden'); $('#gsetup').classList.add('hidden');
   closeSheet(ctx);
   const LN = Plug('LocalNotifications');
   if (LN) LN.getPending().then(p => p.notifications && p.notifications.length && LN.cancel({ notifications: p.notifications.map(n => ({ id: n.id })) })).catch(() => {});
@@ -1342,7 +1344,7 @@ function showAuth() {
 
 function showGate(status) {
   $('#boot').classList.add('hidden');
-  $('#auth').classList.add('hidden'); $('#app').classList.add('hidden');
+  $('#auth').classList.add('hidden'); $('#app').classList.add('hidden'); $('#gsetup').classList.add('hidden');
   $('#gate').classList.remove('hidden');
   $('#gateTitle').textContent = status === 'rejected' ? tr('rejected_title') : tr('pending_title');
   $('#gateMsg').textContent = status === 'rejected' ? tr('rejected_msg') : tr('pending_msg');
@@ -1352,7 +1354,7 @@ function showGate(status) {
 
 function enterWorkspace(u, first = true) {
   $('#boot').classList.add('hidden');
-  $('#auth').classList.add('hidden'); $('#gate').classList.add('hidden'); $('#app').classList.remove('hidden');
+  $('#auth').classList.add('hidden'); $('#gate').classList.add('hidden'); $('#gsetup').classList.add('hidden'); $('#app').classList.remove('hidden');
   if (first) {
     ctx.team = jget('me_team_' + u.email, []);
     evSig = '';
@@ -1539,7 +1541,18 @@ function connect(u) {
   loadProfile(u);
 }
 
-function onUser(u) {
+async function onUser(u) {
+  if (u && u.google && ctx.store && ctx.store.getProfile && !lsGet('me_gok_' + u.email, '')) {
+    try {
+      const p = await ctx.store.getProfile(u.email);
+      if (!p && u.email !== ADMIN_EMAIL) return showGSetup(u);
+      lsSet('me_gok_' + u.email, '1');
+    } catch { /* offline: normal flow */ }
+  }
+  onUser2(u);
+}
+
+function onUser2(u) {
   $('#boot').classList.add('hidden');
   if (!u) return showAuth();
   showUser(u);
@@ -1561,6 +1574,99 @@ function onUser(u) {
   }
 }
 
+
+/* ===== Google signup: profile + team members ===== */
+let gsU = null;
+function gsRow() {
+  const d = document.createElement('div');
+  d.className = 'gs-row';
+  d.innerHTML = `<input class="gsm-n" placeholder="Member ka naam"><input class="gsm-u" autocapitalize="none" placeholder="username"><input class="gsm-p" type="text" placeholder="password (6+ harf)"><button type="button" class="icon-btn gsm-x" aria-label="Hatao">${ic('close')}</button>`;
+  d.querySelector('.gsm-x').onclick = () => d.remove();
+  $('#gsTeam').appendChild(d);
+}
+function showGSetup(u) {
+  gsU = u;
+  $('#boot').classList.add('hidden');
+  ['#auth', '#gate', '#app'].forEach(s => $(s).classList.add('hidden'));
+  $('#gsetup').classList.remove('hidden');
+  $('#gsEmail').textContent = u.email;
+  $('#gsName').value = u.name || ''; $('#gsUser').value = ''; $('#gsStudio').value = '';
+  $('#gsTeam').innerHTML = ''; $('#gsErr').textContent = '';
+}
+$('#gsAdd').onclick = () => gsRow();
+$('#gsOut').onclick = async () => { try { await ctx.store.signOut(); } catch { /* ignore */ } gsU = null; showAuth(); };
+$('#gsGo').onclick = async () => {
+  const u = gsU; if (!u) return;
+  const err = m => { $('#gsErr').textContent = m; };
+  const name = $('#gsName').value.trim(), uname = cleanUser($('#gsUser').value), studio = $('#gsStudio').value.trim();
+  if (!name) return err('Apna naam likhein');
+  if (!uname) return err('Username 3-20 harf: a-z, 0-9, . _');
+  if (studio.length < 2) return err('Studio ka naam likhein');
+  const rows = [...document.querySelectorAll('#gsTeam .gs-row')].map(r => ({
+    name: r.querySelector('.gsm-n').value.trim(), username: cleanUser(r.querySelector('.gsm-u').value), pass: r.querySelector('.gsm-p').value
+  })).filter(m => m.name || m.username || m.pass);
+  const seen = new Set([uname]);
+  for (const m of rows) {
+    if (!m.name || !m.username || m.pass.length < 6) return err('Har member ka naam, username (a-z, 0-9) aur 6+ harf ka password likhein');
+    if (seen.has(m.username)) return err('Username dohra hai: ' + m.username);
+    seen.add(m.username);
+  }
+  const b = $('#gsGo'); b.disabled = true; b.textContent = 'Account ban raha hai...';
+  try {
+    const status = u.email === ADMIN_EMAIL ? 'approved' : 'pending';
+    await ctx.store.claimUsername(u.email, uname);
+    await ctx.store.saveProfile({ email: u.email, name, studio, status });
+    lsSet('me_username', uname); lsSet('me_studio_' + u.email, studio);
+    lsSet('me_status_' + u.email, status); lsSet('me_gok_' + u.email, '1');
+    ctx.me = { ...u, name, studio, role: u.email === ADMIN_EMAIL ? 'admin' : 'user', status };
+    ctx.team = [];
+    const made = [], failed = [];
+    for (const m of rows) {
+      try {
+        const r = await ctx.store.createMember({ name: m.name, username: m.username, pass: m.pass, studio, admin: { email: u.email, name, username: uname } });
+        ctx.team = [...ctx.team, { email: r.email, name: r.name, username: r.username }];
+        made.push(m);
+      } catch (e) { failed.push(m.username + ': ' + ((e && e.message) || 'nahi bana')); }
+    }
+    if (ctx.team.length) saveTeam();
+    if (status === 'pending') {
+      const nid = 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      await ctx.store.notify({
+        id: nid, to: ADMIN_EMAIL, from: u.email, fromName: name, type: 'signup_req', eventId: '', title: studio, date: today(),
+        text: `${name} (${studio}) ne naya account banaya hai — Approval chahiye.`, createdAt: new Date().toISOString(), read: false
+      }).catch(() => {});
+      pushPing(ctx.store, [nid]);
+    }
+    gsU = null;
+    onUser2({ ...u, name });
+    if (made.length || failed.length) {
+      ask(`<b>Team accounts</b><br>${made.map(m => `${esc(m.name)}: <b>${esc(m.username)}</b> / <b>${esc(m.pass)}</b>`).join('<br>')}${failed.length ? '<br><br>Nahi bane:<br>' + failed.map(esc).join('<br>') : ''}<br><span class="muted">Ye login details members ko dein.</span>`, 'Theek hai', 'Band karo');
+    }
+  } catch (e) {
+    err((e && e.message) || 'Account nahi ban saka');
+  }
+  b.disabled = false; b.textContent = 'Account Banao';
+};
+
+/* Google login / signup button */
+function syncGoogleBtn() {
+  const ok = googleNative() && ctx.store && ctx.store.mode === 'online';
+  $('#btnGoogle').classList.toggle('hidden', !ok); $('#gOr').classList.toggle('hidden', !ok);
+  $('#gLbl').textContent = authMode === 'in' ? 'Google se Login' : 'Google se Signup';
+}
+$('#btnGoogle').onclick = async () => {
+  if (!ctx.store) return;
+  $('#aErr').textContent = '';
+  const b = $('#btnGoogle'); b.disabled = true;
+  try {
+    const r = await googlePick();
+    if (r && r.idToken) await ctx.store.signInGoogle(r.idToken);
+  } catch (er) {
+    $('#aErr').textContent = AUTH_ERR[er.code] || ((er && er.message) || 'Google login nahi hua').replace('Firebase: ', '');
+  }
+  b.disabled = false;
+};
+
 (async () => {
   try { applyTheme(); hydrate(); applyLangUI(); } catch { /* ignore */ }
   try {
@@ -1575,7 +1681,7 @@ function onUser(u) {
     n.textContent = 'Demo mode: data isi device par save hoga. Live sync ke liye firebase-config.js check karein.';
     n.classList.remove('hidden');
   }
-  ctx.store.onAuth(onUser);
+  ctx.store.onAuth(onUser); syncGoogleBtn();
   setTimeout(() => checkUpdate(false, () => render()), 2200);
   setInterval(() => { webReminders(ctx.events, ctx.me, ctx.team); if (ctx.me && ctx.view === 'dash' && !sheetOpen()) render(); }, 30000);
   const App = Plug('App');

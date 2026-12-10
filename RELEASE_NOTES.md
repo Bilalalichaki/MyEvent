@@ -1,5 +1,7 @@
+## MyEvent 2.8
+- Google se Login aur Signup (account chunna, naam/username/studio, team members ke login)
+
 ## MyEvent 2.7
-- Settings ab alag-alag sections mein, account delete option
 - Settings alag-alag sections mein; account delete option
 - Privacy fix: naye account ko purani/dusron ki notifications aur events nahi dikhte
 - Background picture (preview ke baad apply), likhai ka rang, blur, glass cards
