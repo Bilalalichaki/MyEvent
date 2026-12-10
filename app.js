@@ -165,6 +165,18 @@ function showBgPicker(startFile) {
   };
 }
 
+/* WhatsApp / GitHub: seedha app mein kholo, browser mein nahi */
+function openWA(text) {
+  const num = '923222058525';
+  const web = 'https://wa.me/' + num + (text ? '?text=' + encodeURIComponent(text) : '');
+  let left = false;
+  const onVis = () => { if (document.hidden) left = true; };
+  document.addEventListener('visibilitychange', onVis);
+  try { window.location.href = 'whatsapp://send?phone=' + num + (text ? '&text=' + encodeURIComponent(text) : ''); } catch { /* ignore */ }
+  setTimeout(() => { document.removeEventListener('visibilitychange', onVis); if (!left) window.open(web, '_system'); }, 1400);
+}
+function openGH() { window.location.href = 'https://github.com/Bilalalichaki'; }
+
 function applyTheme() {
   const th = ctx.themePref === 'auto'
     ? ((mq && mq.matches) ? 'dark' : 'light')
@@ -1128,6 +1140,8 @@ document.addEventListener('click', async ev => {
   if (d.act === 'restorepick') { const f = $('#restoreFile'); if (f) f.click(); return; }
   if (d.act === 'savegdcid') { if (setDriveClientId($('#gdCid')?.value || '')) { toast('Google Drive Client ID save ho gaya'); showSettings(ctx); } return; }
   if (d.act === 'clrgdcid') { setDriveClientId(''); toast('OAuth Client ID clear kar diya — ab Share to Drive chalega'); return showSettings(ctx); }
+  if (d.act === 'openwa') return openWA('');
+  if (d.act === 'opengh') return openGH();
   if (d.act === 'setpage') return showSettings(ctx, d.pg);
   if (d.act === 'setback') return showSettings(ctx, '');
   if (d.act === 'delacc') {
@@ -1393,7 +1407,7 @@ function showGate(status) {
   $('#gateTitle').textContent = status === 'rejected' ? tr('rejected_title') : tr('pending_title');
   $('#gateMsg').textContent = status === 'rejected' ? tr('rejected_msg') : tr('pending_msg');
   $('#gateEmail').textContent = ctx.me ? `${ctx.me.name} · ${ctx.me.email}` : '';
-  const wa = $('#gateWa'); if (wa) { wa.textContent = getLang() === 'en' ? 'Message us on WhatsApp' : 'WhatsApp par approval maangein'; wa.href = 'https://wa.me/923222058525?text=' + encodeURIComponent(`Assalamualaikum, mene MyEvent app par account banaya hai. Naam: ${ctx.me ? ctx.me.name : ''}, Email: ${ctx.me ? ctx.me.email : ''}. Meri approval kar dein.`); }
+  const wa = $('#gateWa'); if (wa) { wa.textContent = getLang() === 'en' ? 'Message us on WhatsApp' : 'WhatsApp par approval maangein'; wa.href = 'https://wa.me/923222058525?text=' + encodeURIComponent(`Assalamualaikum, mene MyEvent app par account banaya hai. Naam: ${ctx.me ? ctx.me.name : ''}, Email: ${ctx.me ? ctx.me.email : ''}. Meri approval kar dein.`); wa.onclick = ev => { ev.preventDefault(); openWA(decodeURIComponent((wa.href.split('?text=')[1] || ''))); }; }
 }
 
 function enterWorkspace(u, first = true) {

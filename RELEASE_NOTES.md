@@ -1,3 +1,6 @@
+## MyEvent 3.1
+- Settings ke upar GitHub aur WhatsApp ke icon; WhatsApp seedha app mein khulta hai
+
 ## MyEvent 3.0
 - Dashboard par login wale ka naam sthir rehta hai aur Synced ka waqt dikhta hai
 
