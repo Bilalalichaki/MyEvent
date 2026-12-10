@@ -89,6 +89,7 @@ export function importPayload(data, ctx) {
     for (const raw of data.events) {
       const ev = norm(raw);
       if (!ev.id) continue;
+      if (ctx.me && ctx.me.created && (Date.parse(ev.createdAt || '') || 0) < ctx.me.created - 600000) ev.createdAt = new Date().toISOString();
       if (ctx.me && !(ev.members || []).includes(ctx.me.email)) ev.members = [...new Set([...(ev.members || []), ctx.me.email])];
       if (ctx.me && !(ev.teamEmails || []).includes(ctx.me.email)) ev.teamEmails = [...new Set([...(ev.teamEmails || []), ctx.me.email])];
       ctx.store.save(ev).catch(() => {});
