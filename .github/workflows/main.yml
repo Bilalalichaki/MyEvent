@@ -2,7 +2,7 @@ name: Build APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, beta]
 permissions:
   contents: write
 jobs:
@@ -28,4 +28,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp android/app/build/outputs/apk/debug/app-debug.apk MyEvent.apk
-          gh release create "v${{ github.run_number }}" MyEvent.apk --title "MyEvent build ${{ github.run_number }}" --notes-file RELEASE_NOTES.md --latest
+          if [ "${{ github.ref_name }}" = "beta" ]; then
+            gh release create "beta-${{ github.run_number }}" MyEvent.apk --title "MyEvent BETA ${{ github.run_number }}" --notes-file RELEASE_NOTES.md --prerelease
+          else
+            gh release create "v${{ github.run_number }}" MyEvent.apk --title "MyEvent build ${{ github.run_number }}" --notes-file RELEASE_NOTES.md --latest
+          fi
