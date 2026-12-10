@@ -652,3 +652,4 @@ html[data-bgink] .app{color:var(--bgink)}
 .gs-row .gsm-n{grid-column:1/3}
 .gs-row .gsm-x{position:absolute;right:2px;top:-6px;width:30px;height:30px}
 #gsetup{overflow-y:auto}
+.tmrow>.tmb{flex:none;display:flex;gap:5px}

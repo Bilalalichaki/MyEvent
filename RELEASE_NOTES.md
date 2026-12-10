@@ -1,3 +1,8 @@
+## MyEvent 2.9
+- Dashboard par team ke naam
+- Team: member ka naam badlo, login (username/password) dekho aur WhatsApp par bhejo
+- Background picture par likhai ka rang khud picture ke mutabiq
+
 ## MyEvent 2.8
 - Google se Login aur Signup (account chunna, naam/username/studio, team members ke login)
 

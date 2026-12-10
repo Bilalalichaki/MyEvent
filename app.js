@@ -149,7 +149,7 @@ function showBgPicker(startFile) {
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
   const load = async f => {
     if (!f) return;
-    try { draft.img = await bgReadFile(f); paint(); } catch { toast('Picture khul nahi saki'); }
+    try { const r = await bgReadFile(f); draft.img = r.data; draft.lum = r.lum; paint(); } catch { toast('Picture khul nahi saki'); }
   };
   inp.onchange = () => load(inp.files && inp.files[0]);
   $('#bgChoose').onclick = () => inp.click();
@@ -186,7 +186,7 @@ function rotTick() {
   const isAdmin = ctx.me.email === ADMIN_EMAIL;
   const names = [
     `${esc(ctx.me.name)}${isAdmin ? ` <span class="role">${tr('admin_badge')}</span>` : ' <span class="role">Active</span>'}`,
-    ...(ctx.team.length ? [`${ctx.team.length + 1} Partners <span class="role">Synced</span>`] : [])
+    ...(ctx.team.length ? [`${esc(ctx.team.slice(0, 3).map(t => (t.name || '').split(' ')[0]).join(' · '))}${ctx.team.length > 3 ? ' +' + (ctx.team.length - 3) : ''} <span class="role">Synced</span>`] : [])
   ];
   const h = `<span class="rot"><i class="live"></i>${names[rotI % names.length]}</span>`;
   rotI++;
@@ -755,6 +755,47 @@ async function syncMembers() {
   }
 }
 
+/* ===== Member login details (owner only) ===== */
+const credKey = () => 'me_mcred_' + (ctx.me ? ctx.me.email : '');
+const credLocal = () => jget(credKey(), {});
+function credSave(email, username, pass) {
+  const m = credLocal(); m[email] = { u: username, p: pass }; lsSet(credKey(), JSON.stringify(m));
+  try { Promise.resolve(ctx.store.saveCred && ctx.store.saveCred(email, { owner: ctx.me.email, u: username, p: pass })).catch(() => {}); } catch { /* ignore */ }
+}
+async function credGet(email) {
+  const l = credLocal()[email]; if (l) return l;
+  try { const r = ctx.store.getCred && await ctx.store.getCred(email); if (r) { const m = credLocal(); m[email] = { u: r.u, p: r.p }; lsSet(credKey(), JSON.stringify(m)); return m[email]; } } catch { /* ignore */ }
+  return null;
+}
+async function showCred(email) {
+  const t = ctx.team.find(x => x.email === email); if (!t) return;
+  const c = await credGet(email);
+  const u = t.username || (c && c.u) || '';
+  if (!c) { ask(`<b>${esc(t.name)}</b><br>Username: <b>${esc(u || '—')}</b><br>Password: <b>save nahi hai</b><br><span class="muted">Ye account purane version mein bana tha, is liye password yahan nahi hai.</span>`, 'Theek hai', 'Band karo'); return; }
+  const msg = `MyEvent login\nUsername: ${c.u}\nPassword: ${c.p}`;
+  const go = await ask(`<b>${esc(t.name)}</b><br>Username: <b>${esc(c.u)}</b><br>Password: <b>${esc(c.p)}</b>`, 'WhatsApp par bhejo', 'Band karo');
+  if (go) window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
+}
+function askName(title, val) {
+  return new Promise(res => {
+    const d = $('#dlg');
+    d.innerHTML = `<div class="dlg pop"><p><b>${esc(title)}</b></p><input id="rnIn" value="${esc(val)}" autocapitalize="words" autocomplete="off"><div class="dlg-b" style="margin-top:12px"><button class="btn-text" data-rn="0">Nahi</button><button class="btn-text" data-rn="1">Save</button></div></div>`;
+    d.classList.remove('hidden');
+    d.onclick = ev => {
+      const b = ev.target.closest('[data-rn]'); if (!b) return;
+      const v = ($('#rnIn').value || '').trim();
+      d.classList.add('hidden'); d.onclick = null;
+      res(b.dataset.rn === '1' && v ? v : null);
+    };
+  });
+}
+async function renameTeam(email) {
+  const t = ctx.team.find(x => x.email === email); if (!t) return;
+  const n = await askName('Naam likhein', t.name || ''); if (!n) return;
+  ctx.team = ctx.team.map(x => x.email === email ? { ...x, name: n } : x);
+  saveTeam(); showTeam(ctx); render(); toast('Naam badal diya');
+}
+
 async function makeMember() {
   const name = ($('#mbName')?.value || '').trim(), user = cleanUser($('#mbUser')?.value || ''), pass = ($('#mbPass')?.value || '');
   if (!name) return toast('Partner / member ka naam likhein');
@@ -769,6 +810,7 @@ async function makeMember() {
       admin: { email: ctx.me.email, name: ctx.me.name, username: lsGet('me_username', '') }
     });
     ctx.team = [...ctx.team, { email: m.email, name: m.name, username: m.username }];
+    credSave(m.email, user, pass);
     saveTeam();
     await sendNotif([m.email], 'team_add', `${ctx.me.name} ne aap ko ${ctx.me.studio} ki team mein add kiya.`, null);
     syncMembers(); showTeam(ctx); render();
@@ -1031,6 +1073,8 @@ document.addEventListener('click', async ev => {
   if (d.act === 'addteam') return addTeam();
   if (d.act === 'mkmember') return makeMember();
   if (d.act === 'rmteam') return rmTeam(d.id);
+  if (d.act === 'rnteam') return renameTeam(d.id);
+  if (d.act === 'credteam') return showCred(d.id);
   if (d.act === 'savestudio') { const n = ($('#sStudio')?.value || '').trim(); if (n.length < 2) return toast('Studio ka naam likhein'); await setStudio(n); return toast('Studio naam save ho gaya'); }
   if (d.act === 'close') return closeSheet(ctx);
   if (d.act === 'picker') return showPicker(ctx);
@@ -1625,6 +1669,7 @@ $('#gsGo').onclick = async () => {
       try {
         const r = await ctx.store.createMember({ name: m.name, username: m.username, pass: m.pass, studio, admin: { email: u.email, name, username: uname } });
         ctx.team = [...ctx.team, { email: r.email, name: r.name, username: r.username }];
+        credSave(r.email, m.username, m.pass);
         made.push(m);
       } catch (e) { failed.push(m.username + ': ' + ((e && e.message) || 'nahi bana')); }
     }
