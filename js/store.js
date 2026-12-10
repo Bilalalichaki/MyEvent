@@ -39,6 +39,7 @@ export function localStore() {
       authCb({ email, name: u.name });
     },
     async signOut() { localStorage.removeItem('me_session'); authCb(null); },
+    async signInGoogle() { throw new Error('Google login sirf online app mein chalta hai'); },
     async deleteAccount() {
       const s = get('me_session', null), u = get('me_users', {});
       if (s) { delete u[s]; set('me_users', u); }
@@ -137,7 +138,7 @@ export async function firebaseStore() {
   return {
     mode: 'online',
     onAuth(cb) {
-      A.onAuthStateChanged(auth, u => cb(u ? { email: u.email.toLowerCase(), name: u.displayName || pendingName || u.email.split('@')[0], created: Date.parse((u.metadata && u.metadata.creationTime) || '') || 0 } : null));
+      A.onAuthStateChanged(auth, u => cb(u ? { email: u.email.toLowerCase(), name: u.displayName || pendingName || u.email.split('@')[0], created: Date.parse((u.metadata && u.metadata.creationTime) || '') || 0, google: (u.providerData || []).some(p => p.providerId === 'google.com') } : null));
     },
     async signUp(name, email, pass, username, studio) {
       if (username) {
@@ -172,6 +173,9 @@ export async function firebaseStore() {
       await A.signInWithEmailAndPassword(auth, email, pass);
     },
     async signOut() { await A.signOut(auth); },
+    async signInGoogle(idToken) {
+      await A.signInWithCredential(auth, A.GoogleAuthProvider.credential(idToken));
+    },
     async deleteAccount() {
       const u = auth.currentUser, em = mail();
       let un = '';
