@@ -29,6 +29,14 @@ service cloud.firestore {
                     && request.auth.token.email.lower() == resource.data.to;
     }
 
+    // Member login details: sirf studio owner dekh sakta hai
+    match /creds/{email} {
+      allow create: if request.auth != null
+                    && request.auth.token.email.lower() == request.resource.data.owner;
+      allow read, update, delete: if request.auth != null
+                    && request.auth.token.email.lower() == resource.data.owner;
+    }
+
     match /usernames/{name} {
       allow get: if true;
       allow create: if request.auth != null

@@ -1,3 +1,17 @@
+## MyEvent 2.9
+- Dashboard par team ke naam
+- Team: member ka naam badlo, login (username/password) dekho aur WhatsApp par bhejo
+- Background picture par likhai ka rang khud picture ke mutabiq
+
+## MyEvent 2.8
+- Google se Login aur Signup (account chunna, naam/username/studio, team members ke login)
+
+## MyEvent 2.7
+- Settings alag-alag sections mein; account delete option
+- Privacy fix: naye account ko purani/dusron ki notifications aur events nahi dikhte
+- Background picture (preview ke baad apply), likhai ka rang, blur, glass cards
+- Approval screen par WhatsApp se rabta; admin ki email nahi dikhti
+
 ## MyEvent 2.6
 - Settings saaf: sirf Google Drive backup rakha (owner ko hi dikhta hai)
 - Naya account / naya phone par Google Drive connect aur purana data restore

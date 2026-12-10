@@ -7,7 +7,12 @@ import android.content.IntentSender;
 import com.google.android.gms.auth.api.identity.AuthorizationRequest;
 import com.google.android.gms.auth.api.identity.AuthorizationResult;
 import com.google.android.gms.auth.api.identity.Identity;
+import com.google.android.gms.auth.api.signin.GoogleSignIn;
 import com.google.android.gms.auth.api.signin.GoogleSignInAccount;
+import com.google.android.gms.auth.api.signin.GoogleSignInClient;
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions;
+import com.google.android.gms.common.api.ApiException;
+import com.google.android.gms.tasks.Task;
 import com.google.android.gms.common.api.Scope;
 import java.util.Collections;
 import android.net.Uri;
@@ -31,10 +36,11 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
-@CapacitorPlugin(name = "ApkUpdater", requestCodes = {9301})
+@CapacitorPlugin(name = "ApkUpdater", requestCodes = {9301, 9302})
 public class ApkUpdaterPlugin extends Plugin {
 
     private String pendingBackupContent = null;
+    private PluginCall pendingGoogleCall = null;
 
     private File apkFile() {
         return new File(getContext().getCacheDir(), "MyEvent-update.apk");
@@ -144,9 +150,63 @@ public class ApkUpdaterPlugin extends Plugin {
         }
     }
 
+    @PluginMethod
+    public void googleSignIn(final PluginCall call) {
+        try {
+            String cid = call.getString("webClientId", "");
+            if (cid == null || cid.isEmpty()) {
+                int rid = getContext().getResources().getIdentifier("default_web_client_id", "string", getContext().getPackageName());
+                if (rid != 0) cid = getContext().getString(rid);
+            }
+            if (cid == null || cid.isEmpty()) {
+                call.reject("Google Web Client ID set nahi hai");
+                return;
+            }
+            GoogleSignInOptions gso = new GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+                .requestIdToken(cid).requestEmail().build();
+            final GoogleSignInClient client = GoogleSignIn.getClient(getActivity(), gso);
+            client.signOut().addOnCompleteListener(t -> {
+                try {
+                    pendingGoogleCall = call;
+                    getActivity().startActivityForResult(client.getSignInIntent(), 9302);
+                } catch (Exception e) {
+                    pendingGoogleCall = null;
+                    call.reject("Google screen nahi khuli: " + e.getMessage());
+                }
+            });
+        } catch (Exception e) {
+            call.reject("Google login: " + e.getMessage());
+        }
+    }
+
     @Override
     protected void handleOnActivityResult(int requestCode, int resultCode, Intent data) {
         super.handleOnActivityResult(requestCode, resultCode, data);
+        if (requestCode == 9302) {
+            PluginCall gc = pendingGoogleCall;
+            pendingGoogleCall = null;
+            if (gc == null) return;
+            try {
+                Task<GoogleSignInAccount> task = GoogleSignIn.getSignedInAccountFromIntent(data);
+                GoogleSignInAccount a = task.getResult(ApiException.class);
+                JSObject r = new JSObject();
+                r.put("idToken", a.getIdToken());
+                r.put("email", a.getEmail());
+                r.put("name", a.getDisplayName());
+                gc.resolve(r);
+            } catch (ApiException e) {
+                if (e.getStatusCode() == 12501 || e.getStatusCode() == 12502) {
+                    JSObject r = new JSObject();
+                    r.put("cancelled", true);
+                    gc.resolve(r);
+                } else {
+                    gc.reject("Google login nahi hua (code " + e.getStatusCode() + ")");
+                }
+            } catch (Exception e) {
+                gc.reject("Google login: " + e.getMessage());
+            }
+            return;
+        }
         if (requestCode != 9301) return;
         PluginCall call = pendingDriveCall;
         pendingDriveCall = null;
