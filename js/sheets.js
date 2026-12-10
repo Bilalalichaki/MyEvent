@@ -923,8 +923,8 @@ export function showSettings(ctx, page) {
         </div>
       </div>
       <div class="about-links">
-        <a class="btn-tonal" style="display:flex;justify-content:center;text-decoration:none" target="_blank" rel="noopener" href="https://github.com/Bilalalichaki">GitHub</a>
-        <a class="btn" style="display:flex;justify-content:center;text-decoration:none;margin-top:8px" target="_blank" rel="noopener" href="https://wa.me/923222058525">WhatsApp par rabta karein</a>
+        <a class="btn-tonal" style="display:flex;align-items:center;justify-content:center;text-decoration:none" target="_blank" rel="noopener" href="https://github.com/Bilalalichaki">GitHub</a>
+        <a class="btn" style="display:flex;align-items:center;justify-content:center;height:50px;text-decoration:none;margin-top:8px" target="_blank" rel="noopener" href="https://wa.me/923222058525">WhatsApp par rabta karein</a>
       </div>
       <div id="updHead">${sec('App Updates')}</div>
       ${latestUpdate ? `<button class="btn" data-act="updshow" style="margin-bottom:8px">Update Download Karo (Build ${latestUpdate.n})</button>` : ''}
