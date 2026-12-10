@@ -840,7 +840,7 @@ export function showSettings(ctx, page) {
       </div>
       <div class="setmenu">${PAGES.map(([k, l, i]) => `<button type="button" class="setrow" data-act="setpage" data-pg="${k}"><span>${ic(i, 's')}${l}</span><em>›</em></button>`).join('')}</div>
       <button class="btn-del" data-act="logout">${tr('logout')}</button>
-      <div class="ver muted">MyEvent Studio Pro 2.9 (Build ${window.APP_BUILD || 0}) ${ctx.store && ctx.store.mode === 'demo' ? '· Demo Mode' : ''}</div>`;
+      <div class="ver muted">MyEvent Studio Pro 3.0 (Build ${window.APP_BUILD || 0}) ${ctx.store && ctx.store.mode === 'demo' ? '· Demo Mode' : ''}</div>`;
   } else if (page === 'acc') {
     body = `
       <div class="prof">
@@ -930,7 +930,7 @@ export function showSettings(ctx, page) {
       ${latestUpdate ? `<button class="btn" data-act="updshow" style="margin-bottom:8px">Update Download Karo (Build ${latestUpdate.n})</button>` : ''}
       <button class="btn-tonal" data-act="upd">${ic('download', 's')}Naya Update Check Karo</button>
       ${(isAdmin || lsGet('me_beta_ok', '') === '1') ? `<div class="row-sw" style="margin-top:10px"><div class="tx"><b>Beta Tester</b><small>Naye features pehle milein (beta version). Band karne par sirf stable updates aayengi</small></div><label class="sw"><input type="checkbox" id="fBeta" ${lsGet('me_beta', '') === '1' ? 'checked' : ''}><i></i></label></div>` : ''}
-      <div class="ver muted">MyEvent Studio Pro 2.9 (Build ${window.APP_BUILD || 0}) ${ctx.store && ctx.store.mode === 'demo' ? '· Demo Mode' : ''}</div>`;
+      <div class="ver muted">MyEvent Studio Pro 3.0 (Build ${window.APP_BUILD || 0}) ${ctx.store && ctx.store.mode === 'demo' ? '· Demo Mode' : ''}</div>`;
   }
   openSheet(`${head}<div class="sh-body">${body}</div>`, 'tall');
 }
