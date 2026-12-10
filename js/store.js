@@ -16,7 +16,7 @@ export function localStore() {
     onAuth(cb) {
       authCb = cb;
       const s = get('me_session', null), u = s && get('me_users', {})[s];
-      cb(u ? { email: s, name: u.name } : null);
+      cb(u ? { email: s, name: u.name, created: Date.parse(u.createdAt || '') || 0 } : null);
     },
     async signUp(name, email, pass, username, studio) {
       const u = get('me_users', {});
@@ -39,6 +39,11 @@ export function localStore() {
       authCb({ email, name: u.name });
     },
     async signOut() { localStorage.removeItem('me_session'); authCb(null); },
+    async deleteAccount() {
+      const s = get('me_session', null), u = get('me_users', {});
+      if (s) { delete u[s]; set('me_users', u); }
+      localStorage.removeItem('me_session'); authCb(null);
+    },
     async createMember({ name, username, pass, studio, admin }) {
       const u = get('me_users', {}), email = username + '@member.myevent.app';
       if (u[email] || Object.keys(u).some(k => u[k].username === username)) throw new Error('Ye username kisi aur ne le liya hai');
@@ -132,7 +137,7 @@ export async function firebaseStore() {
   return {
     mode: 'online',
     onAuth(cb) {
-      A.onAuthStateChanged(auth, u => cb(u ? { email: u.email.toLowerCase(), name: u.displayName || pendingName || u.email.split('@')[0] } : null));
+      A.onAuthStateChanged(auth, u => cb(u ? { email: u.email.toLowerCase(), name: u.displayName || pendingName || u.email.split('@')[0], created: Date.parse((u.metadata && u.metadata.creationTime) || '') || 0 } : null));
     },
     async signUp(name, email, pass, username, studio) {
       if (username) {
@@ -167,6 +172,14 @@ export async function firebaseStore() {
       await A.signInWithEmailAndPassword(auth, email, pass);
     },
     async signOut() { await A.signOut(auth); },
+    async deleteAccount() {
+      const u = auth.currentUser, em = mail();
+      let un = '';
+      try { const d = await F.getDoc(F.doc(db, 'users', em)); un = (d.exists() && d.data().username) || ''; } catch { /* ignore */ }
+      await A.deleteUser(u);
+      try { await F.deleteDoc(F.doc(db, 'users', em)); } catch { /* ignore */ }
+      if (un) { try { await F.deleteDoc(F.doc(db, 'usernames', un)); } catch { /* ignore */ } }
+    },
     async createMember({ name, username, pass, studio, admin }) {
       const t = await F.getDoc(F.doc(db, 'usernames', username));
       if (t.exists()) throw new Error('Ye username kisi aur ne le liya hai');
