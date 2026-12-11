@@ -165,6 +165,18 @@ function showBgPicker(startFile) {
   };
 }
 
+/* WhatsApp / GitHub: seedha app mein kholo, browser mein nahi */
+function openWA(text) {
+  const num = '923222058525';
+  const web = 'https://wa.me/' + num + (text ? '?text=' + encodeURIComponent(text) : '');
+  let left = false;
+  const onVis = () => { if (document.hidden) left = true; };
+  document.addEventListener('visibilitychange', onVis);
+  try { window.location.href = 'whatsapp://send?phone=' + num + (text ? '&text=' + encodeURIComponent(text) : ''); } catch { /* ignore */ }
+  setTimeout(() => { document.removeEventListener('visibilitychange', onVis); if (!left) window.open(web, '_system'); }, 1400);
+}
+function openGH() { window.location.href = 'https://github.com/Bilalalichaki'; }
+
 function applyTheme() {
   const th = ctx.themePref === 'auto'
     ? ((mq && mq.matches) ? 'dark' : 'light')
@@ -181,9 +193,15 @@ if (mq && mq.addEventListener) mq.addEventListener('change', applyTheme);
 
 /* ================= Header & Render ================= */
 let rotI = 0;
+let lastSync = 0;
 function rotTick() {
   if (!ctx.me || ctx.view !== 'dash') return;
   const isAdmin = ctx.me.email === ADMIN_EMAIL;
+  const d = lastSync ? new Date(lastSync) : null;
+  const tm = d ? t12(String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0')) : '';
+  const off = typeof navigator !== 'undefined' && navigator.onLine === false;
+  const chip = off ? '<span class="role" style="background:var(--surface2);color:var(--muted)">Offline</span>' : (tm ? `<span class="role">Synced ${tm}</span>` : '');
+  const h = `<span class="rot"><i class="live"></i>${esc(ctx.me.name)}${isAdmin ? ` <span class="role">${tr('admin_badge')}</span>` : ''} ${chip}</span>`;
   const names = [
     `${esc(ctx.me.name)}${isAdmin ? ` <span class="role">${tr('admin_badge')}</span>` : ' <span class="role">Active</span>'}`,
     ...(ctx.team.length ? [`${esc(ctx.team.slice(0, 3).map(t => (t.name || '').split(' ')[0]).join(' · '))}${ctx.team.length > 3 ? ' +' + (ctx.team.length - 3) : ''} <span class="role">Synced</span>`] : [])
@@ -1128,6 +1146,8 @@ document.addEventListener('click', async ev => {
   if (d.act === 'restorepick') { const f = $('#restoreFile'); if (f) f.click(); return; }
   if (d.act === 'savegdcid') { if (setDriveClientId($('#gdCid')?.value || '')) { toast('Google Drive Client ID save ho gaya'); showSettings(ctx); } return; }
   if (d.act === 'clrgdcid') { setDriveClientId(''); toast('OAuth Client ID clear kar diya — ab Share to Drive chalega'); return showSettings(ctx); }
+  if (d.act === 'openwa') return openWA('');
+  if (d.act === 'opengh') return openGH();
   if (d.act === 'setpage') return showSettings(ctx, d.pg);
   if (d.act === 'setback') return showSettings(ctx, '');
   if (d.act === 'delacc') {
@@ -1393,6 +1413,7 @@ function showGate(status) {
   $('#gateTitle').textContent = status === 'rejected' ? tr('rejected_title') : tr('pending_title');
   $('#gateMsg').textContent = status === 'rejected' ? tr('rejected_msg') : tr('pending_msg');
   $('#gateEmail').textContent = ctx.me ? `${ctx.me.name} · ${ctx.me.email}` : '';
+  const wa = $('#gateWa'); if (wa) { wa.textContent = getLang() === 'en' ? 'Message us on WhatsApp' : 'WhatsApp par approval maangein'; wa.href = 'https://wa.me/923222058525?text=' + encodeURIComponent(`Assalamualaikum, mene MyEvent app par account banaya hai. Naam: ${ctx.me ? ctx.me.name : ''}, Email: ${ctx.me ? ctx.me.email : ''}. Meri approval kar dein.`); wa.onclick = ev => { ev.preventDefault(); openWA(decodeURIComponent((wa.href.split('?text=')[1] || ''))); }; }
   const wa = $('#gateWa'); if (wa) { wa.textContent = getLang() === 'en' ? 'Message us on WhatsApp' : 'WhatsApp par approval maangein'; wa.href = 'https://wa.me/923222058525?text=' + encodeURIComponent(`Assalamualaikum, mene MyEvent app par account banaya hai. Naam: ${ctx.me ? ctx.me.name : ''}, Email: ${ctx.me ? ctx.me.email : ''}. Meri approval kar dein.`); }
 }
 
@@ -1572,7 +1593,7 @@ function connect(u) {
     }) || (() => {});
   }
 
-  unsubE = ctx.store.onEvents(l => applyEvents(l, u), er => toast(er && er.code === 'permission-denied' ? 'Firestore Rules update karein' : 'Data load nahi hua')) || (() => {});
+  unsubE = ctx.store.onEvents(l => { lastSync = Date.now(); rotTick(); applyEvents(l, u); }, er => toast(er && er.code === 'permission-denied' ? 'Firestore Rules update karein' : 'Data load nahi hua')) || (() => {});
   try { ctx.studios = JSON.parse(lsGet('me_st_' + u.email, '[]')) || []; } catch { ctx.studios = []; }
   unsubS = (ctx.store.onStudios && ctx.store.onStudios(l => {
     ctx.studios = l; lsSet('me_st_' + u.email, JSON.stringify(l));

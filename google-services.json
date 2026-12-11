@@ -12,7 +12,20 @@
           "package_name": "com.bilal.myevent"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "969146932393-gdp7n3goo9aih2qo8stptpof6u018mon.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.bilal.myevent",
+            "certificate_hash": "ec114c3c56ddc6e604d98f910100250d8a006947"
+          }
+        },
+        {
+          "client_id": "969146932393-5tm7c9cpa0s70u2i2otbuci7eas8naoq.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyAhf-VmOboBMxgakoUd7tkz3dzoJ6_6pC8"
@@ -20,7 +33,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "969146932393-5tm7c9cpa0s70u2i2otbuci7eas8naoq.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }
