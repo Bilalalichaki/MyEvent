@@ -654,3 +654,25 @@ html[data-bgink] .app{color:var(--bgink)}
 #gsetup{overflow-y:auto}
 .tmrow>.tmb{flex:none;display:flex;gap:5px}
 .sh-soc{display:flex;gap:2px;flex:none}.sh-soc .icon-btn{width:38px;height:38px}
+
+/* Boot: calendar page girta hua */
+.boot{transition:opacity .38s ease}
+.boot.out{opacity:0;pointer-events:none}
+.boot-inner{animation:none;gap:6px}
+.cal3{position:relative;width:104px;height:112px;border-radius:20px;background:var(--surface);border:1px solid var(--line);box-shadow:0 16px 40px rgba(0,0,0,.16);perspective:600px;margin-bottom:14px}
+.cal3-top{position:absolute;left:0;right:0;top:0;height:30px;border-radius:20px 20px 0 0;background:var(--primary);z-index:4;display:flex;justify-content:space-around;align-items:flex-start;padding:0 22px}
+.cal3-top i{width:8px;height:16px;border-radius:5px;background:var(--surface);margin-top:-6px;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+.cal3-pg{position:absolute;left:0;right:0;top:30px;bottom:0;border-radius:0 0 20px 20px;background:var(--surface);display:flex;flex-direction:column;align-items:center;justify-content:center;transform-origin:50% 0}
+.cal3-pg small{font-size:11px;letter-spacing:2px;font-weight:700;color:var(--primary)}
+.cal3-pg b{font-size:44px;line-height:1;font-weight:800;letter-spacing:-1px;color:var(--ink)}
+.cal3-pg.p2{z-index:1;background:var(--surface2)}
+.cal3-pg.p1{z-index:3;animation:calfall 1.05s .35s cubic-bezier(.5,0,.9,.4) both}
+@keyframes calfall{0%{transform:rotateX(0) translateY(0);opacity:1}35%{transform:rotateX(-38deg) translateY(2px);opacity:1}100%{transform:rotateX(-70deg) translateY(150px) rotateZ(12deg);opacity:0}}
+.boot-name{opacity:0;animation:rise .5s 1.05s cubic-bezier(.16,1,.3,1) both}
+.boot-sub{opacity:0;animation:rise .5s 1.2s cubic-bezier(.16,1,.3,1) both}
+.brandft{display:flex;flex-direction:column;align-items:center;gap:3px;margin:22px 0 8px;text-align:center}
+.brandft .bf-mark{width:46px;height:46px;border-radius:14px;background:var(--primary);color:#fff;display:grid;place-items:center;margin-bottom:6px;box-shadow:0 8px 22px rgba(0,0,0,.18)}
+.brandft .bf-mark svg{width:24px;height:24px}
+.brandft b{font-size:16px;letter-spacing:.2px}
+.brandft small{font-size:11.5px;color:var(--muted)}
+.brandft .bf-v{margin-top:6px;opacity:.8}

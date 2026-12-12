@@ -15,9 +15,14 @@
 
 <div id="boot" class="boot">
   <div class="boot-inner">
-    <div class="mark"><i data-ic="aperture"></i></div>
+    <div class="cal3" aria-hidden="true">
+      <div class="cal3-top"><i></i><i></i></div>
+      <div class="cal3-pg p2"><small id="calM2"></small><b id="calD2"></b></div>
+      <div class="cal3-pg p1"><small id="calM1"></small><b id="calD1"></b></div>
+    </div>
     <div class="boot-name">MyEvent</div>
     <div class="boot-sub">Studio Operations &amp; Khata</div>
+    <script>(function(){try{var M=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'],d=new Date(),n=new Date(Date.now()+864e5);document.getElementById('calM1').textContent=M[d.getMonth()];document.getElementById('calD1').textContent=d.getDate();document.getElementById('calM2').textContent=M[n.getMonth()];document.getElementById('calD2').textContent=n.getDate();}catch(e){}})();</script>
   </div>
 </div>
 

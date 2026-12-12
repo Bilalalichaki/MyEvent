@@ -177,6 +177,13 @@ function openWA(text) {
 }
 function openGH() { window.location.href = 'https://github.com/Bilalalichaki'; }
 
+let bootT0 = (typeof performance !== 'undefined' ? performance.now() : 0);
+function hideBoot() {
+  const b = $('#boot'); if (!b || b.classList.contains('hidden')) return;
+  const wait = Math.max(0, 1500 - (performance.now() - bootT0));
+  setTimeout(() => { b.classList.add('out'); setTimeout(() => b.classList.add('hidden'), 380); }, wait);
+}
+
 function applyTheme() {
   const th = ctx.themePref === 'auto'
     ? ((mq && mq.matches) ? 'dark' : 'light')
@@ -202,12 +209,6 @@ function rotTick() {
   const off = typeof navigator !== 'undefined' && navigator.onLine === false;
   const chip = off ? '<span class="role" style="background:var(--surface2);color:var(--muted)">Offline</span>' : (tm ? `<span class="role">Synced ${tm}</span>` : '');
   const h = `<span class="rot"><i class="live"></i>${esc(ctx.me.name)}${isAdmin ? ` <span class="role">${tr('admin_badge')}</span>` : ''} ${chip}</span>`;
-  const names = [
-    `${esc(ctx.me.name)}${isAdmin ? ` <span class="role">${tr('admin_badge')}</span>` : ' <span class="role">Active</span>'}`,
-    ...(ctx.team.length ? [`${esc(ctx.team.slice(0, 3).map(t => (t.name || '').split(' ')[0]).join(' · '))}${ctx.team.length > 3 ? ' +' + (ctx.team.length - 3) : ''} <span class="role">Synced</span>`] : [])
-  ];
-  const h = `<span class="rot"><i class="live"></i>${names[rotI % names.length]}</span>`;
-  rotI++;
   const el = $('#abSub');
   if (el && el.dataset.k !== h) { el.dataset.k = h; el.innerHTML = h; }
 }
@@ -1399,7 +1400,7 @@ function showAuth() {
   try { unsubE(); } catch {} try { unsubN(); } catch {} try { unsubS(); } catch {} try { unsubP(); } catch {}
   unsubE = unsubN = unsubS = unsubP = () => {};
   lsDel('me_user');
-  $('#boot').classList.add('hidden');
+  hideBoot();
   $('#auth').classList.remove('hidden'); $('#gate').classList.add('hidden'); $('#app').classList.add('hidden'); $('#gsetup').classList.add('hidden');
   closeSheet(ctx);
   const LN = Plug('LocalNotifications');
@@ -1407,18 +1408,17 @@ function showAuth() {
 }
 
 function showGate(status) {
-  $('#boot').classList.add('hidden');
+  hideBoot();
   $('#auth').classList.add('hidden'); $('#app').classList.add('hidden'); $('#gsetup').classList.add('hidden');
   $('#gate').classList.remove('hidden');
   $('#gateTitle').textContent = status === 'rejected' ? tr('rejected_title') : tr('pending_title');
   $('#gateMsg').textContent = status === 'rejected' ? tr('rejected_msg') : tr('pending_msg');
   $('#gateEmail').textContent = ctx.me ? `${ctx.me.name} · ${ctx.me.email}` : '';
   const wa = $('#gateWa'); if (wa) { wa.textContent = getLang() === 'en' ? 'Message us on WhatsApp' : 'WhatsApp par approval maangein'; wa.href = 'https://wa.me/923222058525?text=' + encodeURIComponent(`Assalamualaikum, mene MyEvent app par account banaya hai. Naam: ${ctx.me ? ctx.me.name : ''}, Email: ${ctx.me ? ctx.me.email : ''}. Meri approval kar dein.`); wa.onclick = ev => { ev.preventDefault(); openWA(decodeURIComponent((wa.href.split('?text=')[1] || ''))); }; }
-  const wa = $('#gateWa'); if (wa) { wa.textContent = getLang() === 'en' ? 'Message us on WhatsApp' : 'WhatsApp par approval maangein'; wa.href = 'https://wa.me/923222058525?text=' + encodeURIComponent(`Assalamualaikum, mene MyEvent app par account banaya hai. Naam: ${ctx.me ? ctx.me.name : ''}, Email: ${ctx.me ? ctx.me.email : ''}. Meri approval kar dein.`); }
 }
 
 function enterWorkspace(u, first = true) {
-  $('#boot').classList.add('hidden');
+  hideBoot();
   $('#auth').classList.add('hidden'); $('#gate').classList.add('hidden'); $('#gsetup').classList.add('hidden'); $('#app').classList.remove('hidden');
   if (first) {
     ctx.team = jget('me_team_' + u.email, []);
@@ -1555,9 +1555,7 @@ async function maybeAskDrive() {
   if (lsGet(k, '') === '1') return;
   lsSet(k, '1');
   const fresh = !(ctx.allEv || []).length;
-  const txt = fresh
-    ? 'Google Drive backup connect karein?<br><span class="muted">Naya phone hai aur pehle backup tha? Wahi Google account chunein, purana data wapas aa jaye ga. Naya account hai to bhi connect kar lein, aap ka data Drive mein safe rahe ga.</span>'
-    : 'Google Drive backup connect karein?<br><span class="muted">Har event ke baad data aap ke Google Drive mein khud save hota rahe ga.</span>';
+  const txt = 'Google Drive backup connect karein?<br><span class="muted">' + (fresh ? 'Pehle ka backup ho to wahi Google account chunein, data wapas aa jaye ga.' : 'Har event ke baad data aap ke Google Drive mein save hota rahe ga.') + '</span>';
   if (!(await ask(txt, 'Connect karein', 'Baad mein'))) return;
   if (await driveConnect(ctx)) { await driveRestoreFlow(true); showSettings(ctx); }
 }
@@ -1618,7 +1616,7 @@ async function onUser(u) {
 }
 
 function onUser2(u) {
-  $('#boot').classList.add('hidden');
+  hideBoot();
   if (!u) return showAuth();
   showUser(u);
   if (ctx.me && (ctx.me.status === 'pending' || ctx.me.status === 'rejected')) {
@@ -1651,7 +1649,7 @@ function gsRow() {
 }
 function showGSetup(u) {
   gsU = u;
-  $('#boot').classList.add('hidden');
+  hideBoot();
   ['#auth', '#gate', '#app'].forEach(s => $(s).classList.add('hidden'));
   $('#gsetup').classList.remove('hidden');
   $('#gsEmail').textContent = u.email;
@@ -1737,7 +1735,7 @@ $('#btnGoogle').onclick = async () => {
   try { applyTheme(); hydrate(); applyLangUI(); } catch { /* ignore */ }
   try {
     const cu = firebaseConfig ? jget('me_user', null) : null;
-    if (cu && cu.email) { showUser(cu); $('#boot').classList.add('hidden'); }
+    if (cu && cu.email) { showUser(cu); hideBoot(); }
   } catch { /* corrupt cache */ }
   setTimeout(() => { const b = $('#boot'); if (b) b.classList.add('hidden'); }, 4500);
   try { ctx.store = firebaseConfig ? await firebaseStore() : localStore(); }

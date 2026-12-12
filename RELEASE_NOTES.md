@@ -1,3 +1,8 @@
+## MyEvent 3.2
+- Khata: event se pehle bhi 'aane wala' Milna/Dena dikhta hai
+- Settings: GitHub/WhatsApp ek ek, neeche BilDevTech branding
+- App kholte waqt calendar animation
+
 ## MyEvent 3.1
 - Settings ke upar GitHub aur WhatsApp ke icon; WhatsApp seedha app mein khulta hai
 
