@@ -841,7 +841,7 @@ export function showSettings(ctx, page) {
       </div>
       <div class="setmenu">${PAGES.map(([k, l, i]) => `<button type="button" class="setrow" data-act="setpage" data-pg="${k}"><span>${ic(i, 's')}${l}</span><em>›</em></button>`).join('')}</div>
       <button class="btn-del" data-act="logout">${tr('logout')}</button>
-      <div class="brandft"><div class="bf-mark">${ic('aperture')}</div><b>BilDevTech</b><small>Bilal Developer Tech</small><small>&copy; 2026 BilDevTech&reg; &middot; Sab haqooq mehfooz</small><small class="bf-v">MyEvent Studio Pro 3.2 &middot; Build ${window.APP_BUILD || 0}${ctx.store && ctx.store.mode === 'demo' ? ' &middot; Demo' : ''}</small></div>`;
+      <div class="brandft"><div class="bf-mark">${ic('aperture')}</div><b>BilDevTech</b><small>Bilal Developer Tech</small><small>&copy; 2026 BilDevTech&reg; &middot; Sab haqooq mehfooz</small><small class="bf-v">MyEvent Studio Pro 3.3 &middot; Build ${window.APP_BUILD || 0}${ctx.store && ctx.store.mode === 'demo' ? ' &middot; Demo' : ''}</small></div>`;
   } else if (page === 'acc') {
     body = `
       <div class="prof">
@@ -874,6 +874,7 @@ export function showSettings(ctx, page) {
       </div>
       <p class="hint">Ye fixed reminders Apna Event, Crossing Mili aur Crossing Di sab par auto chalte hain.</p>
       <button class="btn-tonal" data-act="batt">Battery Unrestricted (Notifications pakki)</button>
+      <button class="btn-tonal" data-act="calpick">Calendar chunein (konsa Google account)</button>
       <button class="btn-tonal" data-act="calsync">Google Calendar Sync: ${lsGet('me_cal', '1') === '1' && lsGet('me_cal_ok') === '1' ? 'ON' : 'OFF'}</button>
       <div class="remchips" id="remChips">${remChipsHtml()}</div>
       <div class="remadd"><input id="remN" type="number" inputmode="numeric" min="1" max="99" placeholder="30"><select id="remU"><option value="1">minute pehle</option><option value="60">ghante pehle</option><option value="1440">din pehle</option></select><button type="button" class="btn-s fill" data-act="remadd">Add</button></div>

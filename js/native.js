@@ -270,13 +270,50 @@ export async function batteryAsk(force) {
   } catch { /* ignore */ }
 }
 
-let calBusy = false, calT = 0;
+let calBusy = false, calT = 0, calSkip = false;
 export function queueCal(getCtx) {
   clearTimeout(calT);
   calT = setTimeout(() => syncDeviceCalendar(getCtx()), 2500);
 }
 
 const calSig = e => ['v3', e.date, e.start, e.end, e.title, e.venue, studioOf(e), phaseOf(e)].join('|');
+
+/* Konsa calendar (Google account) mein save karna hai: list se chunein */
+function calPickDlg(list, curId) {
+  return new Promise(res => {
+    const d = document.getElementById('dlg'); if (!d) return res(null);
+    const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    d.innerHTML = `<div class="dlg pop"><p><b>Events kis calendar mein save hon?</b></p><div class="calpick">${list.map(c => `<button type="button" class="calrow${String(c.id) === String(curId) ? ' on' : ''}" data-cid="${esc(c.id)}"><i style="background:${esc(c.color || '#0f766e')}"></i><span><b>${esc(c.title || c.name || 'Calendar')}</b><small>${esc(c.account || c.accountName || c.owner || '')}</small></span></button>`).join('')}</div><div class="dlg-b" style="margin-top:10px"><button class="btn-text" data-cid="">Abhi nahi</button></div></div>`;
+    d.classList.remove('hidden');
+    d.onclick = ev => {
+      const b = ev.target.closest('[data-cid]'); if (!b) return;
+      d.classList.add('hidden'); d.onclick = null; res(b.dataset.cid || null);
+    };
+  });
+}
+
+export async function calPick(force) {
+  const CAL = Plug('CapacitorCalendar'); if (!CAL) return null;
+  try {
+    const r = await CAL.listCalendars();
+    let list = (r && (r.result || r.calendars)) || [];
+    list = list.filter(c => c && c.id != null && c.allowsModifications !== false && c.isWritable !== false);
+    if (!list.length) { toast('Is phone mein koi calendar nahi mila'); return null; }
+    const cur = lsGet('me_cal_id', '');
+    const id = await calPickDlg(list, cur);
+    if (!id) return null;
+    if (cur && String(cur) !== String(id)) {
+      const map = jget('me_calmap', {});
+      for (const k of Object.keys(map)) { try { await CAL.deleteEventsById({ ids: [map[k].id] }); } catch { /* ignore */ } }
+      lsSet('me_calmap', '{}');
+    }
+    lsSet('me_cal_id', String(id));
+    return String(id);
+  } catch (er) {
+    toast('Calendar list nahi mili');
+    return null;
+  }
+}
 
 export async function calEnable(ask1) {
   const CAL = Plug('CapacitorCalendar'); if (!CAL) return false;
@@ -290,6 +327,7 @@ export async function calEnable(ask1) {
   try {
     await CAL.requestFullCalendarAccess();
     lsSet('me_cal_ok', '1'); lsSet('me_cal', '1');
+    if (!lsGet('me_cal_id', '')) await calPick();
     return true;
   } catch {
     lsSet('me_cal_ok', '0'); toast('Calendar ki ijazat nahi mili');
@@ -304,6 +342,11 @@ export async function syncDeviceCalendar({ events, me, team }) {
   const map = jget('me_calmap', {});
   if (!want.length && !Object.keys(map).length) return;
   if (lsGet('me_cal_ok') !== '1' && !(await calEnable(true))) return;
+  if (!lsGet('me_cal_id', '')) {
+    if (calSkip) return;
+    calSkip = true;
+    if (!(await calPick())) return;
+  }
   calBusy = true;
   try {
     const keep = new Set(want.map(e => e.id));
@@ -320,7 +363,8 @@ export async function syncDeviceCalendar({ events, me, team }) {
         description: `MyEvent${isStudioPartner(e, me, team) ? '' : ' · ' + (e.ownerName || '')}${e.client ? '\nClient: ' + e.client + (e.clientPhone ? ' ' + e.clientPhone : '') : ''}${e.notes ? '\n' + e.notes : ''}`,
         startDate: d0.getTime(),
         endDate: d1.getTime(),
-        isAllDay: !e.start
+        isAllDay: !e.start,
+        calendarId: lsGet('me_cal_id', '') || undefined
       });
       if (r && r.id) map[e.id] = { id: r.id, sig: calSig(e) };
     }

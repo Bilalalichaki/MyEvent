@@ -15,7 +15,7 @@ import { applyBg, bgClear, bgLoad, bgPalette, bgReadFile, bgSave } from './js/bg
 import { driveConnect, driveDisconnect, driveEmail, driveFindBackup, driveNative, driveRestoreFile, driveSync, isOwner, driveUploadDirect, queueAutoBackup, restoreFromBackupId, restoreFromFile, runAutoBackup, setAutoBackup, setBackupId, setDriveClientId, shareBackupToDrive } from './js/backup.js';
 import { formatKhataStatement, khKey, khataData } from './js/ledger.js';
 import {
-  batteryAsk, calEnable, checkUpdate, initNative, latestUpdate, pushLocal,
+  batteryAsk, calEnable, calPick, checkUpdate, initNative, latestUpdate, pushLocal,
   pushPing, pushSetup, queueCal, queueSync, remList, resetSchedSig, saveToken,
   showUpdate, testNote, webReminders
 } from './js/native.js';
@@ -1105,6 +1105,7 @@ document.addEventListener('click', async ev => {
   if (d.act === 'savest') return saveStudio(d.id);
   if (d.act === 'delst') { if (await ask('Ye party khata hata dun? Events wahin rahen ge.', 'Hatao', 'Nahi')) { try { await ctx.store.delStudio(d.id); ctx.studios = ctx.studios.filter(y => y.id !== d.id); closeSheet(ctx); render(); } catch { toast('Nahi hua'); } } return; }
   if (d.act === 'batt') return batteryAsk(true);
+  if (d.act === 'calpick') { if (await calPick()) { toast('Calendar chun liya'); queueCal(() => ctx); } return showSettings(ctx); }
   if (d.act === 'calsync') {
     if (lsGet('me_cal', '1') === '1' && lsGet('me_cal_ok') === '1') { lsSet('me_cal', '0'); lsSet('me_cal_ok', '0'); toast('Calendar sync band'); }
     else { lsSet('me_cal', '1'); lsSet('me_cal_ask', '1'); if (await calEnable(false)) { toast('Calendar sync on'); queueCal(() => ctx); } }

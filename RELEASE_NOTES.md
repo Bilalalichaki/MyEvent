@@ -28,3 +28,7 @@
 - Naya account / naya phone par Google Drive connect aur purana data restore
 - Beta Tester option (Settings mein)
 - Hire aur khata ke hints behtar
+
+## 3.3
+- Calendar: ab chunein ke events konse Google account/calendar mein save hon (Settings > Notification, aur pehli dafa permission par)
+- Nayi app logo aur zyada professional startup animation
