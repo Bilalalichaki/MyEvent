@@ -361,6 +361,9 @@ function khRight(st) {
   } else {
     p.push(`<span class="kl">Hisab</span><b class="ok">Saaf</b>`);
   }
+  if (st.upRecv > 0 || st.upOwe > 0) {
+    p.push(`<small class="ks">Aane wala: ${st.upRecv > 0 ? 'Milna ' + rs(st.upRecv) : ''}${st.upRecv > 0 && st.upOwe > 0 ? ' · ' : ''}${st.upOwe > 0 ? 'Dena ' + rs(st.upOwe) : ''}</small>`);
+  }
   return p.join('');
 }
 

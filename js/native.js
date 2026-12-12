@@ -375,7 +375,7 @@ export async function checkUpdate(manual, onAvailable) {
       headers: { Accept: 'application/vnd.github+json' },
       cache: 'no-store'
     });
-    if (!r.ok) throw new Error('fetch');
+    if (!r.ok) { const e = new Error('fetch'); e.status = r.status; throw e; }
     let j = await r.json();
     if (beta) {
       const bn = x => parseInt(String(x.tag_name || '').replace(/\D/g, ''), 10) || 0;
@@ -396,8 +396,8 @@ export async function checkUpdate(manual, onAvailable) {
     } else if (manual) {
       toast('Aap ke paas sab se naya version hai (Build ' + cur + ')');
     }
-  } catch {
-    if (manual) toast('Update check nahi ho saka. Internet check karein');
+  } catch (er) {
+    if (manual) toast(er && (er.status === 403 || er.status === 429) ? 'GitHub ne thori der ke liye rok diya hai (limit). 15 minute baad ya dusre internet (WiFi/data) se try karein' : 'Update check nahi ho saka. Internet check karein');
   }
 }
 
