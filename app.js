@@ -413,8 +413,9 @@ async function saveForm() {
     }
   }
 
+  const kindChanged = !!(old && old.kind !== kind);
   const title = X
-    ? (g('fTitle') || (cname ? cname + (given ? ' ko crossing' : ' ki crossing') : 'Crossing'))
+    ? ((kindChanged && / k[oi] crossing$/.test(g('fTitle')) ? '' : g('fTitle')) || (cname ? cname + (given ? ' ko crossing' : ' ki crossing') : 'Crossing'))
     : (client || programs.map(p => p.name).join(' + ') || 'Event');
 
   const baseOwner = old ? old.ownerEmail : ctx.me.email;
@@ -430,7 +431,7 @@ async function saveForm() {
     kind,
     ownerEmail: baseOwner,
     ownerName: baseOwnerName,
-    assigned: given ? cname : (old ? old.assigned || '' : ''),
+    assigned: given ? cname : (old && !kindChanged ? old.assigned || '' : ''),
     assignedPhone: given ? g('fCPhone') : (old ? old.assignedPhone || '' : ''),
     fromName: kind === 'received' ? cname : (old ? old.fromName || '' : ''),
     fromContact: kind === 'received' ? g('fCPhone') : (old ? old.fromContact || '' : ''),
@@ -443,7 +444,7 @@ async function saveForm() {
     clientTotal,
     advance: adv,
     crossFee: X ? total : (old ? old.crossFee || 0 : 0),
-    payments: old ? (old.payments || []) : [],
+    payments: old ? (old.payments || []).map(p => kindChanged && p && p.target && /^studio_(in|out)$/.test(p.target) ? { ...p, target: kind === 'given' ? 'studio_out' : 'studio_in' } : p) : [],
     programs,
     services: X ? { photo: on('xPhoto'), video: on('xVideo'), drone: on('xDrone') } : {},
     gender: X ? { male: on('xMale'), female: on('xFemale') } : {},

@@ -32,3 +32,4 @@
 ## 3.3
 - Calendar: ab chunein ke events konse Google account/calendar mein save hon (Settings > Notification, aur pehli dafa permission par)
 - Nayi app logo aur zyada professional startup animation
+- Event edit mein ab 'Mujhe Mili / Maine Di' badal sakte hain (galat type theek karne ke liye)

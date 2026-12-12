@@ -412,7 +412,7 @@ export function showForm(e, kind, ctx, presetDate = '') {
       <div id="progs">${progHtml()}</div>
       <div class="progadd"><input id="fProgIn" placeholder="Program likhein: Nikah, Mehndi..." autocomplete="off"><button type="button" class="btn-s fill" data-act="addprog">Add</button></div>
       <div class="stchips">${TYPES.map(t => `<button type="button" class="chip pri" data-padd="${t}">${t}</button>`).join('')}</div>`
-    : `${e ? '' : `<div class="seg" style="margin:8px 0 0"><button type="button" data-xk="received" class="${given ? '' : 'on'}">Mujhe Mili</button><button type="button" data-xk="given" class="${given ? 'on' : ''}">Maine Di</button></div>`}
+    : `<div class="seg" style="margin:8px 0 0"><button type="button" data-xk="received" class="${given ? '' : 'on'}">Mujhe Mili</button><button type="button" data-xk="given" class="${given ? 'on' : ''}">Maine Di</button></div>
       ${personBlock({
         name: 'fCName',
         nameLabel: given ? 'Third-Party Studio / Banda jis ko di (naam)' : 'Third-Party Studio jis ne crossing di (naam)',
