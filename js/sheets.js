@@ -1,3 +1,4 @@
+import { KHI_VENUES, overpassVenues, nominatimVenues } from './venues.js';
 import {
   CHECKS, KINDS, PAY_METHODS, TYPES, ask, esc, findNum, fmtDate, fmtStamp,
   haptic, ic, intl, lsGet, normPhone, rs, shortDate, t12, telNum, today
@@ -96,15 +97,18 @@ export function venueSearch(q, ctx, immediate = false) {
   if (ml) ml.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q);
 
   const ql = q.trim().toLowerCase();
-  const local = recentVenues(ctx.events).filter(v => !ql || v.toLowerCase().includes(ql)).slice(0, 4);
+  const local = recentVenues(ctx.events).filter(v => !ql || v.toLowerCase().includes(ql)).slice(0, 3).map(full => ({ full, tag: 'Pehle' }));
+  const built = ql ? KHI_VENUES.filter(v => v.toLowerCase().includes(ql)).slice(0, 4).map(full => ({ full, tag: 'Karachi' })) : [];
   const renderList = (remote = []) => {
-    const merged = [...new Set([...local, ...remote])].slice(0, 6);
-    if (!merged.length || (merged.length === 1 && merged[0].toLowerCase() === ql)) {
+    const seen = new Set(); const merged = [];
+    [...local, ...built, ...remote].forEach(x => { const k = x.full.split(',')[0].trim().toLowerCase(); if (!seen.has(k)) { seen.add(k); merged.push(x); } });
+    const list = merged.slice(0, 8);
+    if (!list.length || (list.length === 1 && list[0].full.toLowerCase() === ql)) {
       box.innerHTML = ''; box.classList.add('hidden'); return;
     }
     box.classList.remove('hidden');
-    box.innerHTML = merged.map(full =>
-      `<button type="button" class="ac-opt" data-vfill="${esc(full)}"><div><b>${esc(full.split(',')[0])}</b><small>${esc(full)}</small></div><span class="chip pri">${ic('pin', 's')}Map</span></button>`
+    box.innerHTML = list.map(x =>
+      `<button type="button" class="ac-opt" data-vfill="${esc(x.full)}"><div><b>${esc(x.full.split(',')[0])}</b><small>${esc(x.full)}</small></div><span class="chip pri">${ic('pin', 's')}${esc(x.tag)}</span></button>`
     ).join('');
   };
 
@@ -112,14 +116,11 @@ export function venueSearch(q, ctx, immediate = false) {
   if (ql.length < 3) return;
   vT = setTimeout(async () => {
     const my = ++vReq;
-    try {
-      const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=5&accept-language=en&q=' + encodeURIComponent(q), { headers: { Accept: 'application/json' } });
-      const j = await r.json();
-      if (my !== vReq) return;
-      const remote = j.map(x => String(x.display_name || '').split(',').slice(0, 4).join(',').trim()).filter(Boolean);
-      renderList(remote);
-    } catch { /* offline */ }
-  }, immediate ? 100 : 450);
+    const ac = new AbortController(); setTimeout(() => ac.abort(), 9000);
+    const got = await Promise.allSettled([overpassVenues(q, ac.signal), nominatimVenues(q, ac.signal)]);
+    if (my !== vReq) return;
+    renderList(got.flatMap(g => g.status === 'fulfilled' ? g.value : []));
+  }, immediate ? 100 : 500);
 }
 
 /* ================= Person / App Lookup ================= */
