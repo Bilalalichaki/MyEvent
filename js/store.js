@@ -100,6 +100,10 @@ export function localStore() {
       if (u[email]) { u[email].status = status; set('me_users', u); }
       if (pCb) pCb({ email, ...u[email] });
     },
+    async usernameFree(name) {
+      const u = get('me_users', {});
+      return !Object.keys(u).some(k => u[k].username === name);
+    },
     async claimUsername(email, name) {
       const u = get('me_users', {});
       if (Object.keys(u).some(k => k !== email && u[k].username === name)) throw new Error('Ye username kisi aur ne le liya hai');
@@ -160,6 +164,7 @@ export async function firebaseStore() {
       } catch { /* retry later */ }
       if (username) { try { await this.claimUsername(email, username); } catch { /* retry later */ } }
     },
+    async usernameFree(name) { const t = await F.getDoc(F.doc(db, 'usernames', name)); return !t.exists(); },
     async claimUsername(email, name) {
       const r = F.doc(db, 'usernames', name), t = await F.getDoc(r);
       if (t.exists() && t.data().email !== email) throw new Error('Ye username kisi aur ne le liya hai');
@@ -175,8 +180,8 @@ export async function firebaseStore() {
       await A.signInWithEmailAndPassword(auth, email, pass);
     },
     async signOut() { await A.signOut(auth); },
-    async saveCred(email, c) { await F.setDoc(F.doc(db, 'creds', email), c); },
-    async getCred(email) { const d = await F.getDoc(F.doc(db, 'creds', email)); return d.exists() ? d.data() : null; },
+    async saveCred() { /* password ab server par save nahi hota (sirf owner ke phone par) */ },
+    async getCred() { return null; },
     async signInGoogle(idToken) {
       await A.signInWithCredential(auth, A.GoogleAuthProvider.credential(idToken));
     },
@@ -264,7 +269,7 @@ export async function firebaseStore() {
         return null;
       }
       if (email) { const s = await F.getDoc(F.doc(db, 'users', email)); if (s.exists()) return s.data(); }
-      if (phone) { const s = await F.getDocs(F.query(F.collection(db, 'users'), F.where('phone', '==', phone))); if (!s.empty) return s.docs[0].data(); }
+      if (phone) { const s = await F.getDocs(F.query(F.collection(db, 'users'), F.where('phone', '==', phone), F.limit(1))); if (!s.empty) return s.docs[0].data(); }
       return null;
     },
     async saveBackup(id, data) { await F.setDoc(F.doc(db, 'backups', id), data); },

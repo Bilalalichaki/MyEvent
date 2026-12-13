@@ -11,6 +11,7 @@ import {
 } from './js/model.js';
 import { firebaseStore, localStore } from './js/store.js';
 import { googleNative, googlePick } from './js/gauth.js';
+import { attachPw, pwScore, suggestUsernames } from './js/secure.js';
 import { applyBg, bgClear, bgLoad, bgPalette, bgReadFile, bgSave } from './js/bg.js';
 import { driveConnect, driveDisconnect, driveEmail, driveFindBackup, driveNative, driveRestoreFile, driveSync, isOwner, driveUploadDirect, queueAutoBackup, restoreFromBackupId, restoreFromFile, runAutoBackup, setAutoBackup, setBackupId, setDriveClientId, shareBackupToDrive } from './js/backup.js';
 import { formatKhataStatement, khKey, khataData } from './js/ledger.js';
@@ -820,7 +821,7 @@ async function makeMember() {
   const name = ($('#mbName')?.value || '').trim(), user = cleanUser($('#mbUser')?.value || ''), pass = ($('#mbPass')?.value || '');
   if (!name) return toast('Partner / member ka naam likhein');
   if (!user) return toast('Username 3-20 harf ka ho: a-z, 0-9, . ya _');
-  if (pass.length < 6) return toast('Password kam az kam 6 harf ka rakhein');
+  if (pass.length < 8 || pwScore(pass).n < 2) return toast('Password kamzor hai: 8+ harf, harf aur number mila kar likhein');
   if (!ctx.me.studio) return toast('Pehle Studio ka naam save karein');
   const b = document.querySelector('[data-act=mkmember]');
   if (b) { b.disabled = true; b.textContent = 'Account ban raha hai...'; }
@@ -1007,7 +1008,7 @@ document.addEventListener('click', async ev => {
     document.querySelectorAll('.ac-drop').forEach(d => d.classList.add('hidden'));
   }
   if (ev.target.closest('a[href]')) return;
-  const t = ev.target.closest('[data-act],[data-ans],[data-ph],[data-open],[data-nopen],[data-day],[data-nav],[data-v],[data-kind],[data-cf],[data-th],[data-accent],[data-pick],[data-kh],[data-acpick],[data-stat],[data-hap],[data-padd],[data-vfill],[data-xk],[data-rem],[data-accp],[data-sumaccp],[data-ktab],[data-payadd],[data-paysave],[data-paydel],[data-qamt],[data-sharekh],[data-adddate],[data-lang],[data-setlang],[data-appr]');
+  const t = ev.target.closest('[data-act],[data-ans],[data-ph],[data-open],[data-nopen],[data-day],[data-nav],[data-v],[data-kind],[data-cf],[data-th],[data-accent],[data-pick],[data-kh],[data-acpick],[data-stat],[data-hap],[data-padd],[data-vfill],[data-xk],[data-rem],[data-accp],[data-sumaccp],[data-ktab],[data-dkt],[data-payadd],[data-paysave],[data-paydel],[data-qamt],[data-sharekh],[data-adddate],[data-lang],[data-setlang],[data-appr]');
   if (!t) return;
   const d = t.dataset;
 
@@ -1019,6 +1020,12 @@ document.addEventListener('click', async ev => {
   }
 
   if (!ctx.store) return toast('App tayar ho rahi hai...');
+
+  {
+    const inSet = !!document.querySelector('#sheetBody .setmenu, #sheetBody [data-act="setback"]');
+    if (inSet && ['team', 'trash', 'bgpick', 'approvals'].includes(d.act)) ctx.retSet = true;
+    else if (inSet && d.act === 'close') ctx.retSet = false;
+  }
 
   if (d.appr) { const [st, em] = d.appr.split('|'); return handleApproval(st, em); }
   if (d.ans) return answerInvite(d.id, d.ans);
@@ -1036,6 +1043,7 @@ document.addEventListener('click', async ev => {
   }
   if (d.accp) { ctx.accp = d.accp; lsSet('me_accp', d.accp); return render(); }
   if (d.sumaccp) { ctx.accp = d.sumaccp; lsSet('me_accp', d.sumaccp); return showSummary(ctx); }
+  if (d.dkt) { ctx.dashKt = d.dkt; return render(); }
   if (d.ktab) { ctx.curKt = d.ktab; lsSet('me_ktab', d.ktab); return render(); }
   if (d.qamt) { const p = $('#pAmt'); if (p) p.value = d.qamt; return; }
   if (d.payadd) { const [id, tg, ix] = d.payadd.split('|'); return showPayModal(id, tg, ix, ctx); }
@@ -1346,6 +1354,7 @@ $('#btnAuth').onclick = async () => {
   const name = $('#aName').value.trim(), email = $('#aEmail').value.trim().toLowerCase(), pass = $('#aPass').value, b = $('#btnAuth');
   $('#aErr').textContent = '';
   if (!email || pass.length < 6) return ($('#aErr').textContent = 'Email/username aur kam az kam 6 harf ka password likhein');
+  if (authMode === 'up' && (pass.length < 8 || pwScore(pass).n < 2)) return ($('#aErr').textContent = 'Password kamzor hai: 8+ harf, harf aur number mila kar likhein');
   if (authMode === 'up' && !email.includes('@')) return ($('#aErr').textContent = 'Sahi email likhein');
   if (authMode === 'up' && !name) return ($('#aErr').textContent = 'Apna naam likhein');
   const studio = authMode === 'up' ? $('#aStudio').value.trim() : '';
@@ -1379,6 +1388,35 @@ $('#btnAuth').onclick = async () => {
 ['aName', 'aStudio', 'aUser', 'aEmail', 'aPass'].forEach(id => {
   const el = $('#' + id); if (el) el.addEventListener('keydown', e => { if (e.key === 'Enter') $('#btnAuth').click(); });
 });
+
+/* password aankh + strength meter */
+attachPw($('#aPass'), true);
+let uhT = 0;
+function userHint(inpId, hintId) {
+  const inp = $('#' + inpId), box = $('#' + hintId); if (!inp || !box) return;
+  const run = async () => {
+    const u = cleanUser(inp.value);
+    if (!u) { box.className = 'uhint hidden'; box.textContent = ''; return; }
+    if (!ctx.store || !ctx.store.usernameFree) return;
+    const mine = lsGet('me_username', '');
+    let free = true; try { free = u === mine || await ctx.store.usernameFree(u); } catch { return; }
+    if (cleanUser(inp.value) !== u) return;
+    if (free) { box.className = 'uhint ok'; box.textContent = '@' + u + ' available hai'; return; }
+    box.className = 'uhint bad'; box.textContent = '@' + u + ' pehle se kisi ne le liya hai';
+    const alt = await suggestUsernames(u, n => ctx.store.usernameFree(n));
+    if (cleanUser(inp.value) !== u) return;
+    if (alt.length) {
+      box.innerHTML = '@' + esc(u) + ' pehle se kisi ne le liya hai. Available:<div class="uchips">' + alt.map(x => `<button type="button" class="uchip" data-uname="${esc(x)}">${esc(x)}</button>`).join('') + '</div>';
+      box.querySelectorAll('[data-uname]').forEach(b => b.onclick = () => { inp.value = b.dataset.uname; run(); });
+    }
+  };
+  inp.addEventListener('input', () => { clearTimeout(uhT); uhT = setTimeout(run, 450); });
+}
+userHint('aUser', 'aUserHint');
+new MutationObserver(() => {
+  document.querySelectorAll('#mbPass:not([data-pw]), .gsm-p:not([data-pw])').forEach(el => attachPw(el, true));
+}).observe(document.body, { childList: true, subtree: true });
+userHint('gsUser', 'gsUserHint');
 
 $('#btnGateLogout').onclick = () => ctx.store && ctx.store.signOut();
 $('#btnGateRefresh').onclick = async () => {
@@ -1645,7 +1683,7 @@ let gsU = null;
 function gsRow() {
   const d = document.createElement('div');
   d.className = 'gs-row';
-  d.innerHTML = `<input class="gsm-n" placeholder="Member ka naam"><input class="gsm-u" autocapitalize="none" placeholder="username"><input class="gsm-p" type="text" placeholder="password (6+ harf)"><button type="button" class="icon-btn gsm-x" aria-label="Hatao">${ic('close')}</button>`;
+  d.innerHTML = `<input class="gsm-n" placeholder="Member ka naam"><input class="gsm-u" autocapitalize="none" placeholder="username"><input class="gsm-p" type="password" placeholder="password (8+ harf)"><button type="button" class="icon-btn gsm-x" aria-label="Hatao">${ic('close')}</button>`;
   d.querySelector('.gsm-x').onclick = () => d.remove();
   $('#gsTeam').appendChild(d);
 }
@@ -1672,7 +1710,7 @@ $('#gsGo').onclick = async () => {
   })).filter(m => m.name || m.username || m.pass);
   const seen = new Set([uname]);
   for (const m of rows) {
-    if (!m.name || !m.username || m.pass.length < 6) return err('Har member ka naam, username (a-z, 0-9) aur 6+ harf ka password likhein');
+    if (!m.name || !m.username || m.pass.length < 8 || pwScore(m.pass).n < 2) return err('Har member ka naam, username (a-z, 0-9) aur mazboot password (8+ harf, harf+number) likhein');
     if (seen.has(m.username)) return err('Username dohra hai: ' + m.username);
     seen.add(m.username);
   }
@@ -1756,7 +1794,11 @@ $('#btnGoogle').onclick = async () => {
     App.addListener('backButton', () => {
       const dl = $('#dlg');
       if (!dl.classList.contains('hidden')) { const c = dl.querySelector('[data-d="0"]'); if (c) c.click(); return; }
-      if (sheetOpen()) return closeSheet(ctx);
+      if (sheetOpen()) {
+        if (document.querySelector('#sheetBody [data-act="setback"]')) return showSettings(ctx, '');
+        if (document.querySelector('#sheetBody .setmenu')) ctx.retSet = false;
+        return closeSheet(ctx);
+      }
       if (ctx.me && ctx.view !== 'dash') return setView('dash');
       if (App.exitApp) App.exitApp();
     });

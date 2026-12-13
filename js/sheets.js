@@ -45,6 +45,7 @@ export function openSheet(html, cls = '') {
 }
 
 export function closeSheet(ctx) {
+  if (ctx && ctx.retSet && ctx.me) { ctx.retSet = false; return showSettings(ctx, ''); }
   const s = $('#sheet');
   s.classList.remove('show');
   if (ctx) ctx.editing = null;
@@ -758,7 +759,7 @@ export function showTeam(ctx) {
       ${sec('Naye Partner / Member ka Account Banayen')}
       ${fld('mbName', 'Partner / Member ka naam', '', 'autocapitalize="words" autocomplete="off"')}
       ${fld('mbUser', 'Username (a-z, 0-9, . _)', '', 'autocapitalize="none" autocomplete="off" placeholder="maslan: hamza"')}
-      ${fld('mbPass', 'Password (kam az kam 6)', '', 'autocapitalize="none" autocomplete="off"')}
+      ${fld('mbPass', 'Password (8+ harf, harf aur number)', '', 'type="password" autocapitalize="none" autocomplete="new-password"')}
       <button class="btn" data-act="mkmember" style="margin-top:12px">Member Account Banao</button>
       ${sec('Pehle se MyEvent User Partner Add Karein')}
       ${fld('tmIn', 'Username, email ya phone', '', 'autocapitalize="none" placeholder="@partner, email ya 0300..." data-who="tmIn|tmPh|hTeam"')}

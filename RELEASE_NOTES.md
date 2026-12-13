@@ -34,3 +34,9 @@
 - Nayi app logo aur zyada professional startup animation
 - Event edit mein ab 'Mujhe Mili / Maine Di' badal sakte hain (galat type theek karne ke liye)
 - Venue search: Karachi ki built-in list + live OpenStreetMap (hall, banquet, club, jamat khana, hotel)
+- Dashboard: Aaj ka event 'Hua' mark ho to khate mein aa jata hai; 'Payment Mili' button; rate na likhne wale events ka 'Rate likhein' reminder
+- Password: aankh se show/hide aur Kamzor/Theek/Mazboot meter (signup mein 8+ harf zaroori)
+- Username le liya ho to available suggestions (jaise bilalali88)
+- Settings ke andar se Team/Trash/Background khol kar wapas jayein to Settings mein hi wapas aate hain
+- Dashboard: Hisab card mein Sab / Client / Studio / Hire tabs
+- Security: member passwords server par save nahi hote, users rules tang, signing key secrets se
