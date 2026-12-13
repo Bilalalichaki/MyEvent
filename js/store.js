@@ -78,7 +78,7 @@ export function localStore() {
     async saveProfile(p) {
       const u = get('me_users', {});
       if (u[p.email]) {
-        ['phone', 'studio', 'team', 'lang', 'status'].forEach(k => { if (p[k] !== undefined) u[p.email][k] = p[k]; });
+        ['phone', 'studio', 'team', 'lang', 'status', 'driveEmail'].forEach(k => { if (p[k] !== undefined) u[p.email][k] = p[k]; });
         set('me_users', u);
       }
     },
@@ -238,7 +238,7 @@ export async function firebaseStore() {
     async markRead(ids) { await Promise.all(ids.map(id => F.updateDoc(F.doc(db, 'notifs', id), { read: true }))); },
     async saveProfile(p) {
       const d = { email: p.email };
-      ['name', 'phone', 'studio', 'team', 'lang', 'status'].forEach(k => { if (p[k] !== undefined) d[k] = p[k]; });
+      ['name', 'phone', 'studio', 'team', 'lang', 'status', 'driveEmail'].forEach(k => { if (p[k] !== undefined) d[k] = p[k]; });
       await F.setDoc(F.doc(db, 'users', p.email), d, { merge: true });
     },
     async idToken() { return auth.currentUser ? auth.currentUser.getIdToken() : null; },
