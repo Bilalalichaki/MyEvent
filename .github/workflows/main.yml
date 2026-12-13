@@ -18,6 +18,9 @@ jobs:
           distribution: temurin
           java-version: 21
       - name: APK banao
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.KS_PASS }}
         run: bash android.sh
       - uses: actions/upload-artifact@v4
         with:
