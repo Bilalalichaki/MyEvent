@@ -83,6 +83,9 @@ if [ -n "${KEYSTORE_B64:-}" ] && [ -n "${KS_PASS:-}" ]; then
   echo "Signing: secret key"
 fi
 sed -i "0,/^android {/s//android {\n    signingConfigs {\n        debug {\n            storeFile file('..\/..\/myevent.keystore')\n            storePassword '${KSP}'\n            keyAlias 'myevent'\n            keyPassword '${KSP}'\n        }\n    }/" "$G"
+# Security: APK debuggable na ho (adb se data nikalna band), aur Android auto-backup band
+sed -i "0,/^android {/s//android {\n    buildTypes {\n        debug {\n            debuggable false\n        }\n    }/" "$G"
+sed -i 's/android:allowBackup="true"/android:allowBackup="false"/' "$M"
 grep -q "play-services-auth" "$G" || sed -i "0,/^dependencies {/s//dependencies {\n    implementation 'com.google.android.gms:play-services-auth:21.2.0'/" "$G"
 grep -n "versionCode\|storeFile" "$G"
 
