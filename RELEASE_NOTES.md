@@ -40,3 +40,4 @@
 - Settings ke andar se Team/Trash/Background khol kar wapas jayein to Settings mein hi wapas aate hain
 - Dashboard: Hisab card mein Sab / Client / Studio / Hire tabs
 - Security: member passwords server par save nahi hote, users rules tang, signing key secrets se
+- Reinstall par studio/Drive ka sahi yaad rehna, event save mein invite lookup ki deri khatam

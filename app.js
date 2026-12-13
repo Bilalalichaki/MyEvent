@@ -406,7 +406,7 @@ async function saveForm() {
   if (given) {
     const rawInv = g('fCEmail');
     if (rawInv) {
-      const found = await whoFind(rawInv, ctx);
+      const found = await Promise.race([whoFind(rawInv, ctx), new Promise(r => setTimeout(() => r(undefined), 1500))]);
       if (found && !found.self) inviteeEmail = found.email;
       else if (rawInv.includes('@')) inviteeEmail = rawInv.toLowerCase();
     } else if (!old) {
@@ -1146,7 +1146,7 @@ document.addEventListener('click', async ev => {
     });
     return;
   }
-  if (d.act === 'drvconnect') { if (await driveConnect(ctx)) showSettings(ctx); return; }
+  if (d.act === 'drvconnect') { if (await driveConnect(ctx)) { try { ctx.store.saveProfile({ email: ctx.me.email, name: ctx.me.name, driveEmail: driveEmail(ctx.me) }).catch(() => {}); } catch { /* ignore */ } showSettings(ctx); } return; }
   if (d.act === 'drvrestore') { await driveRestoreFlow(false); return; }
   if (d.act === 'drvnow') { await driveSync(ctx, false); showSettings(ctx); return; }
   if (d.act === 'drvoff') { driveDisconnect(ctx.me); return showSettings(ctx); }
@@ -1543,8 +1543,10 @@ function applyEvents(l, u) {
 }
 
 async function loadProfile(u) {
+  let profFail = false;
   try {
-    const p = await ctx.store.getProfile(u.email);
+    let p;
+    try { p = await ctx.store.getProfile(u.email); } catch { await new Promise(r => setTimeout(r, 1500)); p = await ctx.store.getProfile(u.email); }
     if (p) {
       const st = u.email === ADMIN_EMAIL ? 'approved' : (p.status || 'approved');
       lsSet('me_status_' + u.email, st);
@@ -1559,14 +1561,15 @@ async function loadProfile(u) {
         ctx.team = p.team; lsSet('me_team_' + u.email, JSON.stringify(ctx.team));
       }
       if (p.username) lsSet('me_username', p.username);
+      if (p.driveEmail) lsSet('me_gd_hint_' + u.email, p.driveEmail);
       if (p.phone && !lsGet('me_phone')) lsSet('me_phone', p.phone);
       if (p.lang) { setLang(p.lang); applyLangUI(); }
     }
-  } catch { /* offline */ }
+  } catch { profFail = true; }
   if (!ctx.me || ctx.me.email !== u.email) return;
   if (ctx.me.status === 'pending' || ctx.me.status === 'rejected') return;
   setBar(); render();
-  if (!ctx.me.studio) askStudio(async n => { await setStudio(n); setTimeout(maybeAskDrive, 600); }); else setTimeout(maybeAskDrive, 1500);
+  if (!ctx.me.studio && !profFail) askStudio(async n => { await setStudio(n); setTimeout(maybeAskDrive, 600); }); else setTimeout(maybeAskDrive, 1500);
   if (u.email === ADMIN_EMAIL) refreshPendingUsers();
   if (ctx.team.length) syncMembers();
   const prof = { email: u.email, name: u.name }, ph = normPhone(lsGet('me_phone', ''));
@@ -1595,9 +1598,10 @@ async function maybeAskDrive() {
   if (lsGet(k, '') === '1') return;
   lsSet(k, '1');
   const fresh = !(ctx.allEv || []).length;
-  const txt = 'Google Drive backup connect karein?<br><span class="muted">' + (fresh ? 'Pehle ka backup ho to wahi Google account chunein, data wapas aa jaye ga.' : 'Har event ke baad data aap ke Google Drive mein save hota rahe ga.') + '</span>';
+  const hint = lsGet('me_gd_hint_' + me.email, '');
+  const txt = hint ? 'Aap ne pehle <b>' + esc(hint) + '</b> se Google Drive backup connect kiya tha. Dobara connect karein?<br><span class="muted">Wahi Google account chunein.</span>' : 'Google Drive backup connect karein?<br><span class="muted">' + (fresh ? 'Pehle ka backup ho to wahi Google account chunein, data wapas aa jaye ga.' : 'Har event ke baad data aap ke Google Drive mein save hota rahe ga.') + '</span>';
   if (!(await ask(txt, 'Connect karein', 'Baad mein'))) return;
-  if (await driveConnect(ctx)) { await driveRestoreFlow(true); showSettings(ctx); }
+  if (await driveConnect(ctx)) { try { ctx.store.saveProfile({ email: me.email, name: me.name, driveEmail: driveEmail(me) }).catch(() => {}); } catch { /* ignore */ } await driveRestoreFlow(true); showSettings(ctx); }
 }
 
 function connect(u) {
