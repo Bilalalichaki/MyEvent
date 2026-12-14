@@ -1,3 +1,12 @@
+## MyEvent 3.5
+- Naya splash: har phone par ek jaisa aperture logo
+- Drive page ke buttons saaf aur barabar
+- Location: sirf pin icon, galat spelling par milte julte naam, naye maqam
+- Waqt ke box par misaal aur Poora din (Full day) checkbox; clash par error
+- Date Band (family plan) option; calendar mein kai dots
+- Naya event: pehle type chunna; edit pehle read mode mein, upar Edit / Cancel / Delete
+- WhatsApp par Call / Message / Reminder ka option
+
 ## MyEvent 3.2
 - Khata: event se pehle bhi 'aane wala' Milna/Dena dikhta hai
 - Settings: GitHub/WhatsApp ek ek, neeche BilDevTech branding

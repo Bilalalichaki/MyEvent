@@ -26,7 +26,7 @@ import {
 import {
   FS, addProg, askStudio, calcRem, checkAllHireClashes, closeBtn, closeSheet, drawHires, openSheet,
   drawProgs, khBody, readHires, readProgs, remChipsHtml, setXK,
-  sheetOpen, showApprovals, showAutocomplete, showDetail, showForm, showKhata,
+  sheetOpen, showApprovals, showAutocomplete, showBlock, showDetail, waReminder, showForm, showKhata,
   showNotifs, showPast, showPayModal, showPicker, showSettings, showStat,
   showStudioForm, showSummary, showTeam, showTrash, venueSearch, whoAll,
   whoFind, whoRefresh
@@ -70,7 +70,7 @@ const ctx = {
   accp: lsGet('me_accp', 'month'),
   curKt: (() => { const v = lsGet('me_ktab', 'studio'); return ['studio', 'hire', 'client', 'all'].includes(v) ? v : 'studio'; })(),
   latestUpdate: null,
-  pastQ: () => ctx.events.filter(e => isStudioPartner(e, ctx.me, ctx.team) && live(e) && phaseOf(e) === 'confirmed' && e.date && e.date < today() && !e.happened)
+  pastQ: () => ctx.events.filter(e => !e.block && isStudioPartner(e, ctx.me, ctx.team) && live(e) && phaseOf(e) === 'confirmed' && e.date && e.date < today() && !e.happened)
 };
 
 let evSig = '', pastShown = false, countNext = true, saving = false;
@@ -372,6 +372,47 @@ async function answerInvite(id, ans) {
   }
 }
 
+function openEv(e) { return e.block ? showBlock(e, ctx) : showDetail(e, ctx); }
+
+function waMenu(num, nm) {
+  const e = ctx.editing; if (!e) return;
+  const n = String(num || '').replace(/[^\d+]/g, '');
+  const intl = n.startsWith('+') ? n.slice(1) : n.startsWith('00') ? n.slice(2) : n.startsWith('0') ? '92' + n.slice(1) : n;
+  const d = $('#dlg');
+  d.innerHTML = `<div class="dlg pop wamenu"><p><b>${esc(nm || 'Contact')}</b></p>
+    <a class="btn-tonal" href="tel:${n}">Call karo</a>
+    <a class="btn-tonal" href="https://wa.me/${intl}">WhatsApp message</a>
+    <a class="btn-tonal" href="https://wa.me/${intl}?text=${encodeURIComponent(waReminder(e, nm))}">Reminder bhejo</a>
+    <button class="btn-text" data-d="0">Band karo</button></div>`;
+  d.classList.remove('hidden');
+  d.onclick = ev => { if (ev.target.closest('a,[data-d]') || ev.target === d) { d.classList.add('hidden'); d.onclick = null; } };
+}
+
+async function saveBlock() {
+  if (saving) return;
+  const date = (($('#bDate') || {}).value || '').trim(), note = (($('#bNote') || {}).value || '').trim();
+  if (!date) return toast('Tareekh chunein');
+  const old = ctx.editing && ctx.editing.block ? ctx.editing : null;
+  const clash = ctx.events.filter(o => (!old || o.id !== old.id) && o.date === date && live(o) && phaseOf(o) !== 'cancelled' && o.kind !== 'given' && !o.block);
+  if (clash.length && !(await ask(`Is tareekh par pehle se event hai:<br>${clash.map(c => '&bull; ' + esc(titleOf(c))).join('<br>')}<br><br>Phir bhi date band karun?`, 'Band karo', 'Wapas'))) return;
+  const ev = norm({
+    id: old ? old.id : 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    title: note ? 'Date band: ' + note : 'Date band', type: '', block: true,
+    date, start: '', end: '', venue: '', client: '', clientPhone: '', kind: 'personal',
+    ownerEmail: old ? old.ownerEmail : ctx.me.email, ownerName: old ? old.ownerName : ctx.me.name,
+    notes: note, remind: false, phase: 'confirmed', happened: true, programs: [], hires: [], payments: [],
+    watchers: [], studio: old ? old.studio || '' : (ctx.me.studio || ''),
+    deletedAt: '', deletedBy: '', lastBy: ctx.me.email, lastByName: ctx.me.name,
+    createdAt: old ? old.createdAt : new Date().toISOString(), updatedAt: new Date().toISOString()
+  });
+  ev.teamEmails = teamEmailsFor(ev, old); ev.members = membersFor(ev, old);
+  ctx.events = old ? ctx.events.map(x => x.id === ev.id ? ev : x) : [ev, ...ctx.events];
+  ctx.allEv = old ? ctx.allEv.map(x => x.id === ev.id ? ev : x) : [ev, ...ctx.allEv];
+  closeSheet(ctx); render(); toast('Date band ho gayi');
+  queueAutoBackup(ctx);
+  Promise.resolve(ctx.store.save(ev)).catch(er => toast('Cloud sync masla: ' + (er && er.message ? er.message : er)));
+}
+
 async function saveForm() {
   if (saving) return;
   if (ctx.editing && !canEdit(ctx.editing, ctx.me, ctx.team)) return;
@@ -426,7 +467,7 @@ async function saveForm() {
     id: old ? old.id : 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
     title,
     type: X ? '' : (programs[0] ? programs[0].name : ''),
-    date, start: g('fStart'), end: g('fEnd'), venue: g('fVenue'),
+    date, start: on('fFull') ? '' : g('fStart'), end: on('fFull') ? '' : g('fEnd'), venue: g('fVenue'),
     client: X && !given ? (old ? old.client || '' : '') : client,
     clientPhone: X && !given ? (old ? old.clientPhone || '' : '') : clientPhone,
     kind,
@@ -469,11 +510,12 @@ async function saveForm() {
   ev.teamEmails = teamEmailsFor(ev, old);
   ev.members = membersFor(ev, old);
 
-  if (kind !== 'given' && ev.date && phaseOf(ev) !== 'cancelled') {
-    const clash = ctx.events.filter(o => o.id !== ev.id && o.date === ev.date && live(o) && o.kind !== 'given' && !hiresOf(o).length && overlap(o, ev));
+  if (kind !== 'given' && ev.date && phaseOf(ev) !== 'cancelled' && !hires.length) {
+    const clash = ctx.events.filter(o => o.id !== ev.id && o.date === ev.date && live(o) && phaseOf(o) !== 'cancelled' && o.kind !== 'given' && !hiresOf(o).length && overlap(o, ev));
     if (clash.length) {
-      const l = clash.map(c => `&bull; ${esc(titleOf(c))}${phaseOf(c) === 'hold' ? ' [HOLD]' : ''} (${c.start ? t12(c.start) : 'Full day'})`).join('<br>');
-      if (!(await ask(`Is tareekh / waqt par pehle se booking ya hold hai:<br>${l}<br><br>Phir bhi save karun?`, 'Save karo', 'Wapas'))) return;
+      const l = clash.map(c => `&bull; ${esc(c.block ? 'Date band' + (c.notes ? ' (' + c.notes + ')' : '') : titleOf(c))}${phaseOf(c) === 'hold' ? ' [HOLD]' : ''} (${c.start ? t12(c.start) + (c.end ? ' – ' + t12(c.end) : '') : 'Poora din'})`).join('<br>');
+      await ask(`${ev.start ? 'Is waqt' : 'Is din'} aap ka pehle se event / hold hai:<br>${l}<br><br>Doosra waqt chunein ya Crew hire karke bhejein.`, 'Theek hai', 'Band');
+      return;
     }
   }
 
@@ -1014,7 +1056,7 @@ document.addEventListener('click', async ev => {
     document.querySelectorAll('.ac-drop').forEach(d => d.classList.add('hidden'));
   }
   if (ev.target.closest('a[href]')) return;
-  const t = ev.target.closest('[data-act],[data-ans],[data-ph],[data-open],[data-nopen],[data-day],[data-nav],[data-v],[data-kind],[data-cf],[data-th],[data-accent],[data-pick],[data-kh],[data-acpick],[data-stat],[data-hap],[data-padd],[data-vfill],[data-xk],[data-rem],[data-accp],[data-sumaccp],[data-ktab],[data-dkt],[data-payadd],[data-paysave],[data-paydel],[data-qamt],[data-sharekh],[data-adddate],[data-lang],[data-setlang],[data-appr]');
+  const t = ev.target.closest('[data-act],[data-ans],[data-ph],[data-open],[data-nopen],[data-day],[data-nav],[data-v],[data-kind],[data-cf],[data-th],[data-accent],[data-pick],[data-kh],[data-acpick],[data-stat],[data-hap],[data-padd],[data-vfill],[data-xk],[data-rem],[data-accp],[data-sumaccp],[data-ktab],[data-dkt],[data-payadd],[data-paysave],[data-paydel],[data-qamt],[data-sharekh],[data-adddate],[data-wa],[data-lang],[data-setlang],[data-appr]');
   if (!t) return;
   const d = t.dataset;
 
@@ -1181,6 +1223,7 @@ document.addEventListener('click', async ev => {
   if (d.act === 'resyncpush') { await pushSetup(ctx.store, () => ctx.me, () => showNotifs(ctx)); toast('Push token re-sync ho gaya'); return showSettings(ctx); }
   if (d.act === 'testnote') return testNote(ctx.store, () => ctx.me, { onInviteAction: answerInvite, onOpenNotifs: () => showNotifs(ctx), getEvents: () => ctx.events });
   if (d.pick) return pickContact(d.pick);
+  if (d.kind === 'block') return showBlock(null, ctx, ctx.presetDate);
   if (d.kind) return showForm(null, d.kind, ctx, ctx.presetDate);
   if (d.th) { ctx.themePref = d.th; lsSet('me_theme', d.th); applyTheme(); document.querySelectorAll('#thModeSeg button').forEach(b => b.classList.toggle('on', b.dataset.th === d.th)); return; }
   if (d.accent) { ctx.accentPref = d.accent; lsSet('me_accent', d.accent); applyTheme(); document.querySelectorAll('#thSeg button').forEach(b => b.classList.toggle('on', b.dataset.accent === d.accent)); return; }
@@ -1190,11 +1233,14 @@ document.addEventListener('click', async ev => {
     if (n.type === 'signup_req') { await refreshPendingUsers(); return showApprovals(ctx); }
     if (/^team_/.test(n.type)) return showTeam(ctx);
     const e = ctx.events.find(x => x.id === n.eventId);
-    if (e) showForm(e, e.kind, ctx); else toast('Ye event ab maujood nahi');
+    if (e) openEv(e); else toast('Ye event ab maujood nahi');
     return;
   }
   if (d.cf) { ctx.crossF = d.cf; if (d.v) ctx.view = 'cross'; return d.v ? setView('cross') : render(); }
-  if (d.open) { const e = ctx.events.find(x => x.id === d.open); if (e) showForm(e, e.kind, ctx); return; }
+  if (d.open) { const e = ctx.events.find(x => x.id === d.open); if (e) openEv(e); return; }
+  if (d.act === 'editev') { const e = ctx.editing; if (e) showForm(e, e.kind, ctx); return; }
+  if (d.act === 'saveblock') return saveBlock();
+  if (d.wa) return waMenu(d.wa, d.wn);
   if (d.kh) return showKhata(d.kh, ctx);
   if (d.stat) return showStat(d.stat, statItems, ctx);
   if (d.day) { ctx.calSel = d.day; return render(); }
@@ -1209,6 +1255,10 @@ document.addEventListener('change', async ev => {
   if (t.id === 'restoreFile') {
     const f = t.files && t.files[0];
     if (f) { await restoreFromFile(f, ctx); t.value = ''; render(); }
+    return;
+  }
+  if (t.id === 'fFull') {
+    ['fStart', 'fEnd'].forEach(i => { const el = $('#' + i); if (el) { el.disabled = t.checked; if (t.checked) el.value = ''; } });
     return;
   }
   if (t.id === 'fHold') { $('#holdBox')?.classList.toggle('hidden', !t.checked); return; }
@@ -1298,7 +1348,8 @@ $('#view').addEventListener('touchend', e => {
 let shStartY = 0;
 $('#sheetBody').addEventListener('touchstart', e => {
   const body = $('#sheetBody .sh-body');
-  if (!body || body.scrollTop <= 2 || e.target.closest('.sh-head,.sh-handle')) shStartY = e.touches[0].clientY;
+  if ($('#fDate') || $('#bDate')) shStartY = 0;
+  else if (!body || body.scrollTop <= 2 || e.target.closest('.sh-head,.sh-handle')) shStartY = e.touches[0].clientY;
   else shStartY = 0;
 }, { passive: true });
 $('#sheetBody').addEventListener('touchend', e => {
