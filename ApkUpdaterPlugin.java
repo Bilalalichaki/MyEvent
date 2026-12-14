@@ -122,7 +122,7 @@ public class ApkUpdaterPlugin extends Plugin {
         final String email = call.getString("email", "");
         try {
             AuthorizationRequest.Builder b = AuthorizationRequest.builder()
-                .setRequestedScopes(Collections.singletonList(new Scope("https://www.googleapis.com/auth/drive.file")));
+                .setRequestedScopes(Collections.singletonList(new Scope("https://www.googleapis.com/auth/drive.appdata")));
             if (email != null && !email.isEmpty() && !interactive) b.setAccount(new Account(email, "com.google"));
             Identity.getAuthorizationClient(getActivity()).authorize(b.build())
                 .addOnSuccessListener(res -> {
