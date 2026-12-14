@@ -29,12 +29,11 @@ service cloud.firestore {
                     && request.auth.token.email.lower() == resource.data.to;
     }
 
-    // Member login details: sirf studio owner dekh sakta hai
+    // Member login details ab server par save nahi hote (purane docs bhi delete ho sakte hain)
     match /creds/{email} {
-      allow create: if request.auth != null
-                    && request.auth.token.email.lower() == request.resource.data.owner;
-      allow read, update, delete: if request.auth != null
-                    && request.auth.token.email.lower() == resource.data.owner;
+      allow read, delete: if request.auth != null
+                          && request.auth.token.email.lower() == resource.data.owner;
+      allow create, update: if false;
     }
 
     match /usernames/{name} {
@@ -58,11 +57,24 @@ service cloud.firestore {
                                 || request.auth.token.email.lower() in resource.data.get('teamEmails', []));
     }
 
-    // Users: authenticated lookup + admin approval management
+    // Users: ek ek profile (email pata ho to) parh sakte hain; poori list sirf admin
+    // status/role sirf admin badal sakta hai (khud ko approve nahi kar sakte)
     match /users/{email} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null
-                   && (request.auth.token.email.lower() == email || isAdmin());
+      allow get: if request.auth != null;
+      allow list: if request.auth != null
+                  && (isAdmin() || request.query.limit <= 1);
+      allow create: if request.auth != null
+                    && request.auth.token.email.lower() == email
+                    && (isAdmin()
+                        || request.resource.data.get('status', 'pending') == 'pending'
+                        || email.matches('.*@member[.]myevent[.]app'));
+      allow update: if request.auth != null
+                    && (isAdmin()
+                        || (request.auth.token.email.lower() == email
+                            && !request.resource.data.diff(resource.data).affectedKeys()
+                                 .hasAny(['status', 'role', 'approvedBy', 'approvedAt'])));
+      allow delete: if request.auth != null
+                    && (request.auth.token.email.lower() == email || isAdmin());
     }
 
     // Cloud Backups: keyed by chosen Backup ID (email), accessible by owner & studio team

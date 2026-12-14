@@ -75,9 +75,17 @@ npx cap sync android
 
 # Har build ek hi key se sign ho aur versionCode barhe, taake nayi APK purani par update ho jaye
 G=android/app/build.gradle
-sed -i "s/versionCode [0-9]*/versionCode ${GITHUB_RUN_NUMBER:-1}/; s/versionName \"[^\"]*\"/versionName \"3.1.${GITHUB_RUN_NUMBER:-0}\"/" "$G"
-sed -i "s/versionCode [0-9]*/versionCode ${GITHUB_RUN_NUMBER:-1}/; s/versionName \"[^\"]*\"/versionName \"2.9.${GITHUB_RUN_NUMBER:-0}\"/" "$G"
-sed -i "0,/^android {/s//android {\n    signingConfigs {\n        debug {\n            storeFile file('..\/..\/myevent.keystore')\n            storePassword 'myevent123'\n            keyAlias 'myevent'\n            keyPassword 'myevent123'\n        }\n    }/" "$G"
+sed -i "s/versionCode [0-9]*/versionCode ${GITHUB_RUN_NUMBER:-1}/; s/versionName \"[^\"]*\"/versionName \"3.3.${GITHUB_RUN_NUMBER:-0}\"/" "$G"
+# Signing key: agar GitHub Secrets mein KEYSTORE_B64 + KS_PASS hon to wo use hoti hai, warna repo wali purani key
+KSP="myevent123"
+if [ -n "${KEYSTORE_B64:-}" ] && [ -n "${KS_PASS:-}" ]; then
+  echo "$KEYSTORE_B64" | base64 -d > myevent.keystore && KSP="$KS_PASS"
+  echo "Signing: secret key"
+fi
+sed -i "0,/^android {/s//android {\n    signingConfigs {\n        debug {\n            storeFile file('..\/..\/myevent.keystore')\n            storePassword '${KSP}'\n            keyAlias 'myevent'\n            keyPassword '${KSP}'\n        }\n    }/" "$G"
+# Security: APK debuggable na ho (adb se data nikalna band), aur Android auto-backup band
+sed -i "0,/^android {/s//android {\n    buildTypes {\n        debug {\n            debuggable false\n        }\n    }/" "$G"
+sed -i 's/android:allowBackup="true"/android:allowBackup="false"/' "$M"
 grep -q "play-services-auth" "$G" || sed -i "0,/^dependencies {/s//dependencies {\n    implementation 'com.google.android.gms:play-services-auth:21.2.0'/" "$G"
 grep -n "versionCode\|storeFile" "$G"
 

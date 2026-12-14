@@ -26,7 +26,7 @@ export const ymOf = (back = 0) => {
 export function khStat(o, me, team = []) {
   const st = {
     live: 0, cancel: 0, hold: 0, upcoming: 0,
-    recv: 0, recvGot: 0,
+    recv: 0, recvGot: 0, upRecv: 0, upOwe: 0,
     owe: 0, owePaid: 0,
     pend: 0
   };
@@ -39,6 +39,9 @@ export function khStat(o, me, team = []) {
     /* Jab tak event date na guzray aur "Hua" confirm na ho, khate mein debit nahi hoga */
     if (!payOK(e)) {
       st.upcoming++;
+      if (role === 'hired') st.upOwe += hireDue(e, idx, hiresOf(e)[idx] || {});
+      else if (role === 'to') st.upOwe += crossOutDue(e);
+      else st.upRecv += incomeDue(e, me, team);
       return;
     }
 

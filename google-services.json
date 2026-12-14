@@ -14,11 +14,11 @@
       },
       "oauth_client": [
         {
-          "client_id": "969146932393-gdp7n3goo9aih2qo8stptpof6u018mon.apps.googleusercontent.com",
+          "client_id": "969146932393-dpdngtd0p2no5b676uithq87fii7om4o.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
             "package_name": "com.bilal.myevent",
-            "certificate_hash": "ec114c3c56ddc6e604d98f910100250d8a006947"
+            "certificate_hash": "7b34e28030ec6b4371def6fc4b1293eca44592ed"
           }
         },
         {

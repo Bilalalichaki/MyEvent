@@ -1,3 +1,4 @@
+import { KHI_VENUES, overpassVenues, nominatimVenues } from './venues.js';
 import {
   CHECKS, KINDS, PAY_METHODS, TYPES, ask, esc, findNum, fmtDate, fmtStamp,
   haptic, ic, intl, lsGet, normPhone, rs, shortDate, t12, telNum, today
@@ -44,6 +45,7 @@ export function openSheet(html, cls = '') {
 }
 
 export function closeSheet(ctx) {
+  if (ctx && ctx.retSet && ctx.me) { ctx.retSet = false; return showSettings(ctx, ''); }
   const s = $('#sheet');
   s.classList.remove('show');
   if (ctx) ctx.editing = null;
@@ -96,15 +98,18 @@ export function venueSearch(q, ctx, immediate = false) {
   if (ml) ml.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q);
 
   const ql = q.trim().toLowerCase();
-  const local = recentVenues(ctx.events).filter(v => !ql || v.toLowerCase().includes(ql)).slice(0, 4);
+  const local = recentVenues(ctx.events).filter(v => !ql || v.toLowerCase().includes(ql)).slice(0, 3).map(full => ({ full, tag: 'Pehle' }));
+  const built = ql ? KHI_VENUES.filter(v => v.toLowerCase().includes(ql)).slice(0, 4).map(full => ({ full, tag: 'Karachi' })) : [];
   const renderList = (remote = []) => {
-    const merged = [...new Set([...local, ...remote])].slice(0, 6);
-    if (!merged.length || (merged.length === 1 && merged[0].toLowerCase() === ql)) {
+    const seen = new Set(); const merged = [];
+    [...local, ...built, ...remote].forEach(x => { const k = x.full.split(',')[0].trim().toLowerCase(); if (!seen.has(k)) { seen.add(k); merged.push(x); } });
+    const list = merged.slice(0, 8);
+    if (!list.length || (list.length === 1 && list[0].full.toLowerCase() === ql)) {
       box.innerHTML = ''; box.classList.add('hidden'); return;
     }
     box.classList.remove('hidden');
-    box.innerHTML = merged.map(full =>
-      `<button type="button" class="ac-opt" data-vfill="${esc(full)}"><div><b>${esc(full.split(',')[0])}</b><small>${esc(full)}</small></div><span class="chip pri">${ic('pin', 's')}Map</span></button>`
+    box.innerHTML = list.map(x =>
+      `<button type="button" class="ac-opt" data-vfill="${esc(x.full)}"><div><b>${esc(x.full.split(',')[0])}</b><small>${esc(x.full)}</small></div><span class="chip pri">${ic('pin', 's')}${esc(x.tag)}</span></button>`
     ).join('');
   };
 
@@ -112,14 +117,11 @@ export function venueSearch(q, ctx, immediate = false) {
   if (ql.length < 3) return;
   vT = setTimeout(async () => {
     const my = ++vReq;
-    try {
-      const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=5&accept-language=en&q=' + encodeURIComponent(q), { headers: { Accept: 'application/json' } });
-      const j = await r.json();
-      if (my !== vReq) return;
-      const remote = j.map(x => String(x.display_name || '').split(',').slice(0, 4).join(',').trim()).filter(Boolean);
-      renderList(remote);
-    } catch { /* offline */ }
-  }, immediate ? 100 : 450);
+    const ac = new AbortController(); setTimeout(() => ac.abort(), 9000);
+    const got = await Promise.allSettled([overpassVenues(q, ac.signal), nominatimVenues(q, ac.signal)]);
+    if (my !== vReq) return;
+    renderList(got.flatMap(g => g.status === 'fulfilled' ? g.value : []));
+  }, immediate ? 100 : 500);
 }
 
 /* ================= Person / App Lookup ================= */
@@ -320,7 +322,7 @@ export function happenedBar(e, ctx) {
 
 function personBlock(o, own) {
   const A = own ? '' : 'disabled';
-  const W = own ? `data-who="${o.email || ''}|${o.phone}|${o.hint}"` : '';
+  const W = '';
   return `<div class="ac-wrap">
       ${fld(o.name, o.nameLabel, o.vName, `placeholder="${o.ph || ''}" autocomplete="off" ${own ? `data-acinput="${o.name}"` : ''} ${A}`)}
       ${own && o.rolePref ? `<div class="ac-drop hidden" data-ac="${o.name}" data-pid="${o.phone}" data-role="${o.rolePref}"></div>` : ''}
@@ -330,8 +332,6 @@ function personBlock(o, own) {
       ${fld(o.phone, 'Phone number (number likh kar bhi search karein)', o.vPhone, `type="tel" inputmode="tel" placeholder="03xx xxxxxxx" autocomplete="off" ${own ? `data-acinput="${o.phone}"` : ''} ${A} ${W}`)}
       ${own && o.rolePref ? `<div class="ac-drop hidden" data-ac="${o.phone}" data-nid="${o.name}" data-pid="${o.phone}" data-role="${o.rolePref}"></div>` : ''}
     </div>
-    ${o.email ? `<div id="inviteeWrap" class="${o.hideEmail ? 'hidden' : ''}">${fld(o.email, 'Studio ka Username / Email (agar MyEvent use karte hain)', o.vEmail, `type="text" inputmode="email" autocapitalize="none" placeholder="@studio, email ya phone (zaroori nahi)" ${A} ${W}`)}</div>` : ''}
-    <div class="who hidden" id="who_${o.hint}"></div>
     <p class="hint" id="${o.hint}"></p>`;
 }
 
@@ -412,7 +412,7 @@ export function showForm(e, kind, ctx, presetDate = '') {
       <div id="progs">${progHtml()}</div>
       <div class="progadd"><input id="fProgIn" placeholder="Program likhein: Nikah, Mehndi..." autocomplete="off"><button type="button" class="btn-s fill" data-act="addprog">Add</button></div>
       <div class="stchips">${TYPES.map(t => `<button type="button" class="chip pri" data-padd="${t}">${t}</button>`).join('')}</div>`
-    : `${e ? '' : `<div class="seg" style="margin:8px 0 0"><button type="button" data-xk="received" class="${given ? '' : 'on'}">Mujhe Mili</button><button type="button" data-xk="given" class="${given ? 'on' : ''}">Maine Di</button></div>`}
+    : `<div class="seg" style="margin:8px 0 0"><button type="button" data-xk="received" class="${given ? '' : 'on'}">Mujhe Mili</button><button type="button" data-xk="given" class="${given ? 'on' : ''}">Maine Di</button></div>
       ${personBlock({
         name: 'fCName',
         nameLabel: given ? 'Third-Party Studio / Banda jis ko di (naam)' : 'Third-Party Studio jis ne crossing di (naam)',
@@ -601,6 +601,7 @@ export function khBody(o, ctx) {
       <div><small>Dena Baqi</small><b style="color:${st.owe ? 'var(--bad)' : 'var(--ok)'}">${rs(st.owe)}</b></div>
       <div><small>Upcoming</small><b style="color:var(--primary)">${st.upcoming} event</b></div>
     </div>
+    ${(st.upRecv > 0 || st.upOwe > 0) ? `<div class="muted" style="font-size:12.5px;margin:0 2px 8px">Event ke baad: ${st.upRecv > 0 ? 'Milna ' + rs(st.upRecv) : ''}${st.upRecv > 0 && st.upOwe > 0 ? ' · ' : ''}${st.upOwe > 0 ? 'Dena ' + rs(st.upOwe) : ''}</div>` : ''}
     <div class="muted" style="font-size:12.5px;margin:0 2px 8px">${st.live} active · ${st.hold} hold · ${st.cancel} cancel</div>
     ${rows || empty('wallet', 'Abhi koi event entry nahi')}`;
 }
@@ -756,7 +757,7 @@ export function showTeam(ctx) {
       ${sec('Naye Partner / Member ka Account Banayen')}
       ${fld('mbName', 'Partner / Member ka naam', '', 'autocapitalize="words" autocomplete="off"')}
       ${fld('mbUser', 'Username (a-z, 0-9, . _)', '', 'autocapitalize="none" autocomplete="off" placeholder="maslan: hamza"')}
-      ${fld('mbPass', 'Password (kam az kam 6)', '', 'autocapitalize="none" autocomplete="off"')}
+      ${fld('mbPass', 'Password (8+ harf, harf aur number)', '', 'type="password" autocapitalize="none" autocomplete="new-password"')}
       <button class="btn" data-act="mkmember" style="margin-top:12px">Member Account Banao</button>
       ${sec('Pehle se MyEvent User Partner Add Karein')}
       ${fld('tmIn', 'Username, email ya phone', '', 'autocapitalize="none" placeholder="@partner, email ya 0300..." data-who="tmIn|tmPh|hTeam"')}
@@ -840,7 +841,7 @@ export function showSettings(ctx, page) {
       </div>
       <div class="setmenu">${PAGES.map(([k, l, i]) => `<button type="button" class="setrow" data-act="setpage" data-pg="${k}"><span>${ic(i, 's')}${l}</span><em>›</em></button>`).join('')}</div>
       <button class="btn-del" data-act="logout">${tr('logout')}</button>
-      <div class="ver muted">MyEvent Studio Pro 3.1 (Build ${window.APP_BUILD || 0}) ${ctx.store && ctx.store.mode === 'demo' ? '· Demo Mode' : ''}</div>`;
+      <div class="brandft"><div class="bf-mark">${ic('aperture')}</div><b>BilDevTech</b><small>Bilal Developer Tech</small><small>&copy; 2026 BilDevTech&reg; &middot; Sab haqooq mehfooz</small><small class="bf-v">MyEvent Studio Pro 3.4 &middot; Build ${window.APP_BUILD || 0}${ctx.store && ctx.store.mode === 'demo' ? ' &middot; Demo' : ''}</small></div>`;
   } else if (page === 'acc') {
     body = `
       <div class="prof">
@@ -873,6 +874,7 @@ export function showSettings(ctx, page) {
       </div>
       <p class="hint">Ye fixed reminders Apna Event, Crossing Mili aur Crossing Di sab par auto chalte hain.</p>
       <button class="btn-tonal" data-act="batt">Battery Unrestricted (Notifications pakki)</button>
+      <button class="btn-tonal" data-act="calpick">Calendar chunein (konsa Google account)</button>
       <button class="btn-tonal" data-act="calsync">Google Calendar Sync: ${lsGet('me_cal', '1') === '1' && lsGet('me_cal_ok') === '1' ? 'ON' : 'OFF'}</button>
       <div class="remchips" id="remChips">${remChipsHtml()}</div>
       <div class="remadd"><input id="remN" type="number" inputmode="numeric" min="1" max="99" placeholder="30"><select id="remU"><option value="1">minute pehle</option><option value="60">ghante pehle</option><option value="1440">din pehle</option></select><button type="button" class="btn-s fill" data-act="remadd">Add</button></div>
@@ -898,7 +900,7 @@ export function showSettings(ctx, page) {
       ${isOwner(ctx.me) ? `${sec('Google Drive Backup')}
       ${(() => { const ds = driveStatus(ctx.me); return `<div class="dcard" style="margin-top:4px"><div class="drow"><span>Google Drive</span><b style="color:${ds.email ? 'var(--ok)' : 'var(--warn)'}">${ds.email ? 'Connected' : 'Connect nahi'}</b></div>${ds.email ? `<div class="drow"><span>Account</span><b>${esc(ds.email)}</b></div>` : ''}${ds.last ? `<div class="drow"><span>Aakhri Drive Backup</span><b>${fmtStamp(ds.last)}</b></div>` : ''}${ds.err ? `<div class="drow"><span>Masla</span><b style="color:var(--bad)">${esc(ds.err)}</b></div>` : ''}<div class="drow"><span>Records</span><b>${(ctx.allEv || []).length} events · ${(ctx.studios || []).length} contacts</b></div></div>
       <p class="hint">Event, crossing ya date add/edit karte hi backup aap ke chune hue Google account ke Drive mein khud save ho jata hai. Sirf studio owner ko ye dikhta hai.</p>
-      <button class="btn" data-act="drvconnect" ${driveNative() ? '' : 'disabled'}>${ic('download', 's')} ${ds.email ? 'Dosra Google Account Chunein' : 'Google Account Chunein (Drive)'}</button>
+      <button class="btn-tonal gbtn-sm" data-act="drvconnect" ${driveNative() ? '' : 'disabled'}><svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.2 5.5-4.7 7.2l7.6 5.9c4.4-4.1 6.9-10.2 6.9-17.6z"/><path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 010-9.4l-7.9-6.1a24 24 0 000 21.6l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.6-5.9c-2.1 1.4-4.9 2.3-8.3 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg> ${ds.email ? 'Dosra Google Account' : 'Google Account Connect Karo'}</button>
       ${ds.email ? '<div class="two" style="margin-top:8px"><button class="btn-tonal" style="margin-top:0" data-act="drvnow">Abhi Backup Karo</button><button class="btn-tonal bad" style="margin-top:0" data-act="drvoff">Disconnect</button></div>' : ''}
       <button class="btn-tonal" data-act="drvrestore" style="margin-top:8px" ${driveNative() ? '' : 'disabled'}>Drive Se Purana Data Restore Karo</button>`; })()}` : ''}
 `;
@@ -924,9 +926,7 @@ export function showSettings(ctx, page) {
       </div>
       <div class="about-links">
         <button type="button" class="btn-tonal" data-act="opengh" style="display:flex;align-items:center;justify-content:center;gap:8px"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M12 .5A11.5 11.5 0 0 0 .5 12c0 5.1 3.3 9.4 7.9 10.9.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.4-3.9-1.4-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.2c0 .3.2.7.8.6A11.5 11.5 0 0 0 23.5 12 11.5 11.5 0 0 0 12 .5z"/></svg> GitHub</button>
-        <button type="button" class="btn" data-act="openwa" style="display:flex;align-items:center;justify-content:center;gap:8px;height:50px;margin-top:8px">WhatsApp par rabta karein</button>
-        <a class="btn-tonal" style="display:flex;align-items:center;justify-content:center;text-decoration:none" target="_blank" rel="noopener" href="https://github.com/Bilalalichaki">GitHub</a>
-        <a class="btn" style="display:flex;align-items:center;justify-content:center;height:50px;text-decoration:none;margin-top:8px" target="_blank" rel="noopener" href="https://wa.me/923222058525">WhatsApp par rabta karein</a>
+        <button type="button" class="btn" data-act="openwa" style="display:flex;align-items:center;justify-content:center;gap:8px;height:50px;margin-top:8px"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M20.5 3.5A11.8 11.8 0 0 0 .1 11.9c0 2.1.6 4.1 1.6 5.9L0 24l6.4-1.7a11.9 11.9 0 0 0 5.6 1.4h0A11.9 11.9 0 0 0 20.5 3.5zM12 21.7h0a9.8 9.8 0 0 1-5-1.4l-.4-.2-3.8 1 1-3.7-.2-.4A9.8 9.8 0 1 1 12 21.7zm5.4-7.3c-.3-.1-1.7-.9-2-1s-.5-.1-.7.1-.8 1-1 1.2-.4.2-.6.1a8 8 0 0 1-4-3.5c-.3-.5.3-.5.9-1.6.1-.2 0-.4 0-.5l-.9-2.2c-.2-.6-.5-.5-.7-.5h-.6a1.2 1.2 0 0 0-.9.4 3.7 3.7 0 0 0-1.1 2.7 6.4 6.4 0 0 0 1.4 3.4 14.7 14.7 0 0 0 5.6 4.9c2.1.9 2.9 1 4 .8a3.4 3.4 0 0 0 2.2-1.6 2.7 2.7 0 0 0 .2-1.6c-.1-.1-.3-.2-.6-.3z"/></svg> WhatsApp par rabta karein</button>
       </div>
       <div id="updHead">${sec('App Updates')}</div>
       ${latestUpdate ? `<button class="btn" data-act="updshow" style="margin-bottom:8px">Update Download Karo (Build ${latestUpdate.n})</button>` : ''}

@@ -7,15 +7,16 @@ import {
   canDelete, canEdit, crewClashes, crossOutDue, crossOutPaid, crossOutTotal,
   hireDue, hirePaid, hiresOf, incomeDue, incomeGot, incomeTotal, isMine,
   isPaid, isStudioPartner, live, norm, overlap, payOK, payTx, pendingIn,
-  phaseOf, titleOf
+  phaseOf, studioOf, titleOf
 } from './js/model.js';
 import { firebaseStore, localStore } from './js/store.js';
 import { googleNative, googlePick } from './js/gauth.js';
+import { attachPw, pwScore, suggestUsernames } from './js/secure.js';
 import { applyBg, bgClear, bgLoad, bgPalette, bgReadFile, bgSave } from './js/bg.js';
 import { driveConnect, driveDisconnect, driveEmail, driveFindBackup, driveNative, driveRestoreFile, driveSync, isOwner, driveUploadDirect, queueAutoBackup, restoreFromBackupId, restoreFromFile, runAutoBackup, setAutoBackup, setBackupId, setDriveClientId, shareBackupToDrive } from './js/backup.js';
 import { formatKhataStatement, khKey, khataData } from './js/ledger.js';
 import {
-  batteryAsk, calEnable, checkUpdate, initNative, latestUpdate, pushLocal,
+  batteryAsk, calEnable, calPick, checkUpdate, initNative, latestUpdate, pushLocal,
   pushPing, pushSetup, queueCal, queueSync, remList, resetSchedSig, saveToken,
   showUpdate, testNote, webReminders
 } from './js/native.js';
@@ -177,6 +178,13 @@ function openWA(text) {
 }
 function openGH() { window.location.href = 'https://github.com/Bilalalichaki'; }
 
+let bootT0 = (typeof performance !== 'undefined' ? performance.now() : 0);
+function hideBoot() {
+  const b = $('#boot'); if (!b || b.classList.contains('hidden')) return;
+  const wait = Math.max(0, 1500 - (performance.now() - bootT0));
+  setTimeout(() => { b.classList.add('out'); setTimeout(() => b.classList.add('hidden'), 380); }, wait);
+}
+
 function applyTheme() {
   const th = ctx.themePref === 'auto'
     ? ((mq && mq.matches) ? 'dark' : 'light')
@@ -201,12 +209,7 @@ function rotTick() {
   const tm = d ? t12(String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0')) : '';
   const off = typeof navigator !== 'undefined' && navigator.onLine === false;
   const chip = off ? '<span class="role" style="background:var(--surface2);color:var(--muted)">Offline</span>' : (tm ? `<span class="role">Synced ${tm}</span>` : '');
-  const names = [
-    `${esc(ctx.me.name)}${isAdmin ? ` <span class="role">${tr('admin_badge')}</span>` : ' <span class="role">Active</span>'}`,
-    ...(ctx.team.length ? [`${esc(ctx.team.slice(0, 3).map(t => (t.name || '').split(' ')[0]).join(' · '))}${ctx.team.length > 3 ? ' +' + (ctx.team.length - 3) : ''} <span class="role">Synced</span>`] : [])
-  ];
-  const h = `<span class="rot"><i class="live"></i>${names[rotI % names.length]}</span>`;
-  rotI++;
+  const h = `<span class="rot"><i class="live"></i>${esc(ctx.me.name)}${isAdmin ? ` <span class="role">${tr('admin_badge')}</span>` : ''} ${chip}</span>`;
   const el = $('#abSub');
   if (el && el.dataset.k !== h) { el.dataset.k = h; el.innerHTML = h; }
 }
@@ -403,7 +406,7 @@ async function saveForm() {
   if (given) {
     const rawInv = g('fCEmail');
     if (rawInv) {
-      const found = await whoFind(rawInv, ctx);
+      const found = await Promise.race([whoFind(rawInv, ctx), new Promise(r => setTimeout(() => r(undefined), 1500))]);
       if (found && !found.self) inviteeEmail = found.email;
       else if (rawInv.includes('@')) inviteeEmail = rawInv.toLowerCase();
     } else if (!old) {
@@ -411,8 +414,9 @@ async function saveForm() {
     }
   }
 
+  const kindChanged = !!(old && old.kind !== kind);
   const title = X
-    ? (g('fTitle') || (cname ? cname + (given ? ' ko crossing' : ' ki crossing') : 'Crossing'))
+    ? ((kindChanged && / k[oi] crossing$/.test(g('fTitle')) ? '' : g('fTitle')) || (cname ? cname + (given ? ' ko crossing' : ' ki crossing') : 'Crossing'))
     : (client || programs.map(p => p.name).join(' + ') || 'Event');
 
   const baseOwner = old ? old.ownerEmail : ctx.me.email;
@@ -428,7 +432,7 @@ async function saveForm() {
     kind,
     ownerEmail: baseOwner,
     ownerName: baseOwnerName,
-    assigned: given ? cname : (old ? old.assigned || '' : ''),
+    assigned: given ? cname : (old && !kindChanged ? old.assigned || '' : ''),
     assignedPhone: given ? g('fCPhone') : (old ? old.assignedPhone || '' : ''),
     fromName: kind === 'received' ? cname : (old ? old.fromName || '' : ''),
     fromContact: kind === 'received' ? g('fCPhone') : (old ? old.fromContact || '' : ''),
@@ -441,7 +445,7 @@ async function saveForm() {
     clientTotal,
     advance: adv,
     crossFee: X ? total : (old ? old.crossFee || 0 : 0),
-    payments: old ? (old.payments || []) : [],
+    payments: old ? (old.payments || []).map(p => kindChanged && p && p.target && /^studio_(in|out)$/.test(p.target) ? { ...p, target: kind === 'given' ? 'studio_out' : 'studio_in' } : p) : [],
     programs,
     services: X ? { photo: on('xPhoto'), video: on('xVideo'), drone: on('xDrone') } : {},
     gender: X ? { male: on('xMale'), female: on('xFemale') } : {},
@@ -466,7 +470,7 @@ async function saveForm() {
   ev.members = membersFor(ev, old);
 
   if (kind !== 'given' && ev.date && phaseOf(ev) !== 'cancelled') {
-    const clash = ctx.events.filter(o => o.id !== ev.id && o.date === ev.date && live(o) && overlap(o, ev));
+    const clash = ctx.events.filter(o => o.id !== ev.id && o.date === ev.date && live(o) && o.kind !== 'given' && !hiresOf(o).length && overlap(o, ev));
     if (clash.length) {
       const l = clash.map(c => `&bull; ${esc(titleOf(c))}${phaseOf(c) === 'hold' ? ' [HOLD]' : ''} (${c.start ? t12(c.start) : 'Full day'})`).join('<br>');
       if (!(await ask(`Is tareekh / waqt par pehle se booking ya hold hai:<br>${l}<br><br>Phir bhi save karun?`, 'Save karo', 'Wapas'))) return;
@@ -721,20 +725,26 @@ async function purgeEv(id) {
 async function answerHappened(id, yes) {
   const e = ctx.events.find(x => x.id === id); if (!e) return;
   const now = new Date().toISOString();
+  let ev = null;
   if (yes) {
-    const ev = { ...e, happened: true, updatedAt: now };
+    ev = { ...e, happened: true, updatedAt: now };
     ctx.events = ctx.events.map(x => x.id === id ? ev : x);
-    try { await ctx.store.save(ev); toast('Confirmed! Payment ab khate mein aa gayi'); }
-    catch (er) { toast('Nahi hua: ' + (er.message || er)); }
+    ctx.allEv = (ctx.allEv || []).map(x => x.id === id ? ev : x);
+    toast('Confirmed! Payment ab khate mein aa gayi');
   } else {
     ctx.events = ctx.events.map(x => x.id === id ? { ...x, phase: 'cancelled' } : x);
-    await setPhase(e, 'cancelled', true);
   }
-  if ($('#sheetBody .phase') && ctx.editing && ctx.editing.id === id) { closeSheet(ctx); return render(); }
-  if (sheetOpen() && /Kya ye events hue/.test($('#sheetBody').textContent)) {
+  /* UI pehle: turant update, cloud peeche */
+  if ($('#sheetBody .phase') && ctx.editing && ctx.editing.id === id) { closeSheet(ctx); }
+  else if (sheetOpen() && /Kya ye events hue/.test($('#sheetBody').textContent)) {
     if (ctx.pastQ().length) showPast(ctx); else closeSheet(ctx);
   }
   render();
+  if (yes) {
+    Promise.resolve(ctx.store.save(ev)).catch(er => toast('Cloud sync masla: ' + (er.message || er)));
+  } else {
+    setPhase(e, 'cancelled', true);
+  }
 }
 
 /* ================= Team, Studios Sync & Admin Approvals ================= */
@@ -817,7 +827,7 @@ async function makeMember() {
   const name = ($('#mbName')?.value || '').trim(), user = cleanUser($('#mbUser')?.value || ''), pass = ($('#mbPass')?.value || '');
   if (!name) return toast('Partner / member ka naam likhein');
   if (!user) return toast('Username 3-20 harf ka ho: a-z, 0-9, . ya _');
-  if (pass.length < 6) return toast('Password kam az kam 6 harf ka rakhein');
+  if (pass.length < 8 || pwScore(pass).n < 2) return toast('Password kamzor hai: 8+ harf, harf aur number mila kar likhein');
   if (!ctx.me.studio) return toast('Pehle Studio ka naam save karein');
   const b = document.querySelector('[data-act=mkmember]');
   if (b) { b.disabled = true; b.textContent = 'Account ban raha hai...'; }
@@ -1004,7 +1014,7 @@ document.addEventListener('click', async ev => {
     document.querySelectorAll('.ac-drop').forEach(d => d.classList.add('hidden'));
   }
   if (ev.target.closest('a[href]')) return;
-  const t = ev.target.closest('[data-act],[data-ans],[data-ph],[data-open],[data-nopen],[data-day],[data-nav],[data-v],[data-kind],[data-cf],[data-th],[data-accent],[data-pick],[data-kh],[data-acpick],[data-stat],[data-hap],[data-padd],[data-vfill],[data-xk],[data-rem],[data-accp],[data-sumaccp],[data-ktab],[data-payadd],[data-paysave],[data-paydel],[data-qamt],[data-sharekh],[data-adddate],[data-lang],[data-setlang],[data-appr]');
+  const t = ev.target.closest('[data-act],[data-ans],[data-ph],[data-open],[data-nopen],[data-day],[data-nav],[data-v],[data-kind],[data-cf],[data-th],[data-accent],[data-pick],[data-kh],[data-acpick],[data-stat],[data-hap],[data-padd],[data-vfill],[data-xk],[data-rem],[data-accp],[data-sumaccp],[data-ktab],[data-dkt],[data-payadd],[data-paysave],[data-paydel],[data-qamt],[data-sharekh],[data-adddate],[data-lang],[data-setlang],[data-appr]');
   if (!t) return;
   const d = t.dataset;
 
@@ -1016,6 +1026,12 @@ document.addEventListener('click', async ev => {
   }
 
   if (!ctx.store) return toast('App tayar ho rahi hai...');
+
+  {
+    const inSet = !!document.querySelector('#sheetBody .setmenu, #sheetBody [data-act="setback"]');
+    if (inSet && ['team', 'trash', 'bgpick', 'approvals'].includes(d.act)) ctx.retSet = true;
+    else if (inSet && d.act === 'close') ctx.retSet = false;
+  }
 
   if (d.appr) { const [st, em] = d.appr.split('|'); return handleApproval(st, em); }
   if (d.ans) return answerInvite(d.id, d.ans);
@@ -1033,6 +1049,7 @@ document.addEventListener('click', async ev => {
   }
   if (d.accp) { ctx.accp = d.accp; lsSet('me_accp', d.accp); return render(); }
   if (d.sumaccp) { ctx.accp = d.sumaccp; lsSet('me_accp', d.sumaccp); return showSummary(ctx); }
+  if (d.dkt) { ctx.dashKt = d.dkt; return render(); }
   if (d.ktab) { ctx.curKt = d.ktab; lsSet('me_ktab', d.ktab); return render(); }
   if (d.qamt) { const p = $('#pAmt'); if (p) p.value = d.qamt; return; }
   if (d.payadd) { const [id, tg, ix] = d.payadd.split('|'); return showPayModal(id, tg, ix, ctx); }
@@ -1103,6 +1120,7 @@ document.addEventListener('click', async ev => {
   if (d.act === 'savest') return saveStudio(d.id);
   if (d.act === 'delst') { if (await ask('Ye party khata hata dun? Events wahin rahen ge.', 'Hatao', 'Nahi')) { try { await ctx.store.delStudio(d.id); ctx.studios = ctx.studios.filter(y => y.id !== d.id); closeSheet(ctx); render(); } catch { toast('Nahi hua'); } } return; }
   if (d.act === 'batt') return batteryAsk(true);
+  if (d.act === 'calpick') { if (await calPick()) { toast('Calendar chun liya'); queueCal(() => ctx); } return showSettings(ctx); }
   if (d.act === 'calsync') {
     if (lsGet('me_cal', '1') === '1' && lsGet('me_cal_ok') === '1') { lsSet('me_cal', '0'); lsSet('me_cal_ok', '0'); toast('Calendar sync band'); }
     else { lsSet('me_cal', '1'); lsSet('me_cal_ask', '1'); if (await calEnable(false)) { toast('Calendar sync on'); queueCal(() => ctx); } }
@@ -1134,7 +1152,7 @@ document.addEventListener('click', async ev => {
     });
     return;
   }
-  if (d.act === 'drvconnect') { if (await driveConnect(ctx)) showSettings(ctx); return; }
+  if (d.act === 'drvconnect') { if (await driveConnect(ctx)) { try { ctx.store.saveProfile({ email: ctx.me.email, name: ctx.me.name, driveEmail: driveEmail(ctx.me) }).catch(() => {}); } catch { /* ignore */ } showSettings(ctx); } return; }
   if (d.act === 'drvrestore') { await driveRestoreFlow(false); return; }
   if (d.act === 'drvnow') { await driveSync(ctx, false); showSettings(ctx); return; }
   if (d.act === 'drvoff') { driveDisconnect(ctx.me); return showSettings(ctx); }
@@ -1315,6 +1333,7 @@ function setAuthMode(m) {
   authMode = m;
   $('#tabIn').classList.toggle('on', m === 'in');
   $('#tabUp').classList.toggle('on', m === 'up');
+  $('#btnForgot').classList.toggle('hidden', m === 'up');
   $('#aNameWrap').classList.toggle('hidden', m === 'in');
   $('#aStudioWrap').classList.toggle('hidden', m === 'in');
   $('#aUserWrap').classList.toggle('hidden', m === 'in');
@@ -1325,6 +1344,16 @@ function setAuthMode(m) {
 }
 $('#tabIn').onclick = () => setAuthMode('in');
 $('#tabUp').onclick = () => setAuthMode('up');
+$('#btnForgot').onclick = async () => {
+  const v = await askName('Apna email ya username likhein', ($('#aEmail').value || '').trim());
+  if (!v) return;
+  try {
+    await ctx.store.resetPassword(v.trim().toLowerCase());
+    toast('Agar ye account maujood hai to reset ka link email par bhej diya gaya. Spam bhi check karein.');
+  } catch (er) {
+    toast(er && er.code === 'member' ? 'Team member ka password apne studio owner se badalwayein' : ((er && er.message) || 'Reset nahi ho saka'));
+  }
+};
 
 const AUTH_ERR = {
   'auth/invalid-credential': 'Email ya password ghalat hai',
@@ -1342,6 +1371,7 @@ $('#btnAuth').onclick = async () => {
   const name = $('#aName').value.trim(), email = $('#aEmail').value.trim().toLowerCase(), pass = $('#aPass').value, b = $('#btnAuth');
   $('#aErr').textContent = '';
   if (!email || pass.length < 6) return ($('#aErr').textContent = 'Email/username aur kam az kam 6 harf ka password likhein');
+  if (authMode === 'up' && (pass.length < 8 || pwScore(pass).n < 2)) return ($('#aErr').textContent = 'Password kamzor hai: 8+ harf, harf aur number mila kar likhein');
   if (authMode === 'up' && !email.includes('@')) return ($('#aErr').textContent = 'Sahi email likhein');
   if (authMode === 'up' && !name) return ($('#aErr').textContent = 'Apna naam likhein');
   const studio = authMode === 'up' ? $('#aStudio').value.trim() : '';
@@ -1376,6 +1406,35 @@ $('#btnAuth').onclick = async () => {
   const el = $('#' + id); if (el) el.addEventListener('keydown', e => { if (e.key === 'Enter') $('#btnAuth').click(); });
 });
 
+/* password aankh + strength meter */
+attachPw($('#aPass'), true);
+let uhT = 0;
+function userHint(inpId, hintId) {
+  const inp = $('#' + inpId), box = $('#' + hintId); if (!inp || !box) return;
+  const run = async () => {
+    const u = cleanUser(inp.value);
+    if (!u) { box.className = 'uhint hidden'; box.textContent = ''; return; }
+    if (!ctx.store || !ctx.store.usernameFree) return;
+    const mine = lsGet('me_username', '');
+    let free = true; try { free = u === mine || await ctx.store.usernameFree(u); } catch { return; }
+    if (cleanUser(inp.value) !== u) return;
+    if (free) { box.className = 'uhint ok'; box.textContent = '@' + u + ' available hai'; return; }
+    box.className = 'uhint bad'; box.textContent = '@' + u + ' pehle se kisi ne le liya hai';
+    const alt = await suggestUsernames(u, n => ctx.store.usernameFree(n));
+    if (cleanUser(inp.value) !== u) return;
+    if (alt.length) {
+      box.innerHTML = '@' + esc(u) + ' pehle se kisi ne le liya hai. Available:<div class="uchips">' + alt.map(x => `<button type="button" class="uchip" data-uname="${esc(x)}">${esc(x)}</button>`).join('') + '</div>';
+      box.querySelectorAll('[data-uname]').forEach(b => b.onclick = () => { inp.value = b.dataset.uname; run(); });
+    }
+  };
+  inp.addEventListener('input', () => { clearTimeout(uhT); uhT = setTimeout(run, 450); });
+}
+userHint('aUser', 'aUserHint');
+new MutationObserver(() => {
+  document.querySelectorAll('#mbPass:not([data-pw]), .gsm-p:not([data-pw])').forEach(el => attachPw(el, true));
+}).observe(document.body, { childList: true, subtree: true });
+userHint('gsUser', 'gsUserHint');
+
 $('#btnGateLogout').onclick = () => ctx.store && ctx.store.signOut();
 $('#btnGateRefresh').onclick = async () => {
   if (!ctx.me || !ctx.store) return;
@@ -1398,7 +1457,7 @@ function showAuth() {
   try { unsubE(); } catch {} try { unsubN(); } catch {} try { unsubS(); } catch {} try { unsubP(); } catch {}
   unsubE = unsubN = unsubS = unsubP = () => {};
   lsDel('me_user');
-  $('#boot').classList.add('hidden');
+  hideBoot();
   $('#auth').classList.remove('hidden'); $('#gate').classList.add('hidden'); $('#app').classList.add('hidden'); $('#gsetup').classList.add('hidden');
   closeSheet(ctx);
   const LN = Plug('LocalNotifications');
@@ -1406,7 +1465,7 @@ function showAuth() {
 }
 
 function showGate(status) {
-  $('#boot').classList.add('hidden');
+  hideBoot();
   $('#auth').classList.add('hidden'); $('#app').classList.add('hidden'); $('#gsetup').classList.add('hidden');
   $('#gate').classList.remove('hidden');
   $('#gateTitle').textContent = status === 'rejected' ? tr('rejected_title') : tr('pending_title');
@@ -1416,7 +1475,7 @@ function showGate(status) {
 }
 
 function enterWorkspace(u, first = true) {
-  $('#boot').classList.add('hidden');
+  hideBoot();
   $('#auth').classList.add('hidden'); $('#gate').classList.add('hidden'); $('#gsetup').classList.add('hidden'); $('#app').classList.remove('hidden');
   if (first) {
     ctx.team = jget('me_team_' + u.email, []);
@@ -1501,8 +1560,10 @@ function applyEvents(l, u) {
 }
 
 async function loadProfile(u) {
+  let profFail = false;
   try {
-    const p = await ctx.store.getProfile(u.email);
+    let p;
+    try { p = await ctx.store.getProfile(u.email); } catch { await new Promise(r => setTimeout(r, 1500)); p = await ctx.store.getProfile(u.email); }
     if (p) {
       const st = u.email === ADMIN_EMAIL ? 'approved' : (p.status || 'approved');
       lsSet('me_status_' + u.email, st);
@@ -1517,14 +1578,15 @@ async function loadProfile(u) {
         ctx.team = p.team; lsSet('me_team_' + u.email, JSON.stringify(ctx.team));
       }
       if (p.username) lsSet('me_username', p.username);
+      if (p.driveEmail) lsSet('me_gd_hint_' + u.email, p.driveEmail);
       if (p.phone && !lsGet('me_phone')) lsSet('me_phone', p.phone);
       if (p.lang) { setLang(p.lang); applyLangUI(); }
     }
-  } catch { /* offline */ }
+  } catch { profFail = true; }
   if (!ctx.me || ctx.me.email !== u.email) return;
   if (ctx.me.status === 'pending' || ctx.me.status === 'rejected') return;
   setBar(); render();
-  if (!ctx.me.studio) askStudio(async n => { await setStudio(n); setTimeout(maybeAskDrive, 600); }); else setTimeout(maybeAskDrive, 1500);
+  if (!ctx.me.studio && !profFail) askStudio(async n => { await setStudio(n); setTimeout(maybeAskDrive, 600); }); else setTimeout(maybeAskDrive, 1500);
   if (u.email === ADMIN_EMAIL) refreshPendingUsers();
   if (ctx.team.length) syncMembers();
   const prof = { email: u.email, name: u.name }, ph = normPhone(lsGet('me_phone', ''));
@@ -1553,11 +1615,10 @@ async function maybeAskDrive() {
   if (lsGet(k, '') === '1') return;
   lsSet(k, '1');
   const fresh = !(ctx.allEv || []).length;
-  const txt = fresh
-    ? 'Google Drive backup connect karein?<br><span class="muted">Naya phone hai aur pehle backup tha? Wahi Google account chunein, purana data wapas aa jaye ga. Naya account hai to bhi connect kar lein, aap ka data Drive mein safe rahe ga.</span>'
-    : 'Google Drive backup connect karein?<br><span class="muted">Har event ke baad data aap ke Google Drive mein khud save hota rahe ga.</span>';
+  const hint = lsGet('me_gd_hint_' + me.email, '');
+  const txt = hint ? 'Aap ne pehle <b>' + esc(hint) + '</b> se Google Drive backup connect kiya tha. Dobara connect karein?<br><span class="muted">Wahi Google account chunein.</span>' : 'Google Drive backup connect karein?<br><span class="muted">' + (fresh ? 'Pehle ka backup ho to wahi Google account chunein, data wapas aa jaye ga.' : 'Har event ke baad data aap ke Google Drive mein save hota rahe ga.') + '</span>';
   if (!(await ask(txt, 'Connect karein', 'Baad mein'))) return;
-  if (await driveConnect(ctx)) { await driveRestoreFlow(true); showSettings(ctx); }
+  if (await driveConnect(ctx)) { try { ctx.store.saveProfile({ email: me.email, name: me.name, driveEmail: driveEmail(me) }).catch(() => {}); } catch { /* ignore */ } await driveRestoreFlow(true); showSettings(ctx); }
 }
 
 function connect(u) {
@@ -1616,7 +1677,7 @@ async function onUser(u) {
 }
 
 function onUser2(u) {
-  $('#boot').classList.add('hidden');
+  hideBoot();
   if (!u) return showAuth();
   showUser(u);
   if (ctx.me && (ctx.me.status === 'pending' || ctx.me.status === 'rejected')) {
@@ -1643,13 +1704,13 @@ let gsU = null;
 function gsRow() {
   const d = document.createElement('div');
   d.className = 'gs-row';
-  d.innerHTML = `<input class="gsm-n" placeholder="Member ka naam"><input class="gsm-u" autocapitalize="none" placeholder="username"><input class="gsm-p" type="text" placeholder="password (6+ harf)"><button type="button" class="icon-btn gsm-x" aria-label="Hatao">${ic('close')}</button>`;
+  d.innerHTML = `<input class="gsm-n" placeholder="Member ka naam"><input class="gsm-u" autocapitalize="none" placeholder="username"><input class="gsm-p" type="password" placeholder="password (8+ harf)"><button type="button" class="icon-btn gsm-x" aria-label="Hatao">${ic('close')}</button>`;
   d.querySelector('.gsm-x').onclick = () => d.remove();
   $('#gsTeam').appendChild(d);
 }
 function showGSetup(u) {
   gsU = u;
-  $('#boot').classList.add('hidden');
+  hideBoot();
   ['#auth', '#gate', '#app'].forEach(s => $(s).classList.add('hidden'));
   $('#gsetup').classList.remove('hidden');
   $('#gsEmail').textContent = u.email;
@@ -1670,7 +1731,7 @@ $('#gsGo').onclick = async () => {
   })).filter(m => m.name || m.username || m.pass);
   const seen = new Set([uname]);
   for (const m of rows) {
-    if (!m.name || !m.username || m.pass.length < 6) return err('Har member ka naam, username (a-z, 0-9) aur 6+ harf ka password likhein');
+    if (!m.name || !m.username || m.pass.length < 8 || pwScore(m.pass).n < 2) return err('Har member ka naam, username (a-z, 0-9) aur mazboot password (8+ harf, harf+number) likhein');
     if (seen.has(m.username)) return err('Username dohra hai: ' + m.username);
     seen.add(m.username);
   }
@@ -1735,7 +1796,7 @@ $('#btnGoogle').onclick = async () => {
   try { applyTheme(); hydrate(); applyLangUI(); } catch { /* ignore */ }
   try {
     const cu = firebaseConfig ? jget('me_user', null) : null;
-    if (cu && cu.email) { showUser(cu); $('#boot').classList.add('hidden'); }
+    if (cu && cu.email) { showUser(cu); hideBoot(); }
   } catch { /* corrupt cache */ }
   setTimeout(() => { const b = $('#boot'); if (b) b.classList.add('hidden'); }, 4500);
   try { ctx.store = firebaseConfig ? await firebaseStore() : localStore(); }
@@ -1754,7 +1815,11 @@ $('#btnGoogle').onclick = async () => {
     App.addListener('backButton', () => {
       const dl = $('#dlg');
       if (!dl.classList.contains('hidden')) { const c = dl.querySelector('[data-d="0"]'); if (c) c.click(); return; }
-      if (sheetOpen()) return closeSheet(ctx);
+      if (sheetOpen()) {
+        if (document.querySelector('#sheetBody [data-act="setback"]')) return showSettings(ctx, '');
+        if (document.querySelector('#sheetBody .setmenu')) ctx.retSet = false;
+        return closeSheet(ctx);
+      }
       if (ctx.me && ctx.view !== 'dash') return setView('dash');
       if (App.exitApp) App.exitApp();
     });

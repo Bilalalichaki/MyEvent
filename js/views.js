@@ -2,7 +2,7 @@ import { MONTHS, MS, esc, fmtDate, fmtStamp, ic, rs, shortDate, t12, telNum, int
 import { ADMIN_EMAIL, tr } from './i18n.js';
 import {
   VERB, attending, canPhase, countdown, crewOf, crossOutDue, crossOutTotal,
-  hay, hireDue, hiresOf, incomeDue, incomeTotal, isIn, isMine, isOut, isPaid,
+  hay, hireDue, hiresOf, incomeDue, incomeGot, incomeTotal, isIn, isMine, isOut, isPaid,
   isPersonal, isStudioPartner, isTeam, isUp, live, nameOf, payOK, pendingIn,
   phaseOf, sortDesc, sortUp, split, studioOf, svcOf, titleOf
 } from './model.js';
@@ -105,7 +105,7 @@ export function evItem(e, i = 0, acts = false, past = false, ctx = {}) {
   return `<div class="item k-${e.kind}${past || off ? ' past' : ''}${ph === 'hold' ? ' hold' : ''}" style="--i:${Math.min(i, 8)}" data-open="${e.id}">
     <div class="lead">${lead}</div>
     <div class="ibody">
-      <div class="t">${esc(titleOf(e))}</div>
+      ${(crew.length && !incoming) ? `<div class="t">${esc(crew.join(', '))}</div><div class="t2">${ic('camera', 's')}${esc(titleOf(e))}</div>` : `<div class="t">${esc(titleOf(e))}</div>`}
       ${studioTag(e, me)}
       ${meta.length ? `<div class="m">${meta.join('')}</div>` : ''}
       ${chips.length ? `<div class="chips">${chips.join('')}</div>` : ''}
@@ -192,18 +192,44 @@ export function statItems(k, events, me, team) {
 }
 
 function payDueHtml(events, me, team) {
-  const L = events
-    .filter(e => isStudioPartner(e, me, team) && live(e) && phaseOf(e) !== 'hold' && payOK(e) && incomeDue(e, me, team) > 0)
-    .sort((a, b) => (a.date < b.date ? -1 : 1));
-  if (!L.length) return '';
+  const base = events.filter(e => isStudioPartner(e, me, team) && live(e) && phaseOf(e) !== 'hold' && payOK(e) && (e.kind === 'received' || e.kind === 'personal'));
+  const L = base.filter(e => incomeDue(e, me, team) > 0).sort((a, b) => (a.date < b.date ? -1 : 1));
+  const R = base.filter(e => !incomeTotal(e) && !e.paid && !incomeGot(e, me, team)).sort((a, b) => (a.date < b.date ? -1 : 1));
+  if (!L.length && !R.length) return '';
+  const tgt = e => e.kind === 'received' ? 'studio_in' : 'client';
   return `<div class="payd">
     <div class="pdh">${ic('money', 's')}<b>Baqi Payment (Due)</b><span>${rs(L.reduce((x, e) => x + incomeDue(e, me, team), 0))}</span></div>
     ${L.slice(0, 4).map(e => `<div class="pdr" data-open="${e.id}">
       <div><b>${esc(titleOf(e))}</b><small>${esc(studioOf(e) || e.client || '')} · ${shortDate(e.date)}</small></div>
       <span class="pa">${rs(incomeDue(e, me, team))}</span>
-      <button class="btn-s fill" data-payadd="${e.id}|${e.kind === 'received' ? 'studio_in' : 'client'}|0">+ Pay</button>
+      <button class="btn-s fill" data-payadd="${e.id}|${tgt(e)}|0">Payment Mili</button>
     </div>`).join('')}
     ${L.length > 4 ? `<div class="pdm" data-v="khata">+${L.length - 4} aur · Khata mein dekhein</div>` : ''}
+    ${R.slice(0, 3).map(e => `<div class="pdr" data-open="${e.id}">
+      <div><b>${esc(titleOf(e))}</b><small>${esc(studioOf(e) || e.client || '')} · ${shortDate(e.date)} · Rate likha nahi</small></div>
+      <span class="pa" style="color:var(--warn,#b45309)">Rate?</span>
+      <button class="btn-s tonal" data-open="${e.id}">Rate likhein</button>
+    </div>`).join('')}
+  </div>`;
+}
+
+function hisabHtml(ctx) {
+  const { events, studios, me, team } = ctx;
+  const T = [['all', 'Sab'], ['client', 'Client'], ['studio', 'Studio'], ['hire', 'Hire']];
+  const k = ctx.dashKt || 'all';
+  const L = khCat(k, events, studios, me, team);
+  const recv = L.reduce((s, o) => s + o.st.recv, 0), owe = L.reduce((s, o) => s + o.st.owe, 0);
+  const upR = L.reduce((s, o) => s + o.st.upRecv, 0), upO = L.reduce((s, o) => s + o.st.upOwe, 0);
+  const top = L.filter(o => o.st.recv > 0 || o.st.owe > 0).slice(0, 4);
+  return `<div class="money hisab">
+    <div class="mh">${ic('wallet', 's')}<span>Hisab</span><button class="link" data-v="khata">${tr('nav_khata')} &rarr;</button></div>
+    <div class="seg dkt">${T.map(([x, l]) => `<button type="button" data-dkt="${x}" class="${k === x ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="mg two">
+      <div><b style="color:var(--warn)">${rs(recv)}</b><span>Milna baqi</span></div>
+      <div><b style="color:var(--bad)">${rs(owe)}</b><span>Dena baqi</span></div>
+    </div>
+    ${(upR || upO) ? `<div class="hint" style="margin:6px 2px 0">Aane wale events ke baad: ${upR ? 'Milna ' + rs(upR) : ''}${upR && upO ? ' · ' : ''}${upO ? 'Dena ' + rs(upO) : ''}</div>` : ''}
+    ${top.length ? `<div class="hsl">${top.map(o => `<button type="button" class="hsr" data-kh="${esc(o.key)}"><span class="hsn">${esc(o.name)}</span><span class="hsa ${o.st.owe > 0 && !o.st.recv ? 'bad' : ''}">${o.st.recv > 0 ? 'Milna ' + rs(o.st.recv) : ''}${o.st.recv > 0 && o.st.owe > 0 ? ' · ' : ''}${o.st.owe > 0 ? 'Dena ' + rs(o.st.owe) : ''}</span></button>`).join('')}</div>` : '<div class="hint" style="margin:8px 2px 0">Koi baqi hisab nahi</div>'}
   </div>`;
 }
 
@@ -245,14 +271,7 @@ export function rDash(ctx) {
       <div class="h-m">${fmtDate(nx.date)}${nx.start ? ' · ' + t12(nx.start) : ''}${nx.venue ? ' · ' + esc(nx.venue) : ''}</div>
     </div>` : ''}
     ${upcoming7Html(ctx)}
-    <div class="money" data-v="khata">
-      <div class="mh">${ic('wallet', 's')}<span>${tr('kh_hero_lbl')}</span><span class="link">${tr('nav_khata')} &rarr;</span></div>
-      <div class="mg">
-        <div><b style="color:var(--warn)">${rs(kb.studioRecv)}</b><span>${tr('kh_studio_recv')}</span></div>
-        <div><b style="color:var(--primary)">${rs(kb.clientRecv)}</b><span>${tr('kh_client_rem')}</span></div>
-        <div><b style="color:var(--bad)">${rs(kb.hireOwe)}</b><span>${tr('kh_hire_owe')}</span></div>
-      </div>
-    </div>
+    ${hisabHtml(ctx)}
     ${holds.length ? sec('Hold par Dates (Partners Alert)', holds.length > 3 ? '<button class="link" data-v="cross" data-cf="hold">Sab dekho</button>' : '') + list(holds.slice(0, 3), true, ctx) : ''}
     ${sec('Active Crossing (Jahan Jana Hai)', inc.length > 4 ? '<button class="link" data-v="cross">Sab dekho</button>' : '')}
     ${inc.length ? list(inc.slice(0, 4), true, ctx) : empty('swap', 'Abhi koi crossing nahi aayi')}`;
@@ -281,7 +300,7 @@ export function rCross(ctx) {
   const out = events.filter(e => isOut(e, me, team) && live(e)).length;
   const hd = events.filter(e => phaseOf(e) === 'hold' && live(e) && isUp(e)).length;
   const b = (k, l, n) => `<button data-cf="${k}" class="${crossF === k ? 'on' : ''}">${l} (${n})</button>`;
-  return `<div class="seg">${b('in', tr('tab_mili'), inn)}${b('out', tr('tab_di'), out)}${b('hold', tr('tab_hold'), hd)}${b('all', tr('tab_all'), inn + out)}</div>
+  return `<div class="seg">${b('all', tr('tab_all'), inn + out)}${b('in', tr('tab_mili'), inn)}${b('out', tr('tab_di'), out)}${b('hold', tr('tab_hold'), hd)}</div>
     ${searchBar(qs.cross, 'Studio, event ya jagah dhoondein')}
     <div id="lst">${crossList(ctx)}</div>`;
 }
@@ -315,7 +334,8 @@ export function rCal(ctx) {
     const k = ymd(new Date(y, m, d)), l = events.filter(e => e.date === k && live(e));
     const hasHold = l.some(e => phaseOf(e) === 'hold');
     const hasGiven = l.some(e => e.kind === 'given');
-    const cls = l.length ? (hasHold ? ' busy mix' : hasGiven ? ' busy outd' : ' busy') : '';
+    const hasHire = l.some(e => hiresOf(e).length);
+    const cls = l.length ? (hasHold ? ' busy mix' : hasGiven ? ' busy outd' : hasHire ? ' busy hired' : ' busy') : '';
     cells += `<button class="day${cls}${k === t ? ' today' : ''}${k === calSel ? ' sel' : ''}" data-day="${k}">${d}</button>`;
   }
   const sel = calSel ? sortUp(events.filter(e => e.date === calSel && live(e))) : [];
@@ -337,6 +357,7 @@ export function rCal(ctx) {
         <span><i style="background:var(--primary)"></i>Pakki</span>
         <span><i style="background:var(--warn)"></i>Hold</span>
         <span><i style="background:var(--out)"></i>Maine Di</span>
+        <span><i style="background:#0ea5e9"></i>Hire</span>
       </div>
       <div class="swipehint">Mahina badalne ke liye swipe karein · Tareekh tap karke event add karein</div>
     </div>
@@ -360,6 +381,9 @@ function khRight(st) {
     p.push(`<span class="kl">Rate baqi</span><b class="warn">${st.pend} event</b>`);
   } else {
     p.push(`<span class="kl">Hisab</span><b class="ok">Saaf</b>`);
+  }
+  if (st.upRecv > 0 || st.upOwe > 0) {
+    p.push(`<small class="ks">Aane wala: ${st.upRecv > 0 ? 'Milna ' + rs(st.upRecv) : ''}${st.upRecv > 0 && st.upOwe > 0 ? ' · ' : ''}${st.upOwe > 0 ? 'Dena ' + rs(st.upOwe) : ''}</small>`);
   }
   return p.join('');
 }

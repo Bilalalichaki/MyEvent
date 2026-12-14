@@ -1,30 +1,49 @@
 """App icon banata hai (assets/ folder mein). Android build ke waqt chalta hai."""
-import os
+import math,sys,os
 from PIL import Image, ImageDraw
+SS=2
+def grad(n,c1,c2,c3):
+    im=Image.new('RGB',(n,n)); px=im.load()
+    for y in range(n):
+        for x in range(n):
+            t=(x*0.3+y*0.7)/n
+            a,b,u=(c1,c2,t/0.7) if t<0.7 else (c2,c3,(t-0.7)/0.3)
+            px[x,y]=tuple(int(a[i]+(b[i]-a[i])*u) for i in range(3))
+    return im
+def mark(n, R, r, w, color=(255,255,255,255), hole=(0,0,0,0)):
+    """returns RGBA layer of aperture mark on n x n"""
+    m=Image.new('L',(n,n),0); d=ImageDraw.Draw(m); c=n/2
+    d.ellipse((c-R,c-R,c+R,c+R),fill=255)
+    cut=Image.new('L',(n,n),0); cd=ImageDraw.Draw(cut)
+    L=math.sqrt(R*R-r*r)
+    for k in range(6):
+        t=math.radians(k*60-90)
+        tx,ty=c+r*math.cos(t),c+r*math.sin(t)
+        dx,dy=-math.sin(t),math.cos(t)   # tangent dir
+        ex,ey=tx+dx*(L+4),ty+dy*(L+4)
+        nx,ny=math.cos(t)*w/2,math.sin(t)*w/2
+        cd.polygon([(tx+nx,ty+ny),(ex+nx,ey+ny),(ex-nx,ey-ny),(tx-nx,ty-ny)],fill=255)
+    # central hexagon hole
+    pts=[(c+((r+w/2)*1.0)*math.cos(math.radians(k*60-60+0)) / math.cos(math.radians(30)) * 1,
+          c+((r+w/2)*1.0)*math.sin(math.radians(k*60-60)) / math.cos(math.radians(30))) for k in range(6)]
+    cd.polygon(pts,fill=255)
+    from PIL import ImageChops
+    m=ImageChops.subtract(m,cut)
+    out=Image.new('RGBA',(n,n),(0,0,0,0)); out.paste(color,(0,0),m)
+    return out
+def build(S=1024):
+    n=S*SS
+    fg=mark(n,int(250*SS*S/1024),int(80*SS*S/1024),int(26*SS*S/1024))
+    return fg
 
-S = 1024
-TEAL = (15, 118, 110, 255)
-WHITE = (255, 255, 255, 255)
-SOFT = (204, 251, 241, 255)
-
-os.makedirs('assets', exist_ok=True)
-
-bg = Image.new('RGBA', (S, S), TEAL)
-bg.save('assets/icon-background.png')
-
-fg = Image.new('RGBA', (S, S), (0, 0, 0, 0))
-d = ImageDraw.Draw(fg)
-x0, y0, x1, y1 = 290, 320, 734, 744
-d.rounded_rectangle((x0, y0, x1, y1), radius=72, fill=WHITE)
-d.rounded_rectangle((x0, y0, x1, y0 + 130), radius=72, fill=SOFT)
-d.rectangle((x0, y0 + 70, x1, y0 + 130), fill=SOFT)
-for cx in (410, 614):
-    d.rounded_rectangle((cx - 24, 268, cx + 24, 380), radius=24, fill=WHITE)
-pts = [(408, 575), (480, 647), (620, 490)]
-d.line(pts, fill=TEAL, width=58, joint='curve')
-for p in (pts[0], pts[-1]):
-    d.ellipse((p[0] - 29, p[1] - 29, p[0] + 29, p[1] + 29), fill=TEAL)
-fg.save('assets/icon-foreground.png')
-
-Image.alpha_composite(bg, fg).save('assets/icon-only.png')
+os.makedirs('assets',exist_ok=True)
+n=1024*SS
+fg=build()
+# adaptive icon safe zone: thora chhota
+fgs=fg.resize((n*3//4,n*3//4),Image.LANCZOS)
+fgl=Image.new('RGBA',(n,n),(0,0,0,0)); fgl.paste(fgs,((n-n*3//4)//2,)*2,fgs)
+bg=grad(512,(4,47,46),(15,150,136),(110,231,214)).resize((n,n),Image.LANCZOS).convert('RGBA')
+bg.resize((1024,1024),Image.LANCZOS).save('assets/icon-background.png')
+fgl.resize((1024,1024),Image.LANCZOS).save('assets/icon-foreground.png')
+Image.alpha_composite(bg,fg).resize((1024,1024),Image.LANCZOS).save('assets/icon-only.png')
 print('icon ready')
