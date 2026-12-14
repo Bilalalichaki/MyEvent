@@ -286,7 +286,7 @@ async function driveUpload(me, token, json) {
     lsDel(gk(me, 'file'));
   }
   const form = new FormData();
-  form.append('metadata', new Blob([JSON.stringify({ name, mimeType: 'application/json' })], { type: 'application/json' }));
+  form.append('metadata', new Blob([JSON.stringify({ name, mimeType: 'application/json', parents: ['appDataFolder'] })], { type: 'application/json' }));
   form.append('file', new Blob([json], { type: 'application/json' }));
   const r = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', { method: 'POST', headers: H, body: form });
   if (!r.ok) throw new Error(r.status === 403 ? 'Drive API band hai (Google Cloud mein enable karein)' : 'Drive upload nahi hua (' + r.status + ')');
@@ -340,7 +340,7 @@ export async function driveFindBackup(ctx) {
   const token = await driveToken(ctx.me, !driveEmail(ctx.me));
   if (!token) return null;
   const q = encodeURIComponent("name contains 'MyEvent-Backup' and trashed=false");
-  const r = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime%20desc&pageSize=5&fields=files(id,name,modifiedTime)`, { headers: { Authorization: 'Bearer ' + token } });
+  const r = await fetch(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&orderBy=modifiedTime%20desc&pageSize=5&fields=files(id,name,modifiedTime)`, { headers: { Authorization: 'Bearer ' + token } });
   if (!r.ok) throw new Error(r.status === 403 ? 'Drive API band hai' : 'Drive search nahi hua (' + r.status + ')');
   const f = ((await r.json()).files || [])[0];
   return f ? { ...f, token } : null;
