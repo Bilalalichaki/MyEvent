@@ -105,7 +105,7 @@ export function evItem(e, i = 0, acts = false, past = false, ctx = {}) {
   return `<div class="item k-${e.kind}${past || off ? ' past' : ''}${ph === 'hold' ? ' hold' : ''}" style="--i:${Math.min(i, 8)}" data-open="${e.id}">
     <div class="lead">${lead}</div>
     <div class="ibody">
-      <div class="t">${esc(titleOf(e))}</div>
+      ${(crew.length && !incoming) ? `<div class="t">${esc(crew.join(', '))}</div><div class="t2">${ic('camera', 's')}${esc(titleOf(e))}</div>` : `<div class="t">${esc(titleOf(e))}</div>`}
       ${studioTag(e, me)}
       ${meta.length ? `<div class="m">${meta.join('')}</div>` : ''}
       ${chips.length ? `<div class="chips">${chips.join('')}</div>` : ''}
@@ -300,7 +300,7 @@ export function rCross(ctx) {
   const out = events.filter(e => isOut(e, me, team) && live(e)).length;
   const hd = events.filter(e => phaseOf(e) === 'hold' && live(e) && isUp(e)).length;
   const b = (k, l, n) => `<button data-cf="${k}" class="${crossF === k ? 'on' : ''}">${l} (${n})</button>`;
-  return `<div class="seg">${b('in', tr('tab_mili'), inn)}${b('out', tr('tab_di'), out)}${b('hold', tr('tab_hold'), hd)}${b('all', tr('tab_all'), inn + out)}</div>
+  return `<div class="seg">${b('all', tr('tab_all'), inn + out)}${b('in', tr('tab_mili'), inn)}${b('out', tr('tab_di'), out)}${b('hold', tr('tab_hold'), hd)}</div>
     ${searchBar(qs.cross, 'Studio, event ya jagah dhoondein')}
     <div id="lst">${crossList(ctx)}</div>`;
 }
@@ -334,7 +334,8 @@ export function rCal(ctx) {
     const k = ymd(new Date(y, m, d)), l = events.filter(e => e.date === k && live(e));
     const hasHold = l.some(e => phaseOf(e) === 'hold');
     const hasGiven = l.some(e => e.kind === 'given');
-    const cls = l.length ? (hasHold ? ' busy mix' : hasGiven ? ' busy outd' : ' busy') : '';
+    const hasHire = l.some(e => hiresOf(e).length);
+    const cls = l.length ? (hasHold ? ' busy mix' : hasGiven ? ' busy outd' : hasHire ? ' busy hired' : ' busy') : '';
     cells += `<button class="day${cls}${k === t ? ' today' : ''}${k === calSel ? ' sel' : ''}" data-day="${k}">${d}</button>`;
   }
   const sel = calSel ? sortUp(events.filter(e => e.date === calSel && live(e))) : [];
@@ -356,6 +357,7 @@ export function rCal(ctx) {
         <span><i style="background:var(--primary)"></i>Pakki</span>
         <span><i style="background:var(--warn)"></i>Hold</span>
         <span><i style="background:var(--out)"></i>Maine Di</span>
+        <span><i style="background:#0ea5e9"></i>Hire</span>
       </div>
       <div class="swipehint">Mahina badalne ke liye swipe karein · Tareekh tap karke event add karein</div>
     </div>

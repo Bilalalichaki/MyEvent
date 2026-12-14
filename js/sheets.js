@@ -322,7 +322,7 @@ export function happenedBar(e, ctx) {
 
 function personBlock(o, own) {
   const A = own ? '' : 'disabled';
-  const W = own ? `data-who="${o.email || ''}|${o.phone}|${o.hint}"` : '';
+  const W = '';
   return `<div class="ac-wrap">
       ${fld(o.name, o.nameLabel, o.vName, `placeholder="${o.ph || ''}" autocomplete="off" ${own ? `data-acinput="${o.name}"` : ''} ${A}`)}
       ${own && o.rolePref ? `<div class="ac-drop hidden" data-ac="${o.name}" data-pid="${o.phone}" data-role="${o.rolePref}"></div>` : ''}
@@ -332,8 +332,6 @@ function personBlock(o, own) {
       ${fld(o.phone, 'Phone number (number likh kar bhi search karein)', o.vPhone, `type="tel" inputmode="tel" placeholder="03xx xxxxxxx" autocomplete="off" ${own ? `data-acinput="${o.phone}"` : ''} ${A} ${W}`)}
       ${own && o.rolePref ? `<div class="ac-drop hidden" data-ac="${o.phone}" data-nid="${o.name}" data-pid="${o.phone}" data-role="${o.rolePref}"></div>` : ''}
     </div>
-    ${o.email ? `<div id="inviteeWrap" class="${o.hideEmail ? 'hidden' : ''}">${fld(o.email, 'Studio ka Username / Email (agar MyEvent use karte hain)', o.vEmail, `type="text" inputmode="email" autocapitalize="none" placeholder="@studio, email ya phone (zaroori nahi)" ${A} ${W}`)}</div>` : ''}
-    <div class="who hidden" id="who_${o.hint}"></div>
     <p class="hint" id="${o.hint}"></p>`;
 }
 
@@ -843,7 +841,7 @@ export function showSettings(ctx, page) {
       </div>
       <div class="setmenu">${PAGES.map(([k, l, i]) => `<button type="button" class="setrow" data-act="setpage" data-pg="${k}"><span>${ic(i, 's')}${l}</span><em>›</em></button>`).join('')}</div>
       <button class="btn-del" data-act="logout">${tr('logout')}</button>
-      <div class="brandft"><div class="bf-mark">${ic('aperture')}</div><b>BilDevTech</b><small>Bilal Developer Tech</small><small>&copy; 2026 BilDevTech&reg; &middot; Sab haqooq mehfooz</small><small class="bf-v">MyEvent Studio Pro 3.3 &middot; Build ${window.APP_BUILD || 0}${ctx.store && ctx.store.mode === 'demo' ? ' &middot; Demo' : ''}</small></div>`;
+      <div class="brandft"><div class="bf-mark">${ic('aperture')}</div><b>BilDevTech</b><small>Bilal Developer Tech</small><small>&copy; 2026 BilDevTech&reg; &middot; Sab haqooq mehfooz</small><small class="bf-v">MyEvent Studio Pro 3.4 &middot; Build ${window.APP_BUILD || 0}${ctx.store && ctx.store.mode === 'demo' ? ' &middot; Demo' : ''}</small></div>`;
   } else if (page === 'acc') {
     body = `
       <div class="prof">
@@ -902,7 +900,7 @@ export function showSettings(ctx, page) {
       ${isOwner(ctx.me) ? `${sec('Google Drive Backup')}
       ${(() => { const ds = driveStatus(ctx.me); return `<div class="dcard" style="margin-top:4px"><div class="drow"><span>Google Drive</span><b style="color:${ds.email ? 'var(--ok)' : 'var(--warn)'}">${ds.email ? 'Connected' : 'Connect nahi'}</b></div>${ds.email ? `<div class="drow"><span>Account</span><b>${esc(ds.email)}</b></div>` : ''}${ds.last ? `<div class="drow"><span>Aakhri Drive Backup</span><b>${fmtStamp(ds.last)}</b></div>` : ''}${ds.err ? `<div class="drow"><span>Masla</span><b style="color:var(--bad)">${esc(ds.err)}</b></div>` : ''}<div class="drow"><span>Records</span><b>${(ctx.allEv || []).length} events · ${(ctx.studios || []).length} contacts</b></div></div>
       <p class="hint">Event, crossing ya date add/edit karte hi backup aap ke chune hue Google account ke Drive mein khud save ho jata hai. Sirf studio owner ko ye dikhta hai.</p>
-      <button class="btn" data-act="drvconnect" ${driveNative() ? '' : 'disabled'}>${ic('download', 's')} ${ds.email ? 'Dosra Google Account Chunein' : 'Google Account Chunein (Drive)'}</button>
+      <button class="btn-tonal gbtn-sm" data-act="drvconnect" ${driveNative() ? '' : 'disabled'}><svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.2 5.5-4.7 7.2l7.6 5.9c4.4-4.1 6.9-10.2 6.9-17.6z"/><path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 010-9.4l-7.9-6.1a24 24 0 000 21.6l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.6-5.9c-2.1 1.4-4.9 2.3-8.3 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg> ${ds.email ? 'Dosra Google Account' : 'Google Account Connect Karo'}</button>
       ${ds.email ? '<div class="two" style="margin-top:8px"><button class="btn-tonal" style="margin-top:0" data-act="drvnow">Abhi Backup Karo</button><button class="btn-tonal bad" style="margin-top:0" data-act="drvoff">Disconnect</button></div>' : ''}
       <button class="btn-tonal" data-act="drvrestore" style="margin-top:8px" ${driveNative() ? '' : 'disabled'}>Drive Se Purana Data Restore Karo</button>`; })()}` : ''}
 `;

@@ -38,6 +38,7 @@ export function localStore() {
       set('me_session', email);
       authCb({ email, name: u.name });
     },
+    async resetPassword() { throw new Error('Password reset sirf online app mein chalta hai'); },
     async signOut() { localStorage.removeItem('me_session'); authCb(null); },
     async saveCred(email, c) { const m = get('me_creds', {}); m[email] = c; set('me_creds', m); },
     async getCred(email) { return get('me_creds', {})[email] || null; },
@@ -178,6 +179,14 @@ export async function firebaseStore() {
         email = t.data().email;
       }
       await A.signInWithEmailAndPassword(auth, email, pass);
+    },
+    async resetPassword(email) {
+      if (!email.includes('@')) {
+        const t = await F.getDoc(F.doc(db, 'usernames', email.replace(/^@/, '')));
+        if (t.exists()) email = t.data().email; else return;
+      }
+      if (/@member\.myevent\.app$/i.test(email)) { const er = new Error('member'); er.code = 'member'; throw er; }
+      try { await A.sendPasswordResetEmail(auth, email); } catch (er) { if (er.code !== 'auth/user-not-found') throw er; }
     },
     async signOut() { await A.signOut(auth); },
     async saveCred() { /* password ab server par save nahi hota (sirf owner ke phone par) */ },
