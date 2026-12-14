@@ -1,0 +1,977 @@
+import { KHI_VENUES, overpassVenues, nominatimVenues, photonVenues, fuzzyPick } from './venues.js';
+import {
+  CHECKS, KINDS, PAY_METHODS, TYPES, ask, esc, findNum, fmtDate, fmtStamp,
+  haptic, ic, intl, lsGet, normPhone, rs, shortDate, t12, telNum, today
+} from './utils.js';
+import { ADMIN_EMAIL, getLang, tr } from './i18n.js';
+import { driveNative, driveStatus, isOwner } from './backup.js';
+import {
+  VERB, canDelete, canEdit, canPhase, clientPhoneOf, crewClashes, crossOutDue,
+  crossOutPaid, crossOutTotal, hireDue, hirePaid, hiresOf, incomeDue, incomeGot,
+  incomeTotal, isMine, isPaid, isStudioPartner, live, nameOf, payOK, payTx,
+  pendingIn, phaseOf, sortDesc, studioOf, svcOf, titleOf
+} from './model.js';
+import {
+  ACCP, KROLE, acct, formatKhataStatement, khataData, partySuggestions,
+  recentVenues, sixMonthSeries, ymOf
+} from './ledger.js';
+import { REM_PRE, latestUpdate, notifDiagnostics, remLbl, remList } from './native.js';
+import { empty, evItem, sec } from './views.js';
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const MS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const DAY30 = 30 * 864e5;
+const SVC = [['photo', 'Photo'], ['video', 'Video'], ['drone', 'Drone']];
+const GEN = [['male', 'Male'], ['female', 'Female']];
+
+const $ = s => document.querySelector(s);
+const val = (id, d = '') => { const el = $('#' + id); return el ? el.value.trim() : d; };
+const num = v => Math.max(0, parseInt(String(v || '').replace(/[^\d]/g, ''), 10) || 0);
+const fld = (id, label, v, attrs = '') => `<label class="f"><span>${label}</span><input id="${id}" value="${esc(v)}" ${attrs}></label>`;
+const ckb = (attrs, label, on) => `<label class="ck sm"><input type="checkbox" ${attrs} ${on ? 'checked' : ''}><span>${label}</span></label>`;
+export const closeBtn = `<button class="icon-btn" data-act="close" aria-label="Band karo">${ic('close')}</button>`;
+const avatarOf = (n, cls = 'sm') => `<span class="avatar ${cls}">${esc(String(n || '?').trim().charAt(0).toUpperCase())}</span>`;
+
+/* ================= Sheet Core ================= */
+let shTimer = 0;
+export function openSheet(html, cls = '') {
+  clearTimeout(shTimer);
+  const s = $('#sheet'), b = $('#sheetBody');
+  b.className = 'sheet ' + cls;
+  b.innerHTML = `<div class="sh-handle"></div>` + html;
+  s.classList.remove('hidden');
+  void s.offsetWidth;
+  s.classList.add('show');
+}
+
+export function closeSheet(ctx) {
+  if (ctx && ctx.retSet && ctx.me) { ctx.retSet = false; return showSettings(ctx, ''); }
+  const s = $('#sheet');
+  s.classList.remove('show');
+  if (ctx) ctx.editing = null;
+  clearTimeout(shTimer);
+  shTimer = setTimeout(() => { s.classList.add('hidden'); $('#sheetBody').innerHTML = ''; }, 240);
+}
+
+export const sheetOpen = () => !$('#sheet').classList.contains('hidden') && $('#sheet').classList.contains('show');
+
+/* ================= Autocomplete Engine ================= */
+export function showAutocomplete(inp, ctx) {
+  const box = document.querySelector(`.ac-drop[data-ac="${inp.id}"]`);
+  if (!box) return;
+  const q = inp.value.trim().toLowerCase();
+  const qDigits = q.replace(/\D/g, '');
+  const rolePref = box.dataset.role || '';
+  const nid = box.dataset.nid || inp.id;
+  const pid = box.dataset.pid || '';
+  const fid = box.dataset.fid || '';
+  const all = partySuggestions(ctx.events, ctx.studios, ctx.me, ctx.team);
+  const matches = all
+    .filter(p => !q || p.name.toLowerCase().includes(q) || (p.phone || '').toLowerCase().includes(q) || (qDigits.length >= 3 && (p.phone || '').replace(/\D/g, '').includes(qDigits)))
+    .sort((a, b) => {
+      const ar = a.roles.includes(rolePref) ? 0 : 1;
+      const br = b.roles.includes(rolePref) ? 0 : 1;
+      return ar - br || b.count - a.count || a.name.localeCompare(b.name);
+    })
+    .slice(0, 6);
+
+  if (!matches.length || (matches.length === 1 && (matches[0].name.toLowerCase() === q || (qDigits.length >= 10 && (matches[0].phone || '').replace(/\D/g, '').endsWith(qDigits))))) {
+    box.innerHTML = '';
+    box.classList.add('hidden');
+    return;
+  }
+  box.classList.remove('hidden');
+  box.innerHTML = matches.map(x => {
+    const tag = x.roles.includes('hired') ? 'Crew' : x.roles.includes('client') ? 'Client' : 'Studio';
+    return `<button type="button" class="ac-opt" data-acpick="${nid}|${pid}|${fid}" data-n="${esc(x.name)}" data-p="${esc(x.phone || '')}" data-f="${x.lastFee || 0}">
+      <div><b>${esc(x.name)}</b><small>${esc(x.phone || 'Number nahi')}${x.lastFee && rolePref === 'hired' ? ' · Rate ' + rs(x.lastFee) : ''}</small></div>
+      <span class="chip">${tag}</span>
+    </button>`;
+  }).join('');
+}
+
+let vT = 0, vReq = 0;
+export function venueSearch(q, ctx, immediate = false) {
+  clearTimeout(vT);
+  const box = $('#vSug'); if (!box) return;
+  const ml = $('#mapLink');
+  if (ml) ml.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q);
+
+  const ql = q.trim().toLowerCase();
+  const local = recentVenues(ctx.events).filter(v => !ql || v.toLowerCase().includes(ql)).slice(0, 3).map(full => ({ full, tag: 'Karachi' }));
+  const built = ql ? KHI_VENUES.filter(v => v.toLowerCase().includes(ql)).slice(0, 4).map(full => ({ full, tag: 'Karachi' })) : [];
+  const similar = ql.length >= 3 ? fuzzyPick(q, [...recentVenues(ctx.events), ...KHI_VENUES]) : [];
+  const renderList = (remote = []) => {
+    const seen = new Set(); const merged = [];
+    [...local, ...built, ...remote, ...similar].forEach(x => { const k = x.full.split(',')[0].trim().toLowerCase(); if (!seen.has(k)) { seen.add(k); merged.push(x); } });
+    const list = merged.slice(0, 8);
+    if (!list.length || (list.length === 1 && list[0].full.toLowerCase() === ql)) {
+      box.innerHTML = ''; box.classList.add('hidden'); return;
+    }
+    box.classList.remove('hidden');
+    box.innerHTML = list.map(x =>
+      `<button type="button" class="ac-opt" data-vfill="${esc(x.full)}"><div><b>${esc(x.full.split(',')[0])}</b><small>${esc(x.full)}</small></div><span class="pinic">${ic('pin', 's')}</span></button>`
+    ).join('');
+  };
+
+  renderList();
+  if (ql.length < 3) return;
+  vT = setTimeout(async () => {
+    const my = ++vReq;
+    const ac = new AbortController(); setTimeout(() => ac.abort(), 9000);
+    const got = await Promise.allSettled([overpassVenues(q, ac.signal), nominatimVenues(q, ac.signal), photonVenues(q, ac.signal)]);
+    if (my !== vReq) return;
+    renderList(got.flatMap(g => g.status === 'fulfilled' ? g.value : []));
+  }, immediate ? 100 : 500);
+}
+
+/* ================= Person / App Lookup ================= */
+const whoCache = new Map();
+export async function whoFind(raw, ctx) {
+  let v = String(raw || '').trim().toLowerCase().replace(/^@/, '');
+  if (!v) return null;
+  if (whoCache.has(v)) return whoCache.get(v);
+  let f = null;
+  try {
+    if (v.includes('@')) f = await ctx.store.findUser({ email: v });
+    else if (/^\+?[\d\s-]{7,}$/.test(v)) f = await ctx.store.findUser({ phone: normPhone(v) });
+    else f = await ctx.store.findUser({ username: v });
+  } catch { f = null; }
+  if (f && ctx.me && f.email === ctx.me.email) f = { ...f, self: true };
+  whoCache.set(v, f);
+  setTimeout(() => whoCache.delete(v), 60000);
+  return f;
+}
+
+export async function whoRefresh(hint, ctx) {
+  const box = $('#who_' + hint); if (!box) return;
+  const inp = document.querySelector(`[data-who$="|${hint}"]`); if (!inp) return;
+  const [eid, pid] = inp.dataset.who.split('|');
+  const ev = (eid && ($('#' + eid) || {}).value || '').trim();
+  const pv = (($('#' + pid) || {}).value || '').trim();
+  const q = ev || (normPhone(pv).length >= 7 ? pv : '');
+  if (!q) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  const f = await whoFind(q, ctx);
+  const cur = (eid && ($('#' + eid) || {}).value || '').trim() || (($('#' + pid) || {}).value || '').trim();
+  if (cur !== q && cur) return;
+  box.classList.remove('hidden');
+  if (f && f.self) { box.className = 'who off'; box.innerHTML = '<span class="avatar sm off">?</span><div><b>Ye aap khud hain</b></div>'; return; }
+  if (f) {
+    const nm = f.name || f.username || f.email;
+    box.className = 'who on';
+    box.innerHTML = `<span class="avatar sm">${esc(nm.trim().charAt(0).toUpperCase())}</span><div><b>${esc(nm)}</b><small>${f.username ? '@' + esc(f.username) + ' · ' : ''}${esc(f.email)}</small></div><span class="tag">MyEvent User</span>`;
+  } else {
+    box.className = 'who off';
+    box.innerHTML = `<span class="avatar sm off">${ic('person', 's')}</span><div><b>App account nahi mila</b><small>Contact khata mein save hoga — Call ya WhatsApp se share karein</small></div>`;
+  }
+}
+
+export const whoAll = ctx => document.querySelectorAll('#sheetBody [data-who]').forEach(el => whoRefresh(el.dataset.who.split('|')[2], ctx));
+
+/* ================= Form Helpers ================= */
+export let FS = { programs: [], hires: [] };
+
+export const progHtml = () => FS.programs.map((p, i) => `<div class="prog pop">
+  <div class="ph"><b>${esc(p.name)}</b><button type="button" class="icon-btn x" data-act="rmprog" data-i="${i}" aria-label="Hatao">${ic('close')}</button></div>
+  <div class="pl">Services</div><div class="pck">${SVC.map(([k, l]) => ckb(`data-pf="${i}|${k}"`, l, p[k])).join('')}</div>
+  <div class="pl">Photographer</div><div class="pck">${GEN.map(([k, l]) => ckb(`data-pf="${i}|${k}"`, l, p[k])).join('')}</div>
+</div>`).join('') || '<p class="hint">Neeche se program chunein ya likh kar Add dabayen (Nikah, Barat, Walima...).</p>';
+
+export function readProgs() {
+  FS.programs = FS.programs.map((p, i) => {
+    const o = { name: p.name };
+    [...SVC, ...GEN].forEach(([k]) => {
+      const el = document.querySelector(`[data-pf="${i}|${k}"]`);
+      o[k] = el ? el.checked : !!p[k];
+    });
+    return o;
+  });
+}
+
+export const drawProgs = () => { const b = $('#progs'); if (b) b.innerHTML = progHtml(); };
+
+export function addProg(name) {
+  name = String(name || '').trim(); if (!name) return;
+  readProgs();
+  if (FS.programs.some(p => p.name.toLowerCase() === name.toLowerCase())) return;
+  FS.programs.push({ name, photo: true, video: false, drone: false, male: false, female: false });
+  drawProgs();
+  const i = $('#fProgIn'); if (i) i.value = '';
+}
+
+export const hireHtml = () => FS.hires.map((h, i) => `<div class="hire pop">
+  <div class="ph"><b>Crew / Hire ${i + 1}</b><button type="button" class="icon-btn x" data-act="rmhire" data-i="${i}" aria-label="Hatao">${ic('close')}</button></div>
+  <div class="ac-wrap">
+    ${fld('hn' + i, 'Naam (likhte hi search hoga)', h.name, `placeholder="Maslan: Waqas Photographer" autocomplete="off" data-acinput="hn${i}"`)}
+    <div class="ac-drop hidden" data-ac="hn${i}" data-pid="hp${i}" data-fid="hf${i}" data-role="hired"></div>
+  </div>
+  <div class="ac-wrap">
+    ${fld('hp' + i, 'Phone number (number likh kar bhi search karein)', h.phone, `type="tel" inputmode="tel" placeholder="03xx xxxxxxx" autocomplete="off" data-acinput="hp${i}"`)}
+    <div class="ac-drop hidden" data-ac="hp${i}" data-nid="hn${i}" data-pid="hp${i}" data-fid="hf${i}" data-role="hired"></div>
+  </div>
+  <button type="button" class="btn-tonal pick" data-pick="hn${i}|hp${i}||hh${i}">${ic('person', 's')}Phone Contacts se chunein</button>
+  <p class="hint" id="hh${i}"></p>
+  <p class="hint warnh hidden" id="hclash${i}"></p>
+  <div class="two">
+    ${fld('hf' + i, 'Agreed Rate / Fee (Rs)', h.fee || '', 'inputmode="numeric" placeholder="0"')}
+    ${fld('ha' + i, 'Advance diya (Rs)', h.advance || '', 'inputmode="numeric" placeholder="0"')}
+  </div>
+  ${ckb(`id="hd${i}"`, 'Poori payment de di (Clear)', h.paid)}
+</div>`).join('') || '<p class="hint">Studio ne event diya aur aap busy hain? Jis ko aage bheja uska naam aur fee yahan likhein. Studio se milna aur is banday ko dena, dono khate alag alag ban jayenge.</p>';
+
+export function readHires() {
+  FS.hires = FS.hires.map((h, i) => ({
+    name: val('hn' + i, h.name),
+    phone: val('hp' + i, h.phone),
+    fee: num(val('hf' + i, h.fee)),
+    advance: num(val('ha' + i, h.advance)),
+    paid: $('#hd' + i) ? $('#hd' + i).checked : !!h.paid
+  }));
+}
+
+export const drawHires = ctx => {
+  const b = $('#hires'); if (b) b.innerHTML = hireHtml();
+  const c = $('#hireCnt'); if (c) c.textContent = FS.hires.length ? FS.hires.length + ' hired' : 'zaroori nahi';
+  if (ctx) checkAllHireClashes(ctx);
+};
+
+export function checkAllHireClashes(ctx) {
+  const date = val('fDate'), start = val('fStart'), end = val('fEnd');
+  const excl = ctx.editing ? ctx.editing.id : '';
+  FS.hires.forEach((h, i) => {
+    const el = $('#hclash' + i); if (!el) return;
+    const nm = val('hn' + i, h.name), ph = val('hp' + i, h.phone);
+    const hits = crewClashes(ctx.events, date, start, end, excl, nm, ph);
+    if (hits.length) {
+      el.classList.remove('hidden');
+      el.innerHTML = `${ic('alert', 's')} ⚠️ <b>${esc(nm)}</b> is tareekh par pehle se booked hai: ${hits.map(x => esc(titleOf(x))).join(', ')}`;
+    } else {
+      el.classList.add('hidden'); el.textContent = '';
+    }
+  });
+}
+
+export function calcRem(ctx) {
+  const t = num(val('fTotal')), a = num(val('fAdvance')), el = $('#fRem');
+  if (el) el.value = (t || a) ? rs(Math.max(0, t - a)) : '';
+  if (ctx && ctx.formKind === 'given') {
+    const ct = num(val('fClientTotal')), mel = $('#fMargin');
+    if (mel) mel.value = ct ? rs(ct - t) : '';
+  }
+}
+
+export function setXK(k, ctx) {
+  ctx.formKind = k;
+  document.querySelectorAll('[data-xk]').forEach(b => b.classList.toggle('on', b.dataset.xk === k));
+  const lab = (id, t) => { const el = $('#' + id); const sp = el && el.closest('label') && el.closest('label').querySelector('span'); if (sp) sp.textContent = t; };
+  lab('fCName', k === 'given' ? 'Third-Party Studio / Banda jis ko di (naam)' : 'Third-Party Studio jis ne crossing di (naam)');
+  lab('fTotal', k === 'given' ? 'Crossing Rate jo dena hai (Rs)' : 'Crossing Rate jo milna hai (Rs)');
+  lab('fAdvance', k === 'given' ? 'Advance jo maine diya (Rs)' : 'Advance mila (Rs)');
+  const t = $('#fPaidT'); if (t) t.textContent = k === 'given' ? 'Maine poori payment de di' : 'Poori payment mil gayi';
+  const invWrap = $('#inviteeWrap'); if (invWrap) invWrap.classList.toggle('hidden', k !== 'given');
+  const outClientWrap = $('#outClientWrap'); if (outClientWrap) outClientWrap.classList.toggle('hidden', k !== 'given');
+  calcRem(ctx);
+}
+
+/* ================= Picker & Event Detail / Form ================= */
+export function showPicker(ctx, presetDate = '') {
+  ctx.editing = null;
+  ctx.presetDate = presetDate;
+  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Naya Event${presetDate ? ' · ' + shortDate(presetDate) : ''}</div></div>
+    <div class="sh-body"><p class="lead-q">Kis type ka event add karna hai?</p>
+      <button class="opt" data-kind="personal"><span class="oi k-personal">${ic('camera')}</span><span class="ot"><b>Apna Event (Client)</b><small>Hum khud organize kar rahe hain — Client Khata auto banega</small></span>${ic('chev')}</button>
+      <button class="opt" data-kind="received"><span class="oi k-received">${ic('inn')}</span><span class="ot"><b>Crossing Mili (Third-Party se)</b><small>Kisi studio ne humein kaam diya — Studio Khata auto banega</small></span>${ic('chev')}</button>
+      <button class="opt" data-kind="given"><span class="oi k-given">${ic('out')}</span><span class="ot"><b>Crossing (Maine Di)</b><small>Busy date par third-party studio ko event diya — Dena/Margin hisab</small></span>${ic('chev')}</button>
+      <button class="opt" data-kind="block"><span class="oi k-block">${ic('hold')}</span><span class="ot"><b>Date Band (Family / Personal)</b><small>Is din event nahi lena — calendar mein band nazar aaye ga</small></span>${ic('chev')}</button>
+    </div>`);
+}
+
+export function showBlock(e, ctx, presetDate = '') {
+  ctx.editing = e || null; ctx.formKind = 'personal';
+  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${e ? 'Date Band' : 'Date Band Karo'}</div><button class="btn-text strong" data-act="saveblock">Save</button></div>
+    <div class="sh-body">
+      <p class="hint" style="margin-top:0">Family plan ya zaati kaam ke liye is din event nahi lena. Is date par naya event lagane se pehle warning aaye gi.</p>
+      ${fld('bDate', 'Tareekh', e ? e.date : (presetDate || today()), 'type="date"')}
+      ${fld('bNote', 'Wajah (maslan: Family plan)', e ? (e.notes || '') : '', 'placeholder="Family plan, shaadi, safar..." autocomplete="off"')}
+      ${e ? `<button class="btn-del" data-act="del">Date khol do (Delete)</button>` : ''}
+    </div>`, '');
+}
+
+export function waReminder(e, nm) {
+  const hire = hiresOf(e).map(h => h.name).filter(Boolean)[0];
+  const lines = [`Assalam o Alaikum${nm ? ' ' + nm : ''},`, 'Event ki yaad dehani:'];
+  if (e.date) lines.push('Tareekh: ' + fmtDate(e.date));
+  lines.push('Waqt: ' + (e.start ? t12(e.start) + (e.end ? ' – ' + t12(e.end) : '') : 'Poora din'));
+  if (e.venue) lines.push('Jagah: ' + e.venue);
+  if (hire && !nm) lines.push('Crew: ' + hire);
+  lines.push('Barae meharbani waqt par pohnchein. Shukriya.');
+  return lines.join('\n');
+}
+
+function quickActs(e) {
+  const rows = [];
+  const addP = (label, n, nm) => {
+    if (!n) return;
+    rows.push(`<div class="qrow"><span>${esc(label)}</span><a class="btn-s tonal" href="tel:${telNum(n)}">${ic('call', 's')}Call</a><button type="button" class="btn-s tonal" data-wa="${esc(n)}" data-wn="${esc(nm || '')}">${ic('chat', 's')}WhatsApp</button></div>`);
+  };
+  addP('Client' + (e.client ? ': ' + e.client.replace(findNum(e.client), '').trim() : ''), clientPhoneOf(e), e.client ? e.client.replace(findNum(e.client), '').trim() : '');
+  addP(e.assigned || 'Crossing Studio', e.assignedPhone, e.assigned);
+  addP(e.fromName ? e.fromName + ' (Studio)' : 'Studio', findNum(e.fromContact || '') || e.fromContact, e.fromName);
+  hiresOf(e).forEach(h => addP(h.name ? h.name + ' (Crew)' : 'Crew', h.phone, h.name));
+  const extra = [];
+  if (e.venue) extra.push(`<a class="btn-s tonal" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(e.venue)}">${ic('pin', 's')}Map</a>`);
+  extra.push(`<button class="btn-s tonal" data-act="share">${ic('share', 's')}Share</button>`);
+  return `<div class="qbox">${rows.join('')}<div class="qrow">${extra.join('')}</div></div>`;
+}
+
+function phaseBar(e, ctx) {
+  const ph = phaseOf(e);
+  if (!canPhase(e, ctx.me, ctx.team) && !(isStudioPartner(e, ctx.me, ctx.team) && ph === 'cancelled')) {
+    return ph === 'hold' ? `<div class="phase hold">${ic('hold')}<div><b>Ye date HOLD par hai</b><small>${e.holdUntil ? shortDate(e.holdUntil) + ' tak. ' : ''}Partners notice: is din doosri booking na lein.</small></div></div>` : '';
+  }
+  if (ph === 'hold') {
+    return `<div class="phase hold">${ic('hold')}<div><b>Date HOLD par hai</b><small>Advance / confirmation ka intezar${e.holdUntil ? ' (' + shortDate(e.holdUntil) + ' tak)' : ''}</small><div class="acts"><button class="btn-s fill" data-ph="confirmed" data-id="${e.id}">Done (Pakka)</button><button class="btn-s tonal" data-ph="cancelled" data-id="${e.id}">Reject</button></div></div></div>`;
+  }
+  if (ph === 'cancelled') {
+    return `<div class="phase off">${ic('close')}<div><b>Ye event cancel / reject hai</b><small>Is tareekh par ab booking nahi.</small>${isStudioPartner(e, ctx.me, ctx.team) ? `<div class="acts"><button class="btn-s tonal" data-ph="confirmed" data-id="${e.id}">Dobara Chalu Karo</button></div>` : ''}</div></div>`;
+  }
+  return `<div class="phase ok">${ic('check')}<div><b>Pakki Booking</b><div class="acts"><button class="btn-s tonal" data-ph="hold" data-id="${e.id}">Hold par dalein</button><button class="btn-s tonal" data-ph="cancelled" data-id="${e.id}">Cancel / Reject</button></div></div></div>`;
+}
+
+export function happenedBar(e, ctx) {
+  if (!ctx.pastQ().some(x => x.id === e.id)) return '';
+  return `<div class="phase hold">${ic('check')}<div><b>Ye event ho gaya?</b><small>Haan chunne par payment khate mein debit hogi. Nahi to Reject ho jaye ga.</small><div class="acts"><button class="btn-s fill" data-hap="yes" data-id="${e.id}">${tr('yes_happened')}</button><button class="btn-s tonal" data-hap="no" data-id="${e.id}">${tr('no_reject')}</button></div></div></div>`;
+}
+
+function personBlock(o, own) {
+  const A = own ? '' : 'disabled';
+  const W = '';
+  return `<div class="ac-wrap">
+      ${fld(o.name, o.nameLabel, o.vName, `placeholder="${o.ph || ''}" autocomplete="off" ${own ? `data-acinput="${o.name}"` : ''} ${A}`)}
+      ${own && o.rolePref ? `<div class="ac-drop hidden" data-ac="${o.name}" data-pid="${o.phone}" data-role="${o.rolePref}"></div>` : ''}
+    </div>
+    ${own ? `<button type="button" class="btn-tonal pick" data-pick="${o.name}|${o.phone}|${o.email || ''}|${o.hint}">${ic('person', 's')}Phone Contacts se chunein</button>` : ''}
+    <div class="ac-wrap">
+      ${fld(o.phone, 'Phone number (number likh kar bhi search karein)', o.vPhone, `type="tel" inputmode="tel" placeholder="03xx xxxxxxx" autocomplete="off" ${own ? `data-acinput="${o.phone}"` : ''} ${A} ${W}`)}
+      ${own && o.rolePref ? `<div class="ac-drop hidden" data-ac="${o.phone}" data-nid="${o.name}" data-pid="${o.phone}" data-role="${o.rolePref}"></div>` : ''}
+    </div>
+    <p class="hint" id="${o.hint}"></p>`;
+}
+
+export function showDetail(e, ctx) {
+  ctx.editing = e; ctx.formKind = e.kind;
+  const incoming = ctx.me && e.inviteeEmail === ctx.me.email && !isMine(e, ctx.me);
+  const K = KINDS[e.kind] || KINDS.personal;
+  const row = (l, v) => v ? `<div class="drow"><span>${l}</span><b>${v}</b></div>` : '';
+  const pg = (e.programs || []).map(p => `<div class="drow"><span>${esc(p.name)}</span><b>${[p.photo && 'Photo', p.video && 'Video', p.drone && 'Drone', p.male && 'Male', p.female && 'Female'].filter(Boolean).join(' · ') || '-'}</b></div>`).join('');
+  const sv = e.kind !== 'personal' ? svcOf(e).join(' · ') : '';
+  const hs = hiresOf(e).map((h, i) => `${esc(h.name)} (${rs(h.fee)} · Baqi ${rs(hireDue(e, i, h))})`).join('<br>');
+
+  let moneyRows = '';
+  if (e.kind === 'given') {
+    moneyRows += row('Studio ko dena', e.crossFee ? rs(e.crossFee) : '');
+    moneyRows += row('Studio ko ada', rs(crossOutPaid(e)));
+    moneyRows += row('Studio baqi', rs(crossOutDue(e)));
+    if (e.clientTotal > 0) {
+      moneyRows += row('Client package', rs(e.clientTotal));
+      moneyRows += row('Net Margin', rs(e.clientTotal - crossOutTotal(e)));
+    }
+  } else {
+    const tot = incomeTotal(e);
+    if (tot) {
+      moneyRows += row(e.kind === 'personal' ? 'Package' : 'Crossing Rate', rs(tot));
+      moneyRows += row('Mil chuka', rs(incomeGot(e, ctx.me, ctx.team)));
+      moneyRows += row('Baqi milna', rs(incomeDue(e, ctx.me, ctx.team)));
+    }
+  }
+
+  const canE = canEdit(e, ctx.me, ctx.team), canD = canDelete(e, ctx.me, ctx.team);
+  const acts = `${canE ? `<button class="icon-btn" data-act="editev" aria-label="Edit">${ic('edit')}</button>` : ''}${canE && phaseOf(e) !== 'cancelled' ? `<button class="icon-btn" data-ph="cancelled" data-id="${e.id}" aria-label="Cancel">${ic('close')}</button>` : ''}${canD ? `<button class="icon-btn bad" data-act="del" aria-label="Delete">${ic('trash')}</button>` : ''}`;
+  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Event Tafseel</div><div class="sh-acts">${acts}</div></div>
+    <div class="sh-body">
+      <div class="kindbar k-${e.kind}">${ic(K.icon)}<span>${K.label}</span></div>
+      <div class="byline">${ic('person', 's')}<span><b>${esc(nameOf(e, ctx.me))}</b> ${VERB[e.kind] || VERB.personal}${e.createdAt ? ' · ' + fmtStamp(e.createdAt) : ''}</span></div>
+      ${phaseBar(e, ctx)}${quickActs(e)}
+      <div class="dcard"><div class="t">${esc(titleOf(e))}</div>
+        ${row('Studio', esc(e.kind === 'given' ? (e.assigned || studioOf(e)) : studioOf(e)))}
+        ${row('Tareekh', e.date ? fmtDate(e.date) : '')}
+        ${row('Waqt', e.start ? t12(e.start) + (e.end ? ' – ' + t12(e.end) : '') : '')}
+        ${row('Jagah', esc(e.venue || ''))}
+        ${row('Client', esc((e.client || '') + (e.clientPhone ? ' ' + e.clientPhone : '')))}
+        ${pg}${row('Services', sv)}${moneyRows}${row('Crew / Hires', hs)}${row('Notes', esc(e.notes || ''))}
+      </div>
+      ${incoming ? `<label class="ck pay"><input type="checkbox" data-paidin="1" ${isPaid(e, ctx.me, ctx.team) ? 'checked' : ''} ${payOK(e) ? '' : 'disabled'}><span>Payment mil gayi${payOK(e) ? '' : ' (event ke baad)'}</span></label>` : ''}
+      ${incoming && pendingIn(e, ctx.me) ? `<div class="acts" style="margin-top:16px"><button class="btn-s fill" data-ans="accepted" data-id="${e.id}">Qubool karo</button><button class="btn-s tonal" data-ans="declined" data-id="${e.id}">Radd karo</button></div>` : ''}
+    </div>`, 'tall');
+}
+
+export function showForm(e, kind, ctx, presetDate = '') {
+  if (e && !canEdit(e, ctx.me, ctx.team)) return showDetail(e, ctx);
+  ctx.editing = e || null;
+  ctx.formKind = e ? e.kind : (kind || 'personal');
+  const v = (x, d = '') => e ? (e[x] ?? d) : d;
+  const X = ctx.formKind !== 'personal';
+  const hold = e ? phaseOf(e) === 'hold' : false;
+  const K = KINDS[ctx.formKind] || KINDS.personal;
+  const given = ctx.formKind === 'given';
+
+  FS = {
+    programs: (v('programs', []) || []).map(p => ({ ...p })),
+    hires: hiresOf(e || {}).map(h => ({ ...h }))
+  };
+  if (e && !X && !FS.programs.length && e.type) {
+    FS.programs = [{ name: e.type, photo: true, video: false, drone: false, male: false, female: false }];
+  }
+
+  const checks = v('checks', {}) || {}, doneN = Object.values(checks).filter(Boolean).length;
+  const sv = v('services', {}) || {}, gn = v('gender', {}) || {};
+  const cName = given ? v('assigned') : v('fromName');
+  const cPhone = given ? v('assignedPhone') : v('fromContact');
+
+  const top = !X
+    ? `<div class="ac-wrap">
+        ${fld('fClient', 'Client ka naam (likhte hi search hoga)', v('client'), 'placeholder="Maslan: Ali & Sara" autocomplete="off" data-acinput="fClient"')}
+        <div class="ac-drop hidden" data-ac="fClient" data-pid="fClientNo" data-role="client"></div>
+      </div>
+      <div class="sub">Kya kya programs hain?</div>
+      <div id="progs">${progHtml()}</div>
+      <div class="progadd"><input id="fProgIn" placeholder="Program likhein: Nikah, Mehndi..." autocomplete="off"><button type="button" class="btn-s fill" data-act="addprog">Add</button></div>
+      <div class="stchips">${TYPES.map(t => `<button type="button" class="chip pri" data-padd="${t}">${t}</button>`).join('')}</div>`
+    : `${e ? `<div class="seg" style="margin:8px 0 0"><button type="button" data-xk="received" class="${given ? '' : 'on'}">Mujhe Mili</button><button type="button" data-xk="given" class="${given ? 'on' : ''}">Maine Di</button></div>` : ''}
+      ${personBlock({
+        name: 'fCName',
+        nameLabel: given ? 'Third-Party Studio / Banda jis ko di (naam)' : 'Third-Party Studio jis ne crossing di (naam)',
+        phone: 'fCPhone',
+        email: 'fCEmail',
+        hideEmail: !given,
+        hint: 'hC',
+        rolePref: given ? 'to' : 'from',
+        vName: cName,
+        vPhone: cPhone,
+        vEmail: v('inviteeEmail'),
+        ph: 'Maslan: Golden Studio'
+      }, true)}
+      ${fld('fTitle', 'Event title (zaroori nahi)', e ? v('title') : '', 'placeholder="Maslan: Ali & Sara ki Barat"')}
+      <div class="sub">Kya kya services hain?</div>
+      <div class="pcard"><div class="pck">${SVC.map(([k, l]) => ckb(`id="x${l}"`, l, sv[k])).join('')}</div><div class="pl">Photographer</div><div class="pck">${GEN.map(([k, l]) => ckb(`id="x${l}"`, l, gn[k])).join('')}</div></div>`;
+
+  const outClientBlock = X ? `<details id="outClientWrap" class="acc ${given ? '' : 'hidden'}" ${v('clientTotal') || (given && v('client')) ? 'open' : ''}>
+    <summary>Client Hisab (agar apni booking cross ki) <span class="cnt">optional</span></summary>
+    <div class="accb">
+      <p class="hint" style="margin-top:0">Agar aap ne client se booking li aur busy hone ki wajah se third-party ko di, to client ka package yahan likhein — net margin auto calculate hoga.</p>
+      <div class="ac-wrap">
+        ${fld('fOutClient', 'Client ka naam', given ? v('client') : '', 'placeholder="Client naam" autocomplete="off" data-acinput="fOutClient"')}
+        <div class="ac-drop hidden" data-ac="fOutClient" data-pid="fOutClientNo" data-role="client"></div>
+      </div>
+      ${fld('fOutClientNo', 'Client ka number', given ? v('clientPhone') : '', 'type="tel" inputmode="tel" placeholder="03xx xxxxxxx"')}
+      <div class="two">
+        ${fld('fClientTotal', 'Client Package (Rs)', given ? (v('clientTotal', '') || '') : '', 'inputmode="numeric" placeholder="0"')}
+        <label class="f"><span>Aap ka Margin / Commission</span><input id="fMargin" readonly tabindex="-1"></label>
+      </div>
+    </div>
+  </details>` : '';
+
+  const payTarget = given ? 'studio_out' : X ? 'studio_in' : 'client';
+  const existingPayBtn = e ? `<button type="button" class="btn-tonal" data-payadd="${e.id}|${payTarget}|0">${ic('money', 's')}Payment Installment / History Dekhein</button>` : '';
+  const canMarkPaid = !!(e && payOK(e));
+
+  const body = `
+    <div class="kindbar k-${ctx.formKind}">${ic(K.icon)}<span>${K.label}</span>${!e ? '<button class="link" data-act="picker">Badlo</button>' : ''}</div>
+    ${e ? phaseBar(e, ctx) : ''}${e ? happenedBar(e, ctx) : ''}
+    ${e ? quickActs(e) : ''}
+    ${top}
+    ${fld('fDate', 'Tareekh', e ? v('date') : (presetDate || today()), 'type="date"')}
+    <div class="two">${fld('fStart', 'Shuru ka waqt (maslan 07:00 PM)', v('start'), `type="time" ${e && !e.start ? 'disabled' : ''}`)}${fld('fEnd', 'Khatam ka waqt (maslan 11:00 PM)', v('end'), `type="time" ${e && !e.start ? 'disabled' : ''}`)}</div>
+    <label class="ck fullday"><input type="checkbox" id="fFull" ${e && !e.start ? 'checked' : ''}><span>Poora din (Full day) — koi waqt nahi</span></label>
+    <div class="ac-wrap">
+      ${fld('fVenue', 'Jagah / Location (likhte hi search hoga)', v('venue'), 'placeholder="Hall, marquee ya area likhein..." autocomplete="off"')}
+      <div class="ac-drop hidden" id="vSug"></div>
+    </div>
+    <a class="link maplink" id="mapLink" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(v('venue'))}">${ic('pin', 's')}Google Maps mein kholein</a>
+    ${!X ? `<div class="ac-wrap">
+      ${fld('fClientNo', 'Client ka number (number se bhi search karein)', v('clientPhone') || findNum(v('client')), 'type="tel" inputmode="tel" placeholder="03xx xxxxxxx" autocomplete="off" data-acinput="fClientNo"')}
+      <div class="ac-drop hidden" data-ac="fClientNo" data-nid="fClient" data-pid="fClientNo" data-role="client"></div>
+    </div>
+    <button type="button" class="btn-tonal pick" data-pick="fClient|fClientNo||hCl">${ic('person', 's')}Client ko Contacts se chunein</button><p class="hint" id="hCl"></p>` : ''}
+    ${outClientBlock}
+    <div class="sub">Payment &amp; Khata</div>
+    <div class="two">
+      ${fld('fTotal', !X ? 'Full Package (Rs)' : given ? 'Crossing Rate jo dena hai (Rs)' : 'Crossing Rate jo milna hai (Rs)', (given ? v('crossFee', '') : (v('total', '') || v('crossFee', ''))) || '', 'inputmode="numeric" placeholder="0"')}
+      ${fld('fAdvance', given ? 'Advance jo maine diya (Rs)' : 'Advance mila (Rs)', v('advance', '') || '', 'inputmode="numeric" placeholder="0"')}
+    </div>
+    <label class="f"><span>Baqi Payment (Auto Calculate)</span><input id="fRem" readonly tabindex="-1"></label>
+    ${existingPayBtn}
+    <label class="ck pay"><input type="checkbox" id="fPaid" ${(e && (given ? e.feePaid : isPaid(e, ctx.me, ctx.team))) ? 'checked' : ''} ${canMarkPaid ? '' : 'disabled'}><span id="fPaidT">${given ? 'Maine poori payment de di' : 'Poori payment mil gayi'}</span></label>
+    ${canMarkPaid ? '' : '<p class="hint" id="fPaidH">Full settlement event ki tareekh guzarne aur "Haan, Hua" confirm karne ke baad mark hoti hai (advance likh sakte hain).</p>'}
+    <details class="acc" ${!X || FS.hires.length ? 'open' : ''}>
+      <summary>Kis kis ko hire kiya (Crew Khata) <span class="cnt" id="hireCnt">${FS.hires.length ? FS.hires.length + ' hired' : 'zaroori nahi'}</span></summary>
+      <div class="accb"><div id="hires">${hireHtml()}</div><button type="button" class="btn-tonal" data-act="addhire">${ic('add', 's')}Crew / Banda Add Karo</button></div>
+    </details>
+    <div class="row-sw"><div class="tx"><b>Date HOLD par rakhein</b><small>Partners ko warning dikhegi ke abhi confirm nahi hui</small></div><label class="sw"><input type="checkbox" id="fHold" ${hold ? 'checked' : ''}><i></i></label></div>
+    <div id="holdBox" class="${hold ? '' : 'hidden'}">
+      ${fld('fHoldUntil', 'Hold kab tak (aakhri tareekh)', v('holdUntil'), 'type="date"')}
+      <p class="hint">Is tareekh ki subah 9 baje reminder aaye ga ke Done ya Reject karein.</p>
+    </div>
+    <label class="f"><span>Note</span><textarea id="fNotes" rows="3" placeholder="Khaas hidayat, timings, album details...">${esc(v('notes'))}</textarea></label>
+    ${!X ? `<details class="acc"><summary>Photography Checklist <span class="cnt" id="ckCnt">${doneN}/${CHECKS.length}</span></summary><div class="cks">${CHECKS.map((c, i) => `<label class="ck"><input type="checkbox" data-ck="${i}" ${checks[c] ? 'checked' : ''}><span>${c}</span></label>`).join('')}</div></details>` : ''}
+    <div class="row-sw"><div class="tx"><b>Reminder Notification</b><small>Settings ke mutabiq phone par alert aaye ga</small></div><label class="sw"><input type="checkbox" id="fRemind" ${e && e.remind === false ? '' : 'checked'}><i></i></label></div>
+    <div class="hint" style="margin-top:14px">${ctx.team.length ? `Save karte hi ${ctx.team.length} partner(s) ko notification jaye gi aur dono edit/delete kar sakte hain.` : 'Settings / Home par Team mein partner add karein to sab contacts aur events live sync honge.'}</div>
+    ${e && canDelete(e, ctx.me, ctx.team) ? '<button class="btn-del" data-act="del">Dustbin mein daalo (Delete)</button>' : ''}`;
+
+  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${e ? 'Event Edit Karo' : (X ? 'Nayi Crossing' : 'Naya Event')}</div><button class="btn-text strong" data-act="save">Save</button></div><div class="sh-body">${body}</div>`, 'tall');
+  calcRem(ctx);
+  checkAllHireClashes(ctx);
+  setTimeout(() => whoAll(ctx), 60);
+}
+
+/* ================= Payment Installment Modal ================= */
+export function showPayModal(eventId, target, targetIdx, ctx) {
+  const e = ctx.events.find(x => x.id === eventId);
+  if (!e) return;
+  const idx = Number(targetIdx) || 0;
+  let title = '', tot = 0, paid = 0, rem = 0;
+  if (target === 'hire') {
+    const h = hiresOf(e)[idx] || {};
+    title = `${h.name || 'Crew'} — Hire Payment`;
+    tot = Number(h.fee) || 0; paid = hirePaid(e, idx, h); rem = hireDue(e, idx, h);
+  } else if (target === 'studio_out') {
+    title = `${e.assigned || 'Studio'} — Crossing Dena`;
+    tot = crossOutTotal(e); paid = crossOutPaid(e); rem = crossOutDue(e);
+  } else if (target === 'studio_in') {
+    title = `${studioOf(e) || 'Studio'} — Crossing Milna`;
+    tot = incomeTotal(e); paid = incomeGot(e, ctx.me, ctx.team); rem = incomeDue(e, ctx.me, ctx.team);
+  } else {
+    title = `${e.client || titleOf(e)} — Client Payment`;
+    tot = incomeTotal(e); paid = incomeGot(e, ctx.me, ctx.team); rem = incomeDue(e, ctx.me, ctx.team);
+  }
+
+  const txs = payTx(e, target, target === 'hire' ? idx : null).slice().sort((a, b) => (b.date || '') < (a.date || '') ? -1 : 1);
+  const half = rem > 1 ? Math.round(rem / 2) : 0;
+
+  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${esc(title)}</div></div>
+    <div class="sh-body">
+      <div class="pay-summary">
+        <div><small>Kul Raqam</small><b>${rs(tot)}</b></div>
+        <div><small>Ada / Mila</small><b style="color:var(--ok)">${rs(paid)}</b></div>
+        <div><small>Baqi</small><b style="color:${rem > 0 ? 'var(--warn)' : 'var(--ok)'}">${rs(rem)}</b></div>
+      </div>
+      <div class="sub">Nayi Payment Entry Add Karein</div>
+      ${rem > 0 ? `<div class="stchips" style="margin-top:6px"><button type="button" class="chip pri" data-qamt="${rem}">Baqi Poora (${rs(rem)})</button>${half ? `<button type="button" class="chip" data-qamt="${half}">Aadha (${rs(half)})</button>` : ''}</div>` : ''}
+      <div class="two">
+        ${fld('pAmt', 'Raqam (Rs)', rem > 0 ? rem : '', 'inputmode="numeric" placeholder="0"')}
+        ${fld('pDate', 'Tareekh', today(), 'type="date"')}
+      </div>
+      <label class="f"><span>Zariya (Method)</span><select id="pMethod">${PAY_METHODS.map(m => `<option value="${m}">${m}</option>`).join('')}</select></label>
+      ${fld('pNote', 'Note (zaroori nahi)', '', 'placeholder="Maslan: Booking advance / Album delivery par"')}
+      <button type="button" class="btn" style="margin-top:14px" data-paysave="${e.id}|${target}|${idx}">Payment Save Karo</button>
+      ${sec(`Payment History (${txs.length})`)}
+      ${txs.length ? txs.map(t => `<div class="txrow">
+        <div class="txi"><b>${rs(t.amount)}</b><small>${shortDate(t.date || '')} · ${esc(t.method || 'Cash')}${t.note ? ' · ' + esc(t.note) : ''}${t.byName ? ' (' + esc(t.byName) + ')' : ''}</small></div>
+        <button type="button" class="icon-btn x" data-paydel="${e.id}|${t.id}" aria-label="Entry hatao">${ic('close')}</button>
+      </div>`).join('') : `<p class="hint">${paid > 0 ? `Initial advance ${rs(paid)} recorded hai. Mazeed installments yahan add karein.` : 'Abhi koi payment history nahi.'}</p>`}
+    </div>`, 'tall');
+}
+
+/* ================= Khata Party Detail & Summary Report ================= */
+export function khBody(o, ctx) {
+  const st = o.st;
+  const rows = o.items.map(({ e, role, idx }) => {
+    const off = !live(e), ph = phaseOf(e), d = e.date ? new Date(e.date + 'T00:00') : null;
+    const hired = role === 'hired', hh = hired ? (hiresOf(e)[idx] || {}) : null;
+    const debited = payOK(e);
+    const chips = [`<span class="chip">${KROLE[role]}</span>`];
+    if (off) chips.push(`<span class="chip bad">${ph === 'cancelled' ? 'Cancel' : 'Reject'}</span>`);
+    else if (ph === 'hold') chips.push('<span class="chip warn">Hold</span>');
+    else if (!debited) chips.push('<span class="chip">Upcoming (event ke baad debit hoga)</span>');
+    else chips.push('<span class="chip pri">Confirmed</span>');
+
+    let tot = 0, paidAmt = 0, rem = 0, target = 'client';
+    if (hired) {
+      tot = Number(hh.fee) || 0; paidAmt = hirePaid(e, idx, hh); rem = hireDue(e, idx, hh); target = 'hire';
+    } else if (role === 'to') {
+      tot = crossOutTotal(e); paidAmt = crossOutPaid(e); rem = crossOutDue(e); target = 'studio_out';
+    } else if (role === 'from') {
+      tot = incomeTotal(e); paidAmt = incomeGot(e, ctx.me, ctx.team); rem = incomeDue(e, ctx.me, ctx.team); target = 'studio_in';
+    } else {
+      tot = incomeTotal(e); paidAmt = incomeGot(e, ctx.me, ctx.team); rem = incomeDue(e, ctx.me, ctx.team); target = 'client';
+    }
+
+    const done = hired ? hh.paid : role === 'to' ? e.feePaid : isPaid(e, ctx.me, ctx.team);
+    if (!off && (tot || paidAmt || rem)) {
+      chips.push(`<span class="chip">Kul ${rs(tot)}</span>`);
+      if (paidAmt) chips.push(`<span class="chip ok">Ada ${rs(paidAmt)}</span>`);
+      if (rem > 0) chips.push(`<span class="chip ${debited ? (hired || role === 'to' ? 'bad' : 'warn') : ''}">${debited ? 'Baqi ' : 'Expected '}${rs(rem)}</span>`);
+    }
+
+    const txs = payTx(e, target, hired ? idx : null);
+    const txLine = txs.length ? `<div class="k-txs">${txs.slice(-3).map(p => `<span>${shortDate(p.date)}: ${rs(p.amount)} (${esc(p.method || 'Cash')})</span>`).join('')}</div>` : '';
+
+    const actions = off ? '' : `<div class="k-acts">
+      <button type="button" class="btn-s fill" data-payadd="${e.id}|${target}|${idx ?? 0}">${ic('money', 's')}+ Payment</button>
+      <label class="ck sm"><input type="checkbox" data-pay="${e.id}|${role}|${idx ?? ''}" ${done ? 'checked' : ''} ${debited ? '' : 'disabled'}><span>${hired || role === 'to' ? 'Poora Ada' : 'Poora Mila'}${debited ? '' : ' (event ke baad)'}</span></label>
+    </div>`;
+
+    return `<div class="krow${off ? ' off' : ''}">
+      <div class="kd">${d ? `<b>${d.getDate()}</b><small>${MS[d.getMonth()]}</small>` : ic('cal')}</div>
+      <div class="kb2">
+        <div class="t" data-open="${e.id}">${esc(titleOf(e))}</div>
+        <div class="chips">${chips.join('')}</div>
+        ${txLine}
+        ${actions}
+      </div>
+    </div>`;
+  }).join('');
+
+  return `<div class="pay-summary" style="margin-bottom:10px">
+      <div><small>Milna Baqi</small><b style="color:${st.recv ? 'var(--warn)' : 'var(--ok)'}">${rs(st.recv)}</b></div>
+      <div><small>Dena Baqi</small><b style="color:${st.owe ? 'var(--bad)' : 'var(--ok)'}">${rs(st.owe)}</b></div>
+      <div><small>Upcoming</small><b style="color:var(--primary)">${st.upcoming} event</b></div>
+    </div>
+    ${(st.upRecv > 0 || st.upOwe > 0) ? `<div class="muted" style="font-size:12.5px;margin:0 2px 8px">Event ke baad: ${st.upRecv > 0 ? 'Milna ' + rs(st.upRecv) : ''}${st.upRecv > 0 && st.upOwe > 0 ? ' · ' : ''}${st.upOwe > 0 ? 'Dena ' + rs(st.upOwe) : ''}</div>` : ''}
+    <div class="muted" style="font-size:12.5px;margin:0 2px 8px">${st.live} active · ${st.hold} hold · ${st.cancel} cancel</div>
+    ${rows || empty('wallet', 'Abhi koi event entry nahi')}`;
+}
+
+export function showKhata(key, ctx) {
+  const o = khataData(ctx.events, ctx.studios, ctx.me, ctx.team).find(x => x.key === key);
+  if (!o) return;
+  ctx.khCur = key;
+  const qacts = `<div class="qrow" style="margin-bottom:10px">
+    ${o.phone ? `<a class="btn-s tonal" href="tel:${telNum(o.phone)}">${ic('call', 's')}Call</a><a class="btn-s tonal" href="https://wa.me/${intl(o.phone)}">${ic('chat', 's')}WhatsApp</a>` : ''}
+    <button type="button" class="btn-s fill" data-sharekh="${esc(o.key)}">${ic('share', 's')}Hisab Share</button>
+  </div>`;
+  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${esc(o.name)}</div>${o.sid ? `<button class="btn-text strong" data-act="editst" data-id="${o.sid}">Edit</button>` : ''}</div>
+    <div class="sh-body">${qacts}<div id="khb">${khBody(o, ctx)}</div></div>`, 'tall');
+}
+
+export function showStudioForm(id, ctx) {
+  const x = id ? ctx.studios.find(y => y.id === id) : null;
+  const roleVal = x ? (x.role || 'from') : 'from';
+  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${x ? 'Contact Edit Karo' : 'Naya Studio / Contact'}</div><button class="btn-text strong" data-act="savest" data-id="${x ? x.id : ''}">Save</button></div>
+    <div class="sh-body">
+      <label class="f"><span>Category</span><select id="stRole">
+        <option value="from" ${roleVal === 'from' ? 'selected' : ''}>Studio (Crossing)</option>
+        <option value="hired" ${roleVal === 'hired' ? 'selected' : ''}>Hire / Crew (Photographer/Videographer)</option>
+        <option value="client" ${roleVal === 'client' ? 'selected' : ''}>Client</option>
+      </select></label>
+      ${personBlock({ name: 'stName', nameLabel: 'Studio / Party ka naam', phone: 'stPhone', hint: 'hSt', vName: x ? x.name : '', vPhone: x ? x.phone : '', ph: 'Maslan: Golden Studio' }, true)}
+      ${x ? `<button class="btn-tonal bad" data-act="delst" data-id="${x.id}">Ye Contact Hatao</button><p class="hint">Sirf contact card hatta hai, events mehfooz rehte hain.</p>` : '<p class="hint">Save karte hi ye contact aap aur aap ke partner dono ke phone mein sync ho jaye ga aur event banate waqt autocomplete mein aaye ga.</p>'}
+    </div>`, 'tall');
+}
+
+function chartHtml(events, me, team) {
+  const series = sixMonthSeries(events, me, team);
+  const max = Math.max(1, ...series.map(x => Math.max(x.earn, x.cost)));
+  if (!series.some(x => x.earn || x.cost)) return '';
+  return `<div class="chart-card">
+    <div class="ch-head"><span>${ic('chart', 's')} 6-Mahine Cashflow Report</span></div>
+    <div class="bars">${series.map(s => {
+      const h1 = s.earn ? Math.max(6, Math.round((s.earn / max) * 76)) : 2;
+      const h2 = s.cost ? Math.max(6, Math.round((s.cost / max) * 76)) : 2;
+      return `<div class="bc" title="${esc(s.fullLabel)}: Kamai ${rs(s.earn)}, Kharcha ${rs(s.cost)}">
+        <div class="bp"><i class="a" style="height:${h1}px"></i><i class="b" style="height:${h2}px"></i></div>
+        <small>${s.label}</small>
+      </div>`;
+    }).join('')}</div>
+    <div class="lgd"><span><i style="background:var(--ok)"></i>Kamai (Income)</span><span><i style="background:var(--warn)"></i>Kharcha (Crossing/Hire)</span></div>
+  </div>`;
+}
+
+export function showSummary(ctx) {
+  const t = today(), wk = new Date(Date.now() - 6 * 864e5);
+  const wks = `${wk.getFullYear()}-${String(wk.getMonth() + 1).padStart(2, '0')}-${String(wk.getDate()).padStart(2, '0')}`;
+  const yr = t.slice(0, 4), ym = ymOf(0), pm = ymOf(1);
+  const inP = e => ctx.accp === 'all' || (!!e.date && (ctx.accp === 'month' ? e.date.slice(0, 7) === ym : ctx.accp === 'prev' ? e.date.slice(0, 7) === pm : e.date.slice(0, 4) === yr));
+  const curA = acct(ctx.events, inP, ctx.me, ctx.team);
+  const curProfit = curA.earn - curA.cost;
+  const lbl = (ACCP.find(x => x[0] === ctx.accp) || ACCP[0])[1];
+
+  const row = (l, fn) => {
+    const a = acct(ctx.events, fn, ctx.me, ctx.team), pr = a.earn - a.cost;
+    return `<div class="sumr"><div class="sh"><b>${esc(l)}</b><small>${a.n} events</small></div><div class="sg">
+      <span>Kamai<b>${rs(a.earn)}</b></span><span>Kharcha<b>${rs(a.cost)}</b></span>
+      <span>Munafa<b style="color:${pr < 0 ? 'var(--bad)' : 'var(--ok)'}">${pr < 0 ? '-' : ''}${rs(Math.abs(pr))}</b></span>
+      <span>Mil chuka<b>${rs(a.got)}</b></span><span>Baqi milna<b>${rs(a.due)}</b></span><span>Maine diya<b>${rs(a.paid)}</b></span>
+    </div></div>`;
+  };
+  const ms = [0, 1, 2, 3, 4, 5].map(b => {
+    const k = ymOf(b);
+    return row(MONTHS[Number(k.slice(5)) - 1] + ' ' + k.slice(0, 4), e => !!e.date && e.date.slice(0, 7) === k);
+  }).join('');
+
+  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Business Summary &amp; Report</div></div>
+    <div class="sh-body">
+      <div class="acc-p">${ACCP.map(([k, l]) => `<button data-sumaccp="${k}" class="${ctx.accp === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="big" style="margin-bottom:10px">
+        <small>NET MUNAFA (${esc(lbl).toUpperCase()})</small>
+        <b>${curProfit < 0 ? '-' : ''}${rs(Math.abs(curProfit))}</b>
+        <div class="bm"><span>Kamai <b>${rs(curA.earn)}</b></span><span>Kharcha <b>${rs(curA.cost)}</b></span><span>${curA.n} events</span></div>
+      </div>
+      <div class="stats s3" style="margin-bottom:12px">
+        <div class="stat"><b class="sm" style="color:var(--ok)">${rs(curA.got)}</b><span>Mil chuka</span></div>
+        <div class="stat"><b class="sm" style="color:var(--warn)">${rs(curA.due)}</b><span>Baqi milna</span></div>
+        <div class="stat"><b class="sm" style="color:var(--bad)">${rs(curA.paid)}</b><span>Maine diya</span></div>
+        <div class="stat"><b class="sm">${rs(curA.owe)}</b><span>Dena baqi</span></div>
+      </div>
+      ${chartHtml(ctx.events, ctx.me, ctx.team)}
+      ${sec('Quick Breakdowns')}
+      ${row('Aaj', e => e.date === t)}
+      ${row('Pichle 7 Din', e => !!e.date && e.date >= wks && e.date <= t)}
+      ${row('Is Saal (' + yr + ')', e => !!e.date && e.date.slice(0, 4) === yr)}
+      ${row('Ab Tak Kul', () => true)}
+      ${sec('Pichle 6 Mahine')}${ms}
+    </div>`, 'tall');
+}
+
+export function showStat(k, statsFn, ctx) {
+  const [title, l] = statsFn(k, ctx.events, ctx.me, ctx.team);
+  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${title} (${l.length})</div></div>
+    <div class="sh-body">${l.length ? l.map((e, i) => evItem(e, i, true, false, ctx)).join('') : empty('check', 'Abhi kuch nahi')}</div>`, 'tall');
+}
+
+export function showPast(ctx) {
+  const L = sortDesc(ctx.pastQ());
+  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Kya ye events hue?</div></div>
+    <div class="sh-body">
+      <p class="hint" style="margin-top:0">Jab tak event confirm ("Haan, Hua") nahi hota, khate mein debit nahi hoga. Agar event nahi hua to Reject kar dein.</p>
+      ${L.length ? L.map((e, i) => `<div class="item pop" style="--i:${Math.min(i, 8)}">
+        <div class="lead">${e.date ? `<b>${new Date(e.date + 'T00:00').getDate()}</b><small>${MS[new Date(e.date + 'T00:00').getMonth()]}</small>` : ic('cal')}</div>
+        <div class="ibody"><div class="t">${esc(titleOf(e))}</div><div class="m"><span class="mi">${e.date ? fmtDate(e.date) : ''}</span></div>
+        <div class="acts"><button class="btn-s fill" data-hap="yes" data-id="${e.id}">${tr('yes_happened')}</button><button class="btn-s tonal" data-hap="no" data-id="${e.id}">${tr('no_reject')}</button></div></div>
+      </div>`).join('') : empty('check', 'Sab ka jawab de diya')}
+    </div>`, 'tall');
+}
+
+const NIC = {
+  newev: 'add', invite: 'inn', watch: 'hold', accepted: 'check', done: 'check',
+  declined: 'close', reject: 'close', cancel: 'close', deleted: 'trash',
+  restored: 'check', update: 'cal', team_add: 'users', team_rm: 'users',
+  payment: 'money', signup_req: 'users', approved: 'check'
+};
+
+export function showNotifs(ctx) {
+  const unread = ctx.notifs.filter(n => !n.read).length;
+  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Notifications</div>${unread ? '<button class="btn-text" data-act="readall">Sab parh liye</button>' : ''}</div>
+    <div class="sh-body">${ctx.notifs.length ? ctx.notifs.map(n => `<button class="nitem${n.read ? '' : ' un'}" data-nopen="${n.id}">
+      <span class="ni t-${n.type}">${ic(NIC[n.type] || 'bell')}</span>
+      <span class="nt"><b>${esc(n.text)}</b><small>${fmtStamp(n.createdAt)}</small></span>
+      ${n.read ? '' : '<i class="dot"></i>'}
+    </button>`).join('') : empty('bell', 'Abhi koi notification nahi')}</div>`, 'tall');
+}
+
+export function showTrash(ctx) {
+  const L = ctx.trash.filter(e => canDelete(e, ctx.me, ctx.team)).sort((a, b) => a.deletedAt < b.deletedAt ? 1 : -1);
+  const daysLeft = e => Math.max(0, Math.ceil((new Date(e.deletedAt).getTime() + DAY30 - Date.now()) / 864e5));
+  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Studio Dustbin (${L.length})</div></div>
+    <div class="sh-body">
+      <p class="hint" style="margin-top:0">Dono partners ke delete kiye hue events 30 din tak yahan rehte hain, phir khud hat jate hain.</p>
+      ${L.length ? L.map((e, i) => `<div class="item past pop" style="--i:${Math.min(i, 8)}">
+        <div class="lead">${e.date ? `<b>${new Date(e.date + 'T00:00').getDate()}</b><small>${MS[new Date(e.date + 'T00:00').getMonth()]}</small>` : ic('cal')}</div>
+        <div class="ibody"><div class="t">${esc(titleOf(e))}</div>
+          <div class="chips"><span class="chip bad">${daysLeft(e)} din baqi</span>${e.deletedBy ? `<span class="chip">By ${esc(e.deletedBy.split('@')[0])}</span>` : ''}</div>
+          <div class="acts"><button class="btn-s fill" data-act="restore" data-id="${e.id}">Wapas Lao</button><button class="btn-s tonal" data-act="purge" data-id="${e.id}">Hamesha Hatao</button></div>
+        </div>
+      </div>`).join('') : empty('check', 'Dustbin khali hai')}
+    </div>`, 'tall');
+}
+
+export function showTeam(ctx) {
+  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Studio Team (${esc(ctx.me.studio || 'Studio')})</div></div>
+    <div class="sh-body">
+      <p class="hint" style="margin-top:0">Team mein add har partner ko har event, crossing, hold, payment aur delete ki notification milti hai, contacts bhi live sync hote hain, aur dono edit/delete kar sakte hain.</p>
+      ${ctx.team.length ? ctx.team.map(t => `<div class="tmrow">${avatarOf(t.name)}<div><b>${esc(t.name)}</b><small>${t.username ? '@' + esc(t.username) + ' · ' : ''}${esc(t.email)}</small></div><div class="tmb"><button class="btn-s tonal" data-act="rnteam" data-id="${esc(t.email)}">Naam</button>${/@member\.myevent\.app$/.test(t.email) && isOwner(ctx.me) ? `<button class="btn-s tonal" data-act="credteam" data-id="${esc(t.email)}">Login</button>` : ''}<button class="btn-s tonal" data-act="rmteam" data-id="${esc(t.email)}">Hatao</button></div></div>`).join('') : empty('users', 'Abhi koi partner/teammate add nahi')}
+      ${sec('Naye Partner / Member ka Account Banayen')}
+      ${fld('mbName', 'Partner / Member ka naam', '', 'autocapitalize="words" autocomplete="off"')}
+      ${fld('mbUser', 'Username (a-z, 0-9, . _)', '', 'autocapitalize="none" autocomplete="off" placeholder="maslan: hamza"')}
+      ${fld('mbPass', 'Password (8+ harf, harf aur number)', '', 'type="password" autocapitalize="none" autocomplete="new-password"')}
+      <button class="btn" data-act="mkmember" style="margin-top:12px">Member Account Banao</button>
+      ${sec('Pehle se MyEvent User Partner Add Karein')}
+      ${fld('tmIn', 'Username, email ya phone', '', 'autocapitalize="none" placeholder="@partner, email ya 0300..." data-who="tmIn|tmPh|hTeam"')}
+      <input type="hidden" id="tmPh">
+      <div class="who hidden" id="who_hTeam"></div><p class="hint" id="hTeam"></p>
+      <button class="btn-tonal pick" data-pick="tmNm|tmPh|tmIn|hTeam">${ic('person', 's')}Phone Contacts se chunein</button>
+      <button class="btn-tonal" data-act="addteam" style="background:var(--primary);color:var(--on-primary)">${ic('add', 's')}Team mein Add Karo</button>
+    </div>`, 'tall');
+  setTimeout(() => whoAll(ctx), 60);
+}
+
+/* ================= Admin Signup Approvals ================= */
+export function showApprovals(ctx) {
+  const L = ctx.pendingUsers || [];
+  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${tr('admin_approvals')} (${L.length})</div></div>
+    <div class="sh-body">
+      <p class="hint" style="margin-top:0">Jab naya user signup kare to wo yahan aata hai. Approve karne par hi us ka account active hoga.</p>
+      ${L.length ? L.map(u => `<div class="dcard">
+        <div class="t">${esc(u.name || 'User')} ${u.studio ? '· ' + esc(u.studio) : ''}</div>
+        <div class="muted" style="font-size:12.5px;margin-top:3px">${esc(u.email)}${u.username ? ' · @' + esc(u.username) : ''}</div>
+        <div class="acts" style="margin-top:10px">
+          <button class="btn-s fill" data-appr="approved|${esc(u.email)}">${tr('approve')}</button>
+          <button class="btn-s tonal" data-appr="rejected|${esc(u.email)}">${tr('reject')}</button>
+        </div>
+      </div>`).join('') : empty('check', 'Koi pending signup request nahi')}
+    </div>`, 'tall');
+}
+
+export const remChipsHtml = () => {
+  const cur = remList();
+  const all = [...new Set([...REM_PRE.map(x => x[0]), ...cur])].sort((a, b) => a - b);
+  return all.map(m => `<button type="button" data-rem="${m}" class="${cur.includes(m) ? 'on' : ''}">${cur.includes(m) ? ic('check', 's') : ''}${remLbl(m)}</button>`).join('');
+};
+
+export const MODES = [
+  ['auto', 'Auto'],
+  ['light', 'Day'],
+  ['dark', 'Dark'],
+  ['jet', 'Jet Black']
+];
+
+export const THEMES = [
+  ['teal', 'Teal Studio', '#0f766e'],
+  ['purple', 'Purple Contrast', '#7e22ce'],
+  ['blue', 'Blue Contrast', '#1d4ed8'],
+  ['emerald', 'Emerald Pro', '#047857'],
+  ['crimson', 'Crimson Gold', '#be123c'],
+  ['mono', 'Mono Contrast', '#18181b']
+];
+
+export function showSettings(ctx, page) {
+  if (page !== undefined) ctx.setPage = page;
+  page = ctx.setPage || '';
+  const ini = (ctx.me.name || '?').trim().charAt(0).toUpperCase();
+  const lang = getLang();
+  const isAdmin = ctx.me.email === ADMIN_EMAIL;
+  const trashCount = ctx.trash.filter(e => canDelete(e, ctx.me, ctx.team)).length;
+  const nd = notifDiagnostics();
+  const own = isOwner(ctx.me);
+  const PAGES = [
+    ['acc', 'Account Information', 'users'],
+    ['not', 'Notification', 'bell'],
+    ['thm', 'Themes', 'camera'],
+    ...(own ? [['drv', 'Google Drive Backup', 'download']] : []),
+    ['lng', 'Language', 'chat'],
+    ['abt', 'About, GitHub aur WhatsApp', 'aperture']
+  ];
+  const PT = Object.fromEntries(PAGES.map(x => [x[0], x[1]]));
+  const head = page
+    ? `<div class="sh-head"><button class="icon-btn" data-act="setback" aria-label="Wapas">${ic('left')}</button><div class="sh-title">${PT[page] || tr('settings_title')}</div>${closeBtn}</div>`
+    : `<div class="sh-head">${closeBtn}<div class="sh-title">${tr('settings_title')}</div><div class="sh-soc"><button type="button" class="icon-btn" data-act="opengh" aria-label="GitHub"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M12 .5A11.5 11.5 0 0 0 .5 12c0 5.1 3.3 9.4 7.9 10.9.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.4-3.9-1.4-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.2c0 .3.2.7.8.6A11.5 11.5 0 0 0 23.5 12 11.5 11.5 0 0 0 12 .5z"/></svg></button><button type="button" class="icon-btn" data-act="openwa" aria-label="WhatsApp"><svg viewBox="0 0 24 24" width="22" height="22" fill="#25D366" aria-hidden="true"><path d="M20.5 3.5A11.8 11.8 0 0 0 .1 11.9c0 2.1.6 4.1 1.6 5.9L0 24l6.4-1.7a11.9 11.9 0 0 0 5.6 1.4h0A11.9 11.9 0 0 0 20.5 3.5zM12 21.7h0a9.8 9.8 0 0 1-5-1.4l-.4-.2-3.8 1 1-3.7-.2-.4A9.8 9.8 0 1 1 12 21.7zm5.4-7.3c-.3-.1-1.7-.9-2-1s-.5-.1-.7.1-.8 1-1 1.2-.4.2-.6.1a8 8 0 0 1-4-3.5c-.3-.5.3-.5.9-1.6.1-.2 0-.4 0-.5l-.9-2.2c-.2-.6-.5-.5-.7-.5h-.6a1.2 1.2 0 0 0-.9.4 3.7 3.7 0 0 0-1.1 2.7 6.4 6.4 0 0 0 1.4 3.4 14.7 14.7 0 0 0 5.6 4.9c2.1.9 2.9 1 4 .8a3.4 3.4 0 0 0 2.2-1.6 2.7 2.7 0 0 0 .2-1.6c-.1-.1-.3-.2-.6-.3z"/></svg></button></div></div>`;
+  let body = '';
+  if (!page) {
+    body = `
+      <div class="prof">
+        <div class="avatar big">${esc(ini)}</div>
+        <div>
+          <b>${esc(ctx.me.name)} ${isAdmin ? `<span class="admin-badge">${tr('admin_badge')}</span>` : ''}</b>
+          <div class="muted">${esc(ctx.me.email)}</div>
+        </div>
+      </div>
+      <div class="setmenu">${PAGES.map(([k, l, i]) => `<button type="button" class="setrow" data-act="setpage" data-pg="${k}"><span>${ic(i, 's')}${l}</span><em>›</em></button>`).join('')}</div>
+      <button class="btn-del" data-act="logout">${tr('logout')}</button>
+      <div class="brandft"><div class="bf-mark">${ic('aperture')}</div><b>BilDevTech</b><small>Bilal Developer Tech</small><small>&copy; 2026 BilDevTech&reg; &middot; Sab haqooq mehfooz</small><small class="bf-v">MyEvent Studio Pro 3.4 &middot; Build ${window.APP_BUILD || 0}${ctx.store && ctx.store.mode === 'demo' ? ' &middot; Demo' : ''}</small></div>`;
+  } else if (page === 'acc') {
+    body = `
+      <div class="prof">
+        <div class="avatar big">${esc(ini)}</div>
+        <div>
+          <b>${esc(ctx.me.name)} ${isAdmin ? `<span class="admin-badge">${tr('admin_badge')}</span>` : ''}</b>
+          <div class="muted">${esc(ctx.me.email)}</div>
+        </div>
+      </div>
+      ${isAdmin ? `<button class="btn" data-act="approvals" style="margin-top:8px">${ic('users', 's')} ${tr('admin_approvals')} (${(ctx.pendingUsers || []).length})</button>` : ''}
+      <button class="btn-tonal" data-act="team">${ic('users', 's')}Partners &amp; Team (${ctx.team.length})</button>
+      <button class="btn-tonal" data-act="trash">${ic('trash', 's')}Studio Dustbin (${trashCount})</button>
+      ${sec('Studio Profile')}
+      ${fld('sStudio', 'Studio ka naam', ctx.me.studio || '', 'placeholder="Maslan: Star Studio" autocomplete="off"')}
+      <button class="btn-tonal" data-act="savestudio">Studio Naam Save Karo</button>
+      ${fld('sUser', 'Mera Username', lsGet('me_username', ''), 'autocapitalize="none" placeholder="maslan: bilal.ali"')}
+      <button class="btn-tonal" data-act="saveuser">Username Save Karo</button>
+      ${fld('sPhone', 'Mera Phone Number', lsGet('me_phone', ''), 'type="tel" inputmode="tel" placeholder="03xx xxxxxxx"')}
+      <button class="btn-tonal" data-act="savephone">Number Save Karo</button>
+      <button class="btn-del" data-act="delacc">Mera Account Delete Karo</button>
+      <p class="hint">Account delete karne se aap ka login hamesha ke liye khatam ho jata hai.</p>`;
+  } else if (page === 'not') {
+    body = `
+      <div class="hint" style="margin:0 2px 6px">Fixed Event Reminders &amp; Calendar</div>
+      <div class="dcard" style="margin-top:4px">
+        <div class="drow"><span>3 din pehle</span><b>9:00 AM</b></div>
+        <div class="drow"><span>1 din pehle</span><b>12:00 AM (Raat)</b></div>
+        <div class="drow"><span>Event wale din</span><b>10:00 AM &amp; 3:00 PM</b></div>
+        <div class="drow"><span>Event shuru hone se</span><b>1 ghanta pehle</b></div>
+      </div>
+      <p class="hint">Ye fixed reminders Apna Event, Crossing Mili aur Crossing Di sab par auto chalte hain.</p>
+      <button class="btn-tonal" data-act="batt">Battery Unrestricted (Notifications pakki)</button>
+      <button class="btn-tonal" data-act="calpick">Calendar chunein (konsa Google account)</button>
+      <button class="btn-tonal" data-act="calsync">Google Calendar Sync: ${lsGet('me_cal', '1') === '1' && lsGet('me_cal_ok') === '1' ? 'ON' : 'OFF'}</button>
+      <div class="remchips" id="remChips">${remChipsHtml()}</div>
+      <div class="remadd"><input id="remN" type="number" inputmode="numeric" min="1" max="99" placeholder="30"><select id="remU"><option value="1">minute pehle</option><option value="60">ghante pehle</option><option value="1440">din pehle</option></select><button type="button" class="btn-s fill" data-act="remadd">Add</button></div>
+      <div class="dcard" style="margin-top:10px">
+        <div class="drow"><span>Partner Push (FCM)</span><b style="color:${nd.fcmReady ? 'var(--ok)' : 'var(--warn)'}">${nd.fcmReady ? 'Connected' : (nd.err || 'Not registered')}</b></div>
+        ${nd.lastPush ? `<div class="drow"><span>Aakhri Push Ping</span><b>${esc(nd.lastPush)}</b></div>` : ''}
+      </div>
+      <div class="two" style="margin-top:8px">
+        <button class="btn-tonal" style="margin-top:0" data-act="resyncpush">Push Re-Sync</button>
+        <button class="btn-tonal" style="margin-top:0" data-act="testnote">Test Alert</button>
+      </div>
+`;
+  } else if (page === 'thm') {
+    body = `
+      ${sec('Mode (Day / Dark / Jet Black)')}
+      <div class="seg" id="thModeSeg" style="margin-top:0">${MODES.map(([k, l]) => `<button type="button" data-th="${k}" class="${ctx.themePref === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      ${sec('Theme Color (Day &amp; Dark dono mein)')}
+      <div class="th-grid" id="thSeg">${THEMES.map(([k, l, c]) => `<button type="button" data-accent="${k}" class="${ctx.accentPref === k ? 'on' : ''}"><i style="background:${c}"></i><span>${l}</span></button>`).join('')}</div>
+      <button class="btn-tonal" style="margin-top:10px" data-act="bgpick">Background Picture lagayein</button>
+`;
+  } else if (page === 'drv') {
+    body = `
+      ${isOwner(ctx.me) ? `${sec('Google Drive Backup')}
+      ${(() => { const ds = driveStatus(ctx.me); return `<div class="dcard" style="margin-top:4px"><div class="drow"><span>Google Drive</span><b style="color:${ds.email ? 'var(--ok)' : 'var(--warn)'}">${ds.email ? 'Connected' : 'Connect nahi'}</b></div>${ds.email ? `<div class="drow"><span>Account</span><b>${esc(ds.email)}</b></div>` : ''}${ds.last ? `<div class="drow"><span>Aakhri Drive Backup</span><b>${fmtStamp(ds.last)}</b></div>` : ''}${ds.err ? `<div class="drow"><span>Masla</span><b style="color:var(--bad)">${esc(ds.err)}</b></div>` : ''}<div class="drow"><span>Records</span><b>${(ctx.allEv || []).length} events · ${(ctx.studios || []).length} contacts</b></div></div>
+      <p class="hint">Event, crossing ya date add/edit karte hi backup aap ke chune hue Google account ke Drive mein khud save ho jata hai. Sirf studio owner ko ye dikhta hai.</p>
+      <div class="drvgrp"><button class="gbtn" data-act="drvconnect" ${driveNative() ? '' : 'disabled'}><svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.2 5.5-4.7 7.2l7.6 5.9c4.4-4.1 6.9-10.2 6.9-17.6z"/><path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 010-9.4l-7.9-6.1a24 24 0 000 21.6l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.6-5.9c-2.1 1.4-4.9 2.3-8.3 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg> ${ds.email ? 'Dosra Google Account' : 'Google Account Connect Karo'}</button>
+      ${ds.email ? '<div class="two"><button class="btn-tonal" data-act="drvnow">Abhi Backup Karo</button><button class="btn-tonal bad" data-act="drvoff">Disconnect</button></div>' : ''}
+      <button class="btn-tonal" data-act="drvrestore" ${driveNative() ? '' : 'disabled'}>Drive Se Purana Data Restore Karo</button></div>`; })()}` : ''}
+`;
+  } else if (page === 'lng') {
+    body = `
+      ${sec(tr('language_lbl'))}
+      <div class="seg" id="langSeg" style="margin-top:0">
+        <button type="button" data-setlang="ur" class="${lang === 'ur' ? 'on' : ''}">${tr('lang_ur')}</button>
+        <button type="button" data-setlang="en" class="${lang === 'en' ? 'on' : ''}">${tr('lang_en')}</button>
+      </div>
+`;
+  } else if (page === 'abt') {
+    body = `
+      ${sec(tr('about_title'))}
+      <div class="about-card">
+        <div class="about-brand">
+          <div class="mark sm">${ic('aperture')}</div>
+          <div>
+            <b>BilDevTech</b>
+            <small>Bilal Developer Tech · Commercial Studio Systems</small>
+          </div>
+        </div>
+      </div>
+      <div class="about-links">
+        <button type="button" class="btn-tonal" data-act="opengh" style="display:flex;align-items:center;justify-content:center;gap:8px"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M12 .5A11.5 11.5 0 0 0 .5 12c0 5.1 3.3 9.4 7.9 10.9.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.4-3.9-1.4-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.2c0 .3.2.7.8.6A11.5 11.5 0 0 0 23.5 12 11.5 11.5 0 0 0 12 .5z"/></svg> GitHub</button>
+        <button type="button" class="btn" data-act="openwa" style="display:flex;align-items:center;justify-content:center;gap:8px;height:50px;margin-top:8px"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M20.5 3.5A11.8 11.8 0 0 0 .1 11.9c0 2.1.6 4.1 1.6 5.9L0 24l6.4-1.7a11.9 11.9 0 0 0 5.6 1.4h0A11.9 11.9 0 0 0 20.5 3.5zM12 21.7h0a9.8 9.8 0 0 1-5-1.4l-.4-.2-3.8 1 1-3.7-.2-.4A9.8 9.8 0 1 1 12 21.7zm5.4-7.3c-.3-.1-1.7-.9-2-1s-.5-.1-.7.1-.8 1-1 1.2-.4.2-.6.1a8 8 0 0 1-4-3.5c-.3-.5.3-.5.9-1.6.1-.2 0-.4 0-.5l-.9-2.2c-.2-.6-.5-.5-.7-.5h-.6a1.2 1.2 0 0 0-.9.4 3.7 3.7 0 0 0-1.1 2.7 6.4 6.4 0 0 0 1.4 3.4 14.7 14.7 0 0 0 5.6 4.9c2.1.9 2.9 1 4 .8a3.4 3.4 0 0 0 2.2-1.6 2.7 2.7 0 0 0 .2-1.6c-.1-.1-.3-.2-.6-.3z"/></svg> WhatsApp par rabta karein</button>
+      </div>
+      <div id="updHead">${sec('App Updates')}</div>
+      ${latestUpdate ? `<button class="btn" data-act="updshow" style="margin-bottom:8px">Update Download Karo (Build ${latestUpdate.n})</button>` : ''}
+      <button class="btn-tonal" data-act="upd">${ic('download', 's')}Naya Update Check Karo</button>
+      ${(isAdmin || lsGet('me_beta_ok', '') === '1') ? `<div class="row-sw" style="margin-top:10px"><div class="tx"><b>Beta Tester</b><small>Naye features pehle milein (beta version). Band karne par sirf stable updates aayengi</small></div><label class="sw"><input type="checkbox" id="fBeta" ${lsGet('me_beta', '') === '1' ? 'checked' : ''}><i></i></label></div>` : ''}
+      <div class="ver muted">MyEvent Studio Pro 3.1 (Build ${window.APP_BUILD || 0}) ${ctx.store && ctx.store.mode === 'demo' ? '· Demo Mode' : ''}</div>`;
+  }
+  openSheet(`${head}<div class="sh-body">${body}</div>`, 'tall');
+}
+
+export function askStudio(onSave) {
+  const d = $('#dlg');
+  d.innerHTML = `<div class="dlg pop"><p><b>Apne Studio ka naam likhein</b><br><span class="muted">Ye aap aur aap ke partner dono ke dashboard par nazar aaye ga.</span></p><input id="stIn" placeholder="Maslan: Star Studio" autocapitalize="words" autocomplete="off"><div class="dlg-b" style="margin-top:12px"><button class="btn-text strong" data-sn="1">Save</button></div></div>`;
+  d.classList.remove('hidden');
+  d.onclick = async ev => {
+    if (!ev.target.closest('[data-sn]')) return;
+    const n = ($('#stIn').value || '').trim();
+    if (n.length < 2) return;
+    d.classList.add('hidden'); d.onclick = null;
+    await onSave(n);
+  };
+}
