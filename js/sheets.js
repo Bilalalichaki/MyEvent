@@ -1,4 +1,4 @@
-import { KHI_VENUES, overpassVenues, nominatimVenues } from './venues.js';
+import { KHI_VENUES, overpassVenues, nominatimVenues, photonVenues, fuzzyPick } from './venues.js';
 import {
   CHECKS, KINDS, PAY_METHODS, TYPES, ask, esc, findNum, fmtDate, fmtStamp,
   haptic, ic, intl, lsGet, normPhone, rs, shortDate, t12, telNum, today
@@ -98,18 +98,19 @@ export function venueSearch(q, ctx, immediate = false) {
   if (ml) ml.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q);
 
   const ql = q.trim().toLowerCase();
-  const local = recentVenues(ctx.events).filter(v => !ql || v.toLowerCase().includes(ql)).slice(0, 3).map(full => ({ full, tag: 'Pehle' }));
+  const local = recentVenues(ctx.events).filter(v => !ql || v.toLowerCase().includes(ql)).slice(0, 3).map(full => ({ full, tag: 'Karachi' }));
   const built = ql ? KHI_VENUES.filter(v => v.toLowerCase().includes(ql)).slice(0, 4).map(full => ({ full, tag: 'Karachi' })) : [];
+  const similar = ql.length >= 3 ? fuzzyPick(q, [...recentVenues(ctx.events), ...KHI_VENUES]) : [];
   const renderList = (remote = []) => {
     const seen = new Set(); const merged = [];
-    [...local, ...built, ...remote].forEach(x => { const k = x.full.split(',')[0].trim().toLowerCase(); if (!seen.has(k)) { seen.add(k); merged.push(x); } });
+    [...local, ...built, ...remote, ...similar].forEach(x => { const k = x.full.split(',')[0].trim().toLowerCase(); if (!seen.has(k)) { seen.add(k); merged.push(x); } });
     const list = merged.slice(0, 8);
     if (!list.length || (list.length === 1 && list[0].full.toLowerCase() === ql)) {
       box.innerHTML = ''; box.classList.add('hidden'); return;
     }
     box.classList.remove('hidden');
     box.innerHTML = list.map(x =>
-      `<button type="button" class="ac-opt" data-vfill="${esc(x.full)}"><div><b>${esc(x.full.split(',')[0])}</b><small>${esc(x.full)}</small></div><span class="chip pri">${ic('pin', 's')}${esc(x.tag)}</span></button>`
+      `<button type="button" class="ac-opt" data-vfill="${esc(x.full)}"><div><b>${esc(x.full.split(',')[0])}</b><small>${esc(x.full)}</small></div><span class="pinic">${ic('pin', 's')}</span></button>`
     ).join('');
   };
 
@@ -118,7 +119,7 @@ export function venueSearch(q, ctx, immediate = false) {
   vT = setTimeout(async () => {
     const my = ++vReq;
     const ac = new AbortController(); setTimeout(() => ac.abort(), 9000);
-    const got = await Promise.allSettled([overpassVenues(q, ac.signal), nominatimVenues(q, ac.signal)]);
+    const got = await Promise.allSettled([overpassVenues(q, ac.signal), nominatimVenues(q, ac.signal), photonVenues(q, ac.signal)]);
     if (my !== vReq) return;
     renderList(got.flatMap(g => g.status === 'fulfilled' ? g.value : []));
   }, immediate ? 100 : 500);
@@ -281,20 +282,42 @@ export function showPicker(ctx, presetDate = '') {
       <button class="opt" data-kind="personal"><span class="oi k-personal">${ic('camera')}</span><span class="ot"><b>Apna Event (Client)</b><small>Hum khud organize kar rahe hain — Client Khata auto banega</small></span>${ic('chev')}</button>
       <button class="opt" data-kind="received"><span class="oi k-received">${ic('inn')}</span><span class="ot"><b>Crossing Mili (Third-Party se)</b><small>Kisi studio ne humein kaam diya — Studio Khata auto banega</small></span>${ic('chev')}</button>
       <button class="opt" data-kind="given"><span class="oi k-given">${ic('out')}</span><span class="ot"><b>Crossing (Maine Di)</b><small>Busy date par third-party studio ko event diya — Dena/Margin hisab</small></span>${ic('chev')}</button>
+      <button class="opt" data-kind="block"><span class="oi k-block">${ic('hold')}</span><span class="ot"><b>Date Band (Family / Personal)</b><small>Is din event nahi lena — calendar mein band nazar aaye ga</small></span>${ic('chev')}</button>
     </div>`);
+}
+
+export function showBlock(e, ctx, presetDate = '') {
+  ctx.editing = e || null; ctx.formKind = 'personal';
+  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${e ? 'Date Band' : 'Date Band Karo'}</div><button class="btn-text strong" data-act="saveblock">Save</button></div>
+    <div class="sh-body">
+      <p class="hint" style="margin-top:0">Family plan ya zaati kaam ke liye is din event nahi lena. Is date par naya event lagane se pehle warning aaye gi.</p>
+      ${fld('bDate', 'Tareekh', e ? e.date : (presetDate || today()), 'type="date"')}
+      ${fld('bNote', 'Wajah (maslan: Family plan)', e ? (e.notes || '') : '', 'placeholder="Family plan, shaadi, safar..." autocomplete="off"')}
+      ${e ? `<button class="btn-del" data-act="del">Date khol do (Delete)</button>` : ''}
+    </div>`, '');
+}
+
+export function waReminder(e, nm) {
+  const hire = hiresOf(e).map(h => h.name).filter(Boolean)[0];
+  const lines = [`Assalam o Alaikum${nm ? ' ' + nm : ''},`, 'Event ki yaad dehani:'];
+  if (e.date) lines.push('Tareekh: ' + fmtDate(e.date));
+  lines.push('Waqt: ' + (e.start ? t12(e.start) + (e.end ? ' – ' + t12(e.end) : '') : 'Poora din'));
+  if (e.venue) lines.push('Jagah: ' + e.venue);
+  if (hire && !nm) lines.push('Crew: ' + hire);
+  lines.push('Barae meharbani waqt par pohnchein. Shukriya.');
+  return lines.join('\n');
 }
 
 function quickActs(e) {
   const rows = [];
-  const msg = `Assalam o Alaikum, ${e.date ? fmtDate(e.date) : 'tareekh baad mein'} ko ${titleOf(e)}${e.start ? ' (' + t12(e.start) + ')' : ''}${e.venue ? ', ' + e.venue : ''} ka event hai.`;
-  const addP = (label, n, withMsg) => {
+  const addP = (label, n, nm) => {
     if (!n) return;
-    rows.push(`<div class="qrow"><span>${esc(label)}</span><a class="btn-s tonal" href="tel:${telNum(n)}">${ic('call', 's')}Call</a><a class="btn-s tonal" href="https://wa.me/${intl(n)}${withMsg ? '?text=' + encodeURIComponent(msg) : ''}">${ic('chat', 's')}WhatsApp</a></div>`);
+    rows.push(`<div class="qrow"><span>${esc(label)}</span><a class="btn-s tonal" href="tel:${telNum(n)}">${ic('call', 's')}Call</a><button type="button" class="btn-s tonal" data-wa="${esc(n)}" data-wn="${esc(nm || '')}">${ic('chat', 's')}WhatsApp</button></div>`);
   };
-  addP('Client' + (e.client ? ': ' + e.client.replace(findNum(e.client), '').trim() : ''), clientPhoneOf(e), false);
-  addP(e.assigned || 'Crossing Studio', e.assignedPhone, true);
-  addP(e.fromName ? e.fromName + ' (Studio)' : 'Studio', findNum(e.fromContact || '') || e.fromContact, false);
-  hiresOf(e).forEach(h => addP(h.name ? h.name + ' (Crew)' : 'Crew', h.phone, true));
+  addP('Client' + (e.client ? ': ' + e.client.replace(findNum(e.client), '').trim() : ''), clientPhoneOf(e), e.client ? e.client.replace(findNum(e.client), '').trim() : '');
+  addP(e.assigned || 'Crossing Studio', e.assignedPhone, e.assigned);
+  addP(e.fromName ? e.fromName + ' (Studio)' : 'Studio', findNum(e.fromContact || '') || e.fromContact, e.fromName);
+  hiresOf(e).forEach(h => addP(h.name ? h.name + ' (Crew)' : 'Crew', h.phone, h.name));
   const extra = [];
   if (e.venue) extra.push(`<a class="btn-s tonal" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(e.venue)}">${ic('pin', 's')}Map</a>`);
   extra.push(`<button class="btn-s tonal" data-act="share">${ic('share', 's')}Share</button>`);
@@ -362,7 +385,9 @@ export function showDetail(e, ctx) {
     }
   }
 
-  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Event Tafseel</div></div>
+  const canE = canEdit(e, ctx.me, ctx.team), canD = canDelete(e, ctx.me, ctx.team);
+  const acts = `${canE ? `<button class="icon-btn" data-act="editev" aria-label="Edit">${ic('edit')}</button>` : ''}${canE && phaseOf(e) !== 'cancelled' ? `<button class="icon-btn" data-ph="cancelled" data-id="${e.id}" aria-label="Cancel">${ic('close')}</button>` : ''}${canD ? `<button class="icon-btn bad" data-act="del" aria-label="Delete">${ic('trash')}</button>` : ''}`;
+  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Event Tafseel</div><div class="sh-acts">${acts}</div></div>
     <div class="sh-body">
       <div class="kindbar k-${e.kind}">${ic(K.icon)}<span>${K.label}</span></div>
       <div class="byline">${ic('person', 's')}<span><b>${esc(nameOf(e, ctx.me))}</b> ${VERB[e.kind] || VERB.personal}${e.createdAt ? ' · ' + fmtStamp(e.createdAt) : ''}</span></div>
@@ -412,7 +437,7 @@ export function showForm(e, kind, ctx, presetDate = '') {
       <div id="progs">${progHtml()}</div>
       <div class="progadd"><input id="fProgIn" placeholder="Program likhein: Nikah, Mehndi..." autocomplete="off"><button type="button" class="btn-s fill" data-act="addprog">Add</button></div>
       <div class="stchips">${TYPES.map(t => `<button type="button" class="chip pri" data-padd="${t}">${t}</button>`).join('')}</div>`
-    : `<div class="seg" style="margin:8px 0 0"><button type="button" data-xk="received" class="${given ? '' : 'on'}">Mujhe Mili</button><button type="button" data-xk="given" class="${given ? 'on' : ''}">Maine Di</button></div>
+    : `${e ? `<div class="seg" style="margin:8px 0 0"><button type="button" data-xk="received" class="${given ? '' : 'on'}">Mujhe Mili</button><button type="button" data-xk="given" class="${given ? 'on' : ''}">Maine Di</button></div>` : ''}
       ${personBlock({
         name: 'fCName',
         nameLabel: given ? 'Third-Party Studio / Banda jis ko di (naam)' : 'Third-Party Studio jis ne crossing di (naam)',
@@ -456,7 +481,8 @@ export function showForm(e, kind, ctx, presetDate = '') {
     ${e ? quickActs(e) : ''}
     ${top}
     ${fld('fDate', 'Tareekh', e ? v('date') : (presetDate || today()), 'type="date"')}
-    <div class="two">${fld('fStart', 'Shuru (time)', v('start'), 'type="time"')}${fld('fEnd', 'Khatam (time)', v('end'), 'type="time"')}</div>
+    <div class="two">${fld('fStart', 'Shuru ka waqt (maslan 07:00 PM)', v('start'), `type="time" ${e && !e.start ? 'disabled' : ''}`)}${fld('fEnd', 'Khatam ka waqt (maslan 11:00 PM)', v('end'), `type="time" ${e && !e.start ? 'disabled' : ''}`)}</div>
+    <label class="ck fullday"><input type="checkbox" id="fFull" ${e && !e.start ? 'checked' : ''}><span>Poora din (Full day) — koi waqt nahi</span></label>
     <div class="ac-wrap">
       ${fld('fVenue', 'Jagah / Location (likhte hi search hoga)', v('venue'), 'placeholder="Hall, marquee ya area likhein..." autocomplete="off"')}
       <div class="ac-drop hidden" id="vSug"></div>
@@ -900,9 +926,9 @@ export function showSettings(ctx, page) {
       ${isOwner(ctx.me) ? `${sec('Google Drive Backup')}
       ${(() => { const ds = driveStatus(ctx.me); return `<div class="dcard" style="margin-top:4px"><div class="drow"><span>Google Drive</span><b style="color:${ds.email ? 'var(--ok)' : 'var(--warn)'}">${ds.email ? 'Connected' : 'Connect nahi'}</b></div>${ds.email ? `<div class="drow"><span>Account</span><b>${esc(ds.email)}</b></div>` : ''}${ds.last ? `<div class="drow"><span>Aakhri Drive Backup</span><b>${fmtStamp(ds.last)}</b></div>` : ''}${ds.err ? `<div class="drow"><span>Masla</span><b style="color:var(--bad)">${esc(ds.err)}</b></div>` : ''}<div class="drow"><span>Records</span><b>${(ctx.allEv || []).length} events · ${(ctx.studios || []).length} contacts</b></div></div>
       <p class="hint">Event, crossing ya date add/edit karte hi backup aap ke chune hue Google account ke Drive mein khud save ho jata hai. Sirf studio owner ko ye dikhta hai.</p>
-      <button class="btn-tonal gbtn-sm" data-act="drvconnect" ${driveNative() ? '' : 'disabled'}><svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.2 5.5-4.7 7.2l7.6 5.9c4.4-4.1 6.9-10.2 6.9-17.6z"/><path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 010-9.4l-7.9-6.1a24 24 0 000 21.6l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.6-5.9c-2.1 1.4-4.9 2.3-8.3 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg> ${ds.email ? 'Dosra Google Account' : 'Google Account Connect Karo'}</button>
-      ${ds.email ? '<div class="two" style="margin-top:8px"><button class="btn-tonal" style="margin-top:0" data-act="drvnow">Abhi Backup Karo</button><button class="btn-tonal bad" style="margin-top:0" data-act="drvoff">Disconnect</button></div>' : ''}
-      <button class="btn-tonal" data-act="drvrestore" style="margin-top:8px" ${driveNative() ? '' : 'disabled'}>Drive Se Purana Data Restore Karo</button>`; })()}` : ''}
+      <div class="drvgrp"><button class="gbtn" data-act="drvconnect" ${driveNative() ? '' : 'disabled'}><svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.2 5.5-4.7 7.2l7.6 5.9c4.4-4.1 6.9-10.2 6.9-17.6z"/><path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 010-9.4l-7.9-6.1a24 24 0 000 21.6l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.6-5.9c-2.1 1.4-4.9 2.3-8.3 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg> ${ds.email ? 'Dosra Google Account' : 'Google Account Connect Karo'}</button>
+      ${ds.email ? '<div class="two"><button class="btn-tonal" data-act="drvnow">Abhi Backup Karo</button><button class="btn-tonal bad" data-act="drvoff">Disconnect</button></div>' : ''}
+      <button class="btn-tonal" data-act="drvrestore" ${driveNative() ? '' : 'disabled'}>Drive Se Purana Data Restore Karo</button></div>`; })()}` : ''}
 `;
   } else if (page === 'lng') {
     body = `

@@ -25,6 +25,24 @@ export async function overpassVenues(q, signal) {
   const j = await r.json();
   return (j.elements || []).map(x => mk(x.tags || {})).filter(Boolean);
 }
+export async function photonVenues(q, signal) {
+  const u = 'https://photon.komoot.io/api/?limit=6&lang=en&bbox=66.80,24.70,67.45,25.30&q=' + encodeURIComponent(q + ' Karachi');
+  const r = await fetch(u, { signal });
+  const j = await r.json();
+  return (j.features || []).map(f => {
+    const p = f.properties || {}; if (!p.name) return null;
+    return { full: [p.name, p.district || p.suburb || p.street, 'Karachi'].filter((x, i, a) => x && a.indexOf(x) === i).join(', '), tag: 'Map' };
+  }).filter(Boolean);
+}
+/* Galat spelling: milte julte naam (trigram) */
+const grams = s => { const t = ' ' + s.toLowerCase().replace(/[^a-z0-9 ]/g, '') + ' '; const o = new Set(); for (let i = 0; i < t.length - 2; i++) o.add(t.slice(i, i + 3)); return o; };
+export function fuzzyPick(q, pool, n = 3) {
+  const g = grams(q); if (g.size < 2) return [];
+  return pool.map(full => {
+    const h = grams(full.split(',')[0]); let c = 0; g.forEach(x => { if (h.has(x)) c++; });
+    return { full, s: c / Math.max(g.size, 1) };
+  }).filter(x => x.s >= 0.4).sort((a, b) => b.s - a.s).slice(0, n).map(x => ({ full: x.full, tag: 'Karachi' }));
+}
 export async function nominatimVenues(q, signal) {
   const u = 'https://nominatim.openstreetmap.org/search?format=json&limit=6&accept-language=en&countrycodes=pk&viewbox=66.80,25.30,67.45,24.70&bounded=1&q=' + encodeURIComponent(q);
   const r = await fetch(u, { headers: { Accept: 'application/json' }, signal });
