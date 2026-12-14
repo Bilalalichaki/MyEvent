@@ -1,7 +1,3 @@
-## MyEvent 3.6
-- Drive backup ab chhupe hue (hidden) app folder mein; Drive mein file nazar nahi aati
-- Khata ka naam / number badalne par purane events bhi naye naam par; naya alag khata nahi banta
-
 ## MyEvent 3.5
 - Naya splash: har phone par ek jaisa aperture logo
 - Drive page ke buttons saaf aur barabar

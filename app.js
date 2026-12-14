@@ -951,32 +951,6 @@ async function handleApproval(status, email) {
   }
 }
 
-/* Khata ka naam/number badla to purane events bhi naye naam par: naya alag khata nahi banta */
-async function renameParty(old, nw) {
-  const ok = khKey(old.name), me = ctx.me;
-  const same = n => khKey(n) === ok;
-  const changed = [];
-  const upd = ctx.allEv.map(e => {
-    if (!isStudioPartner(e, me, ctx.team)) return e;
-    let c = false; const n = { ...e };
-    if (same(e.fromName)) { n.fromName = nw.name; n.fromContact = nw.phone; c = true; }
-    if (same(e.assigned)) { n.assigned = nw.name; n.assignedPhone = nw.phone; c = true; }
-    if (same(e.client)) { n.client = nw.name; n.clientPhone = nw.phone; c = true; }
-    if (hiresOf(e).some(h => same(h.name))) { n.hires = hiresOf(e).map(h => same(h.name) ? { ...h, name: nw.name, phone: nw.phone } : h); c = true; }
-    if (!c) return e;
-    if (e.title && same(e.client) && khKey(e.title) === ok) n.title = nw.name;
-    n.updatedAt = new Date().toISOString(); n.lastBy = me.email; n.lastByName = me.name;
-    changed.push(n); return n;
-  });
-  if (!changed.length) return 0;
-  const ids = new Map(changed.map(e => [e.id, e]));
-  ctx.allEv = upd;
-  ctx.events = ctx.events.map(e => ids.get(e.id) || e);
-  render();
-  for (const e of changed) { try { await ctx.store.save(e); } catch { /* ignore */ } }
-  return changed.length;
-}
-
 async function saveStudio(id) {
   const name = ($('#stName')?.value || '').trim(); if (!name) return toast('Naam likhein');
   const role = ($('#stRole')?.value || 'from').trim();
@@ -994,9 +968,7 @@ async function saveStudio(id) {
   try {
     await ctx.store.saveStudio(x);
     ctx.studios = [...ctx.studios.filter(y => y.id !== x.id), x];
-    let moved = 0;
-    if (old && (khKey(old.name) !== khKey(name) || (old.phone || '') !== x.phone)) moved = await renameParty(old, x);
-    closeSheet(ctx); toast(moved ? `Contact save ho gaya · ${moved} event naye naam par aa gaye` : 'Contact save ho gaya (team mein synced)');
+    closeSheet(ctx); toast('Contact save ho gaya (team mein synced)');
     if (ctx.view === 'khata') render();
   } catch { toast('Save nahi hua'); }
 }
