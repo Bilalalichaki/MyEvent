@@ -715,3 +715,11 @@ html[data-bgink] .app{color:var(--bgink)}
 .hsn{font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hsa{font-size:13px;font-weight:700;color:var(--warn);flex:none}
 .hsa.bad{color:var(--bad)}
+
+.gbtn-sm{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:auto;min-height:40px;padding:8px 16px;font-size:14px;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;font-weight:600;cursor:pointer}
+
+.linkbtn{display:block;margin:10px auto 0;background:none;border:0;color:var(--primary);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;padding:6px}
+
+.item .t2{font-size:13.5px;color:var(--muted);margin:1px 0 3px;display:flex;align-items:center;gap:5px}
+
+.day.hired::after{background:#0ea5e9}

@@ -41,3 +41,13 @@
 - Dashboard: Hisab card mein Sab / Client / Studio / Hire tabs
 - Security: member passwords server par save nahi hote, users rules tang, signing key secrets se
 - Reinstall par studio/Drive ka sahi yaad rehna, event save mein invite lookup ki deri khatam
+
+## 3.4
+- Payment save error (studioOf) theek
+- Crossing tabs: Sab, Mujhe Mili, Maine Di, Hold
+- Google Drive button chhota, Google icon ke saath
+- Event form se @username / email invite hata diya
+- Forgot Password (login par)
+- "Event hua?" par turant jawab (load nahi hota)
+- Hire / crossing wale events par kaam karne wale ka naam upar, event ka naam neeche
+- Calendar mein hire ka alag (neela) dot; hire wale din par nayi booking par galat clash warning nahi

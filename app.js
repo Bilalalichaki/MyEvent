@@ -7,7 +7,7 @@ import {
   canDelete, canEdit, crewClashes, crossOutDue, crossOutPaid, crossOutTotal,
   hireDue, hirePaid, hiresOf, incomeDue, incomeGot, incomeTotal, isMine,
   isPaid, isStudioPartner, live, norm, overlap, payOK, payTx, pendingIn,
-  phaseOf, titleOf
+  phaseOf, studioOf, titleOf
 } from './js/model.js';
 import { firebaseStore, localStore } from './js/store.js';
 import { googleNative, googlePick } from './js/gauth.js';
@@ -470,7 +470,7 @@ async function saveForm() {
   ev.members = membersFor(ev, old);
 
   if (kind !== 'given' && ev.date && phaseOf(ev) !== 'cancelled') {
-    const clash = ctx.events.filter(o => o.id !== ev.id && o.date === ev.date && live(o) && overlap(o, ev));
+    const clash = ctx.events.filter(o => o.id !== ev.id && o.date === ev.date && live(o) && o.kind !== 'given' && !hiresOf(o).length && overlap(o, ev));
     if (clash.length) {
       const l = clash.map(c => `&bull; ${esc(titleOf(c))}${phaseOf(c) === 'hold' ? ' [HOLD]' : ''} (${c.start ? t12(c.start) : 'Full day'})`).join('<br>');
       if (!(await ask(`Is tareekh / waqt par pehle se booking ya hold hai:<br>${l}<br><br>Phir bhi save karun?`, 'Save karo', 'Wapas'))) return;
@@ -725,20 +725,26 @@ async function purgeEv(id) {
 async function answerHappened(id, yes) {
   const e = ctx.events.find(x => x.id === id); if (!e) return;
   const now = new Date().toISOString();
+  let ev = null;
   if (yes) {
-    const ev = { ...e, happened: true, updatedAt: now };
+    ev = { ...e, happened: true, updatedAt: now };
     ctx.events = ctx.events.map(x => x.id === id ? ev : x);
-    try { await ctx.store.save(ev); toast('Confirmed! Payment ab khate mein aa gayi'); }
-    catch (er) { toast('Nahi hua: ' + (er.message || er)); }
+    ctx.allEv = (ctx.allEv || []).map(x => x.id === id ? ev : x);
+    toast('Confirmed! Payment ab khate mein aa gayi');
   } else {
     ctx.events = ctx.events.map(x => x.id === id ? { ...x, phase: 'cancelled' } : x);
-    await setPhase(e, 'cancelled', true);
   }
-  if ($('#sheetBody .phase') && ctx.editing && ctx.editing.id === id) { closeSheet(ctx); return render(); }
-  if (sheetOpen() && /Kya ye events hue/.test($('#sheetBody').textContent)) {
+  /* UI pehle: turant update, cloud peeche */
+  if ($('#sheetBody .phase') && ctx.editing && ctx.editing.id === id) { closeSheet(ctx); }
+  else if (sheetOpen() && /Kya ye events hue/.test($('#sheetBody').textContent)) {
     if (ctx.pastQ().length) showPast(ctx); else closeSheet(ctx);
   }
   render();
+  if (yes) {
+    Promise.resolve(ctx.store.save(ev)).catch(er => toast('Cloud sync masla: ' + (er.message || er)));
+  } else {
+    setPhase(e, 'cancelled', true);
+  }
 }
 
 /* ================= Team, Studios Sync & Admin Approvals ================= */
@@ -1327,6 +1333,7 @@ function setAuthMode(m) {
   authMode = m;
   $('#tabIn').classList.toggle('on', m === 'in');
   $('#tabUp').classList.toggle('on', m === 'up');
+  $('#btnForgot').classList.toggle('hidden', m === 'up');
   $('#aNameWrap').classList.toggle('hidden', m === 'in');
   $('#aStudioWrap').classList.toggle('hidden', m === 'in');
   $('#aUserWrap').classList.toggle('hidden', m === 'in');
@@ -1337,6 +1344,16 @@ function setAuthMode(m) {
 }
 $('#tabIn').onclick = () => setAuthMode('in');
 $('#tabUp').onclick = () => setAuthMode('up');
+$('#btnForgot').onclick = async () => {
+  const v = await askName('Apna email ya username likhein', ($('#aEmail').value || '').trim());
+  if (!v) return;
+  try {
+    await ctx.store.resetPassword(v.trim().toLowerCase());
+    toast('Agar ye account maujood hai to reset ka link email par bhej diya gaya. Spam bhi check karein.');
+  } catch (er) {
+    toast(er && er.code === 'member' ? 'Team member ka password apne studio owner se badalwayein' : ((er && er.message) || 'Reset nahi ho saka'));
+  }
+};
 
 const AUTH_ERR = {
   'auth/invalid-credential': 'Email ya password ghalat hai',
