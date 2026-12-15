@@ -335,8 +335,10 @@ export function rCal(ctx) {
     const hasHold = l.some(e => phaseOf(e) === 'hold');
     const hasGiven = l.some(e => e.kind === 'given');
     const hasHire = l.some(e => hiresOf(e).length);
-    const cls = l.length ? (hasHold ? ' busy mix' : hasGiven ? ' busy outd' : hasHire ? ' busy hired' : ' busy') : '';
-    cells += `<button class="day${cls}${k === t ? ' today' : ''}${k === calSel ? ' sel' : ''}" data-day="${k}">${d}</button>`;
+    const hasBlock = l.some(e => e.block);
+    const hasOwn = l.some(e => !e.block && e.kind !== 'given' && phaseOf(e) !== 'hold' && !hiresOf(e).length);
+    const dots = [hasOwn && 'var(--primary)', hasHold && 'var(--warn)', hasGiven && 'var(--out)', hasHire && '#0ea5e9', hasBlock && '#94a3b8'].filter(Boolean);
+    cells += `<button class="day${dots.length ? ' busy' : ''}${hasBlock ? ' blocked' : ''}${k === t ? ' today' : ''}${k === calSel ? ' sel' : ''}" data-day="${k}">${d}${dots.length ? `<span class="dots">${dots.slice(0, 4).map(c => `<i style="background:${c}"></i>`).join('')}</span>` : ''}</button>`;
   }
   const sel = calSel ? sortUp(events.filter(e => e.date === calSel && live(e))) : [];
   const ym = ymd(new Date(y, m, 1)).slice(0, 7);
@@ -358,6 +360,7 @@ export function rCal(ctx) {
         <span><i style="background:var(--warn)"></i>Hold</span>
         <span><i style="background:var(--out)"></i>Maine Di</span>
         <span><i style="background:#0ea5e9"></i>Hire</span>
+        <span><i style="background:#94a3b8"></i>Date band</span>
       </div>
       <div class="swipehint">Mahina badalne ke liye swipe karein · Tareekh tap karke event add karein</div>
     </div>

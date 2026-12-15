@@ -723,3 +723,21 @@ html[data-bgink] .app{color:var(--bgink)}
 .item .t2{font-size:13.5px;color:var(--muted);margin:1px 0 3px;display:flex;align-items:center;gap:5px}
 
 .day.hired::after{background:#0ea5e9}
+
+/* v3.8 */
+.day.busy::after{display:none}
+.day .dots{position:absolute;bottom:4px;left:0;right:0;display:flex;justify-content:center;gap:3px}
+.day .dots i{width:5px;height:5px;border-radius:50%;display:block}
+.day.sel .dots i{box-shadow:0 0 0 1px var(--on-primary)}
+.day.blocked{background:repeating-linear-gradient(135deg,transparent 0 5px,rgba(148,163,184,.18) 5px 9px)}
+.drvgrp{display:grid;gap:10px;margin-top:14px}
+.drvgrp .btn-tonal,.drvgrp .gbtn{margin:0;width:100%;min-height:48px;display:flex;align-items:center;justify-content:center;gap:10px;font-size:14.5px;font-weight:600;border-radius:14px}
+.drvgrp .two{margin:0;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.gbtn{border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer;font-family:inherit}
+.gbtn:disabled{opacity:.5}
+.ac-opt .pinic{color:var(--primary);display:grid;place-items:center;flex:none}
+.sh-acts{display:flex;gap:2px;margin-left:auto}
+.sh-acts .icon-btn.bad{color:var(--bad,#dc2626)}
+.ck.fullday{margin:2px 0 10px}
+.wamenu{display:grid;gap:8px}.wamenu a,.wamenu .btn-text{display:flex;justify-content:center;text-decoration:none;margin:0}
+.k-block{background:#94a3b822;color:#64748b}

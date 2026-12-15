@@ -1,3 +1,16 @@
+## MyEvent 3.6
+- Drive backup ab chhupe hue (hidden) app folder mein; Drive mein file nazar nahi aati
+- Khata ka naam / number badalne par purane events bhi naye naam par; naya alag khata nahi banta
+
+## MyEvent 3.5
+- Naya splash: har phone par ek jaisa aperture logo
+- Drive page ke buttons saaf aur barabar
+- Location: sirf pin icon, galat spelling par milte julte naam, naye maqam
+- Waqt ke box par misaal aur Poora din (Full day) checkbox; clash par error
+- Date Band (family plan) option; calendar mein kai dots
+- Naya event: pehle type chunna; edit pehle read mode mein, upar Edit / Cancel / Delete
+- WhatsApp par Call / Message / Reminder ka option
+
 ## MyEvent 3.2
 - Khata: event se pehle bhi 'aane wala' Milna/Dena dikhta hai
 - Settings: GitHub/WhatsApp ek ek, neeche BilDevTech branding

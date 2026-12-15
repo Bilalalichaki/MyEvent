@@ -47,3 +47,12 @@ bg.resize((1024,1024),Image.LANCZOS).save('assets/icon-background.png')
 fgl.resize((1024,1024),Image.LANCZOS).save('assets/icon-foreground.png')
 Image.alpha_composite(bg,fg).resize((1024,1024),Image.LANCZOS).save('assets/icon-only.png')
 print('icon ready')
+
+# Splash (har phone par ek jaisa): teal gradient + safed aperture logo
+S2 = 2732
+bgs = grad(512, (4, 47, 46), (15, 150, 136), (110, 231, 214)).resize((S2, S2), Image.LANCZOS).convert('RGBA')
+mk = fg.resize((760, 760), Image.LANCZOS)
+bgs.alpha_composite(mk, ((S2 - 760) // 2, (S2 - 760) // 2))
+bgs.convert('RGB').save('assets/splash.png')
+bgs.convert('RGB').save('assets/splash-dark.png')
+print('splash ready')
