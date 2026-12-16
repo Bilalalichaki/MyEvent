@@ -27,7 +27,7 @@ import {
   FS, addProg, askStudio, calcRem, checkAllHireClashes, closeBtn, closeSheet, drawHires, openSheet,
   drawProgs, khBody, pastListHtml, readHires, readProgs, remChipsHtml, setXK,
   sheetOpen, showApprovals, showAutocomplete, showBlock, showDetail, waReminder, showForm, showKhata,
-  showNotifs, showPast, showPayModal, showPicker, showSettings, showStat,
+  bulkAlloc, bulkPreview, showBulkPay, showNotifs, showPast, showPayModal, showPicker, showSettings, showStat,
   showStudioForm, showSummary, showTeam, showTrash, venueSearch, whoAll,
   whoFind, whoRefresh
 } from './js/sheets.js';
@@ -709,6 +709,63 @@ async function savePayment(eventId, target, targetIdx) {
     .catch(er => { rollbackEv(prev); toast('Save nahi hua: ' + (er.message || er)); });
 }
 
+/* Ek payment event par lagao (savePayment jaisa hisab) — bulk ke liye */
+function payEv(e, target, idx, pay) {
+  let payments = [...(e.payments || [])];
+  if (!payTx(e, target, target === 'hire' ? idx : null).length) {
+    const legacyAdv = target === 'hire' ? (Number((hiresOf(e)[idx] || {}).advance) || 0)
+      : (target === 'studio_out' && e.kind === 'given') ? (Number(e.advance) || 0)
+      : (target !== 'client' || e.kind !== 'given') ? (Number(e.advance) || 0) : 0;
+    if (legacyAdv > 0) payments.push({ id: 'p' + (Date.now() - 1).toString(36) + Math.random().toString(36).slice(2, 4), target, targetIdx: target === 'hire' ? idx : null, amount: legacyAdv, date: e.date || today(), method: 'Advance', note: 'Initial advance', by: e.ownerEmail, byName: e.ownerName || 'Studio' });
+  }
+  payments.push(pay);
+  const sumFor = (tg, ix = null) => payments.filter(p => p.target === tg && (ix === null || Number(p.targetIdx) === Number(ix))).reduce((s, p) => s + (Number(p.amount) || 0), 0);
+  const ev = { ...e, payments, updatedAt: new Date().toISOString() };
+  if (target === 'hire') {
+    const tot = Number((hiresOf(ev)[idx] || {}).fee) || 0, ps = sumFor('hire', idx);
+    ev.hires = hiresOf(ev).map((h, i) => i === idx ? { ...h, advance: ps, paid: tot > 0 ? ps >= tot : h.paid } : h);
+  } else if (target === 'studio_out') {
+    const tot = crossOutTotal(ev), ps = sumFor('studio_out'); ev.advance = ps; if (tot > 0 && ps >= tot) ev.feePaid = true;
+  } else if (target === 'client' && ev.kind === 'given') {
+    const tot = incomeTotal(ev), ps = sumFor('client'); if (tot > 0 && ps >= tot) ev.paid = true;
+  } else {
+    const tot = incomeTotal(ev), ps = sumFor(target); ev.advance = ps; if (tot > 0 && ps >= tot) ev.paid = true;
+  }
+  return ev;
+}
+
+async function saveBulkPay() {
+  const amt = num((($('#bAmt') || {}).value || ''));
+  if (!amt) return toast('Sahi raqam likhein');
+  const sel = [...document.querySelectorAll('[data-bk]')].filter(c => c.checked).map(c => ({ key: c.dataset.bk, rem: Number(c.dataset.rem) }));
+  if (!sel.length) return toast('Kam az kam ek event chunein');
+  const tot = sel.reduce((s, x) => s + x.rem, 0);
+  if (amt > tot) return toast('Raqam zyada hai — chune hue baqi sirf ' + rs(tot));
+  const date = (($('#bDate') || {}).value || '').trim() || today();
+  const method = (($('#bMethod') || {}).value || 'Cash').trim();
+  const note = (($('#bNote') || {}).value || '').trim();
+  const batch = 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  const al = bulkAlloc(sel, amt).filter(x => x.give > 0);
+  const saved = [];
+  for (const a of al) {
+    const [id, target, tix] = a.key.split('|');
+    const e = ctx.events.find(x => x.id === id); if (!e) continue;
+    const idx = Number(tix) || 0;
+    const ev = payEv(e, target, idx, {
+      id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      target, targetIdx: target === 'hire' ? idx : null,
+      amount: a.give, date, method, note, batch, batchAmt: amt, by: ctx.me.email, byName: ctx.me.name
+    });
+    saved.push({ ev, prev: commitEv(ev) });
+  }
+  haptic('heavy');
+  toast(`${rs(amt)} ${saved.length} event par lag gaye`);
+  if (ctx.khCur) showKhata(ctx.khCur, ctx); else closeSheet(ctx);
+  schedRender();
+  queueAutoBackup(ctx);
+  for (const s of saved) Promise.resolve(ctx.store.save(s.ev)).catch(er => { rollbackEv(s.prev); toast('Nahi hua: ' + (er.message || er)); });
+}
+
 async function deletePayment(eventId, payId) {
   const e = ctx.events.find(x => x.id === eventId); if (!e) return;
   const tx = (e.payments || []).find(p => p.id === payId); if (!tx) return;
@@ -1177,7 +1234,7 @@ document.addEventListener('click', async ev => {
     document.querySelectorAll('.ac-drop').forEach(d => d.classList.add('hidden'));
   }
   if (ev.target.closest('a[href]')) return;
-  const t = ev.target.closest('[data-act],[data-ans],[data-ph],[data-open],[data-nopen],[data-day],[data-nav],[data-v],[data-kind],[data-cf],[data-th],[data-accent],[data-pick],[data-kh],[data-acpick],[data-stat],[data-hap],[data-padd],[data-vfill],[data-xk],[data-rem],[data-accp],[data-sumaccp],[data-ktab],[data-dkt],[data-payadd],[data-paysave],[data-paydel],[data-qamt],[data-sharekh],[data-adddate],[data-wa],[data-lang],[data-setlang],[data-appr]');
+  const t = ev.target.closest('[data-act],[data-ans],[data-ph],[data-open],[data-nopen],[data-day],[data-nav],[data-v],[data-kind],[data-cf],[data-th],[data-accent],[data-pick],[data-kh],[data-acpick],[data-stat],[data-hap],[data-padd],[data-vfill],[data-xk],[data-rem],[data-accp],[data-sumaccp],[data-ktab],[data-dkt],[data-payadd],[data-paysave],[data-paydel],[data-qamt],[data-sharekh],[data-adddate],[data-wa],[data-bulk],[data-bdir],[data-qbulk],[data-lang],[data-setlang],[data-appr]');
   if (!t) return;
   const d = t.dataset;
 
@@ -1219,6 +1276,10 @@ document.addEventListener('click', async ev => {
   if (d.paysave) { const [id, tg, ix] = d.paysave.split('|'); return savePayment(id, tg, ix); }
   if (d.paydel) { const [id, pid] = d.paydel.split('|'); return deletePayment(id, pid); }
   if (d.sharekh) return shareKhata(d.sharekh);
+  if (d.bdir) { const [k, dr] = d.bdir.split('|'); return showBulkPay(k, dr, ctx); }
+  if (d.qbulk) { const p = $('#bAmt'); if (p) { p.value = d.qbulk; bulkPreview(); } return; }
+  if (d.bulk && d.act !== 'bulksave') { const [k, dr] = d.bulk.split('|'); return showBulkPay(k, dr, ctx); }
+  if (d.act === 'bulksave') return saveBulkPay();
   if (d.adddate) return showPicker(ctx, d.adddate);
 
   if (d.acpick) {
@@ -1378,6 +1439,7 @@ document.addEventListener('change', async ev => {
     if (f) { await restoreFromFile(f, ctx); t.value = ''; render(); }
     return;
   }
+  if (t.dataset && t.dataset.bk !== undefined) { bulkPreview(); return; }
   if (t.id === 'fFull') {
     ['fStart', 'fEnd'].forEach(i => { const el = $('#' + i); if (el) { el.disabled = t.checked; if (t.checked) el.value = ''; } });
     return;
@@ -1413,6 +1475,7 @@ let whoT = 0;
 document.addEventListener('input', ev => {
   const t = ev.target, id = t.id;
   if (id === 'fTotal' || id === 'fAdvance' || id === 'fClientTotal') calcRem(ctx);
+  else if (id === 'bAmt') bulkPreview();
   else if (id === 'fVenue') venueSearch(t.value, ctx);
   if (t.dataset && t.dataset.acinput) showAutocomplete(t, ctx);
   if (/^(hn|hp)\d+$/.test(id)) checkAllHireClashes(ctx);

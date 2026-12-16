@@ -741,3 +741,17 @@ html[data-bgink] .app{color:var(--bgink)}
 .ck.fullday{margin:2px 0 10px}
 .wamenu{display:grid;gap:8px}.wamenu a,.wamenu .btn-text{display:flex;justify-content:center;text-decoration:none;margin:0}
 .k-block{background:#94a3b822;color:#64748b}
+
+/* v3.9 ek sath payment */
+.netline{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0 0 10px;padding:10px 14px;border-radius:14px;background:var(--surface-2,rgba(15,118,110,.07));font-size:13px}
+.netline b{font-size:15px}
+.bchain-list{position:relative;display:grid;gap:8px;margin:6px 0 4px;padding-left:14px}
+.bchain-list::before{content:"";position:absolute;left:5px;top:14px;bottom:14px;width:2px;background:var(--primary);opacity:.35;border-radius:2px}
+.brow{position:relative;display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--surface);cursor:pointer}
+.brow::before{content:"";position:absolute;left:-13px;top:50%;width:10px;height:2px;background:var(--primary);opacity:.35}
+.brow input{width:18px;height:18px;flex:none;accent-color:var(--primary)}
+.brow .bl{flex:1;min-width:0;display:grid;gap:2px}.brow .bl b{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.brow .bl small{color:var(--muted)}
+.bgv{font-size:12.5px;font-weight:700;color:var(--muted);text-align:right;white-space:nowrap}
+.bgv.full{color:var(--ok)}.bgv.part{color:var(--warn)}
+.k-txs .bchain{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--primary);margin-right:5px;vertical-align:middle}
+.brow input[type=checkbox]{width:20px;height:20px;padding:0;margin:0;min-height:0;border-radius:5px;-webkit-appearance:checkbox;appearance:auto;flex:none}

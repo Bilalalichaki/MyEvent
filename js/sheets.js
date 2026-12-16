@@ -606,7 +606,7 @@ export function khBody(o, ctx) {
     }
 
     const txs = payTx(e, target, hired ? idx : null);
-    const txLine = txs.length ? `<div class="k-txs">${txs.slice(-3).map(p => `<span>${shortDate(p.date)}: ${rs(p.amount)} (${esc(p.method || 'Cash')})</span>`).join('')}</div>` : '';
+    const txLine = txs.length ? `<div class="k-txs">${txs.slice(-3).map(p => `<span>${p.batch ? `<i class="bchain"></i>` : ''}${shortDate(p.date)}: ${rs(p.amount)} (${esc(p.method || 'Cash')})${p.batch ? ` · ek sath ${rs(p.batchAmt)} ka hissa` : ''}</span>`).join('')}</div>` : '';
 
     const eid = esc(e.id);
     const actions = off ? '' : `<div class="k-acts">
@@ -630,6 +630,7 @@ export function khBody(o, ctx) {
       <div><small>Dena Baqi</small><b style="color:${st.owe ? 'var(--bad)' : 'var(--ok)'}">${rs(st.owe)}</b></div>
       <div><small>Upcoming</small><b style="color:var(--primary)">${st.upcoming} event</b></div>
     </div>
+    ${(st.recv > 0 && st.owe > 0) ? `<div class="netline"><span>Hisab ke baad (Milna − Dena)</span><b style="color:${st.recv >= st.owe ? 'var(--warn)' : 'var(--bad)'}">${st.recv === st.owe ? 'Barabar' : (st.recv > st.owe ? 'Aap ko milna ' : 'Aap ko dena ') + rs(Math.abs(st.recv - st.owe))}</b></div>` : ''}
     ${(st.upRecv > 0 || st.upOwe > 0) ? `<div class="muted" style="font-size:12.5px;margin:0 2px 8px">Event ke baad: ${st.upRecv > 0 ? 'Milna ' + rs(st.upRecv) : ''}${st.upRecv > 0 && st.upOwe > 0 ? ' · ' : ''}${st.upOwe > 0 ? 'Dena ' + rs(st.upOwe) : ''}</div>` : ''}
     <div class="muted" style="font-size:12.5px;margin:0 2px 8px">${st.live} active · ${st.hold} hold · ${st.cancel} cancel</div>
     ${rows || empty('wallet', 'Abhi koi event entry nahi')}`;
@@ -642,9 +643,79 @@ export function showKhata(key, ctx) {
   const qacts = `<div class="qrow" style="margin-bottom:10px">
     ${o.phone ? `<a class="btn-s tonal" href="tel:${telNum(o.phone)}">${ic('call', 's')}Call</a><a class="btn-s tonal" href="https://wa.me/${intl(o.phone)}">${ic('chat', 's')}WhatsApp</a>` : ''}
     <button type="button" class="btn-s fill" data-sharekh="${esc(o.key)}">${ic('share', 's')}Hisab Share</button>
+    ${(o.st.recv > 0 || o.st.owe > 0) ? `<button type="button" class="btn-s tonal" data-bulk="${esc(o.key)}|${o.st.recv > 0 ? 'in' : 'out'}">${ic('money', 's')}Ek Sath Payment</button>` : ''}
   </div>`;
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${esc(o.name)}</div>${o.sid ? `<button class="btn-text strong" data-act="editst" data-id="${esc(o.sid)}">Edit</button>` : ''}</div>
     <div class="sh-body">${qacts}<div id="khb">${khBody(o, ctx)}</div></div>`, 'tall');
+}
+
+/* ===== Ek Sath Payment: kai events ki ek hi raqam, purane events se pehle ===== */
+export function bulkItems(o, ctx, dir) {
+  const out = [];
+  o.items.forEach(({ e, role, idx }) => {
+    if (!live(e) || phaseOf(e) === 'hold' || phaseOf(e) === 'cancelled' || !payOK(e)) return;
+    let rem = 0, target = '', tix = 0;
+    if (dir === 'in' && role === 'from') { rem = incomeDue(e, ctx.me, ctx.team); target = 'studio_in'; }
+    else if (dir === 'in' && role === 'client') { rem = incomeDue(e, ctx.me, ctx.team); target = 'client'; }
+    else if (dir === 'out' && role === 'to') { rem = crossOutDue(e); target = 'studio_out'; }
+    else if (dir === 'out' && role === 'hired') { rem = hireDue(e, idx, hiresOf(e)[idx] || {}); target = 'hire'; tix = idx || 0; }
+    if (rem > 0) out.push({ e, target, tix, rem, key: e.id + '|' + target + '|' + tix });
+  });
+  return out.sort((a, b) => (a.e.date || '') < (b.e.date || '') ? -1 : (a.e.date || '') > (b.e.date || '') ? 1 : 0);
+}
+
+export function bulkAlloc(items, amt) {
+  let left = amt;
+  return items.map(it => {
+    const give = Math.min(it.rem, left); left -= give;
+    return { ...it, give };
+  });
+}
+
+export function bulkPreview() {
+  const items = [...document.querySelectorAll('[data-bk]')];
+  const amt = num(val('bAmt'));
+  const sel = items.filter(c => c.checked).map(c => ({ rem: Number(c.dataset.rem), id: c.dataset.bk }));
+  const al = bulkAlloc(sel, amt);
+  const map = new Map(al.map(a => [a.id, a.give]));
+  items.forEach(c => {
+    const el = document.getElementById('bg_' + c.dataset.i); if (!el) return;
+    const g = map.get(c.dataset.bk) || 0, rem = Number(c.dataset.rem);
+    el.className = 'bgv' + (g >= rem && g > 0 ? ' full' : g > 0 ? ' part' : '');
+    el.textContent = !c.checked ? '—' : g <= 0 ? 'Rs 0' : g >= rem ? `${rs(g)} · poora` : `${rs(g)} · baqi ${rs(rem - g)}`;
+  });
+  const tot = sel.reduce((s, x) => s + x.rem, 0), used = al.reduce((s, x) => s + x.give, 0);
+  const sm = document.getElementById('bSum');
+  if (sm) sm.innerHTML = amt > tot && tot > 0 ? `<span class="bad">Raqam zyada hai: chune hue events ka baqi sirf ${rs(tot)} hai</span>` : `Chune hue baqi: <b>${rs(tot)}</b> · Is payment se: <b>${rs(used)}</b>`;
+}
+
+export function showBulkPay(key, dir, ctx) {
+  const o = khataData(ctx.events, ctx.studios, ctx.me, ctx.team).find(x => x.key === key);
+  if (!o) return;
+  const items = bulkItems(o, ctx, dir);
+  const other = dir === 'in' ? 'out' : 'in';
+  const hasOther = bulkItems(o, ctx, other).length > 0;
+  const total = items.reduce((s, x) => s + x.rem, 0);
+  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Ek Sath Payment</div></div>
+    <div class="sh-body">
+      <p class="hint" style="margin-top:0">${esc(o.name)} — ek raqam sab chune hue events par purani tareekh se pehle lagti hai.</p>
+      <div class="seg" style="margin:8px 0 10px"><button type="button" data-bdir="${esc(key)}|in" class="${dir === 'in' ? 'on' : ''}">Mujhe Mili</button><button type="button" data-bdir="${esc(key)}|out" class="${dir === 'out' ? 'on' : ''}">Maine Di</button></div>
+      ${items.length ? `
+      <div class="bchain-list">${items.map((it, i) => `<label class="brow">
+        <input type="checkbox" checked data-bk="${esc(it.key)}" data-rem="${it.rem}" data-i="${i}">
+        <span class="bl"><b>${esc(titleOf(it.e))}</b><small>${it.e.date ? fmtDate(it.e.date) : ''} · Baqi ${rs(it.rem)}</small></span>
+        <span class="bgv" id="bg_${i}">—</span>
+      </label>`).join('')}</div>
+      <div class="stchips" style="margin-top:8px"><button type="button" class="chip pri" data-qbulk="${total}">Sab baqi (${rs(total)})</button></div>
+      <div class="two">${fld('bAmt', dir === 'in' ? 'Total raqam jo mili (Rs)' : 'Total raqam jo di (Rs)', total, 'inputmode="numeric" placeholder="0"')}${fld('bDate', 'Tareekh', today(), 'type="date"')}</div>
+      <label class="f"><span>Zariya (Method)</span><select id="bMethod">${PAY_METHODS.map(m => `<option value="${m}">${m}</option>`).join('')}</select></label>
+      ${fld('bNote', 'Note (zaroori nahi)', '', 'placeholder="Maslan: Ek sath transfer"')}
+      <p class="hint" id="bSum"></p>
+      <button type="button" class="btn" data-act="bulksave" data-bulk="${esc(key)}|${dir}">Payment Save Karo</button>`
+      : `<p class="hint">Is taraf koi baqi event nahi.</p>`}
+      ${hasOther && !items.length ? '' : ''}
+    </div>`, 'tall');
+  bulkPreview();
 }
 
 export function showStudioForm(id, ctx) {

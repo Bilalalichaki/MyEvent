@@ -373,7 +373,10 @@ export function rCal(ctx) {
 function khRight(st) {
   const p = [];
   if (st.recv > 0 && st.owe > 0) {
-    p.push(`<span class="kl">Milna / Dena</span><b class="warn">${rs(st.recv)}</b><small class="ks bad">Dena ${rs(st.owe)}</small>`);
+    const nt = st.recv - st.owe;
+    p.push(nt === 0
+      ? `<span class="kl">Hisab barabar</span><b class="ok">Rs 0</b><small class="ks">Milna ${rs(st.recv)} · Dena ${rs(st.owe)}</small>`
+      : `<span class="kl">${nt > 0 ? 'Net milna' : 'Net dena'}</span><b class="${nt > 0 ? 'warn' : 'bad'}">${rs(Math.abs(nt))}</b><small class="ks">Milna ${rs(st.recv)} − Dena ${rs(st.owe)}</small>`);
   } else if (st.recv > 0) {
     p.push(`<span class="kl">Milna baqi</span><b class="warn">${rs(st.recv)}</b>`);
   } else if (st.owe > 0) {
