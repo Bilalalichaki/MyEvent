@@ -137,9 +137,10 @@ export const KGRP = {
   all: ['from', 'to', 'hired', 'client']
 };
 
-export function khCat(k, events, studios, me, team = []) {
+export function khCat(k, events, studios, me, team = [], pre = null) {
   const g = KGRP[k] || KGRP.studio, out = [];
-  for (const o of khataData(events, studios, me, team)) {
+  const all = pre || khataData(events, studios, me, team);
+  for (const o of all) {
     const items = o.items.filter(x => g.includes(x.role));
     if (!items.length && !((k === 'studio' || k === 'all') && o.sid && !o.items.length)) continue;
     out.push({ ...o, items, st: khStat({ items }, me, team) });
@@ -148,10 +149,11 @@ export function khCat(k, events, studios, me, team = []) {
 }
 
 /* Hero card ke liye alag alag balances (Studio Receivable vs Client Remaining vs Hire Payable) */
-export function khataBreakdown(events, studios, me, team = []) {
-  const stud = khCat('studio', events, studios, me, team);
-  const hire = khCat('hire', events, studios, me, team);
-  const cli = khCat('client', events, studios, me, team);
+export function khataBreakdown(events, studios, me, team = [], pre = null) {
+  const all = pre || khataData(events, studios, me, team);
+  const stud = khCat('studio', events, studios, me, team, all);
+  const hire = khCat('hire', events, studios, me, team, all);
+  const cli = khCat('client', events, studios, me, team, all);
   return {
     studioRecv: stud.reduce((s, o) => s + o.st.recv, 0),
     studioOwe: stud.reduce((s, o) => s + o.st.owe, 0),

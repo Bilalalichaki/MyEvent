@@ -4,10 +4,16 @@ export const hiresOf = e => (e.hires && e.hires.length)
   ? e.hires
   : (e.hiredName ? [{ name: e.hiredName, phone: e.hiredPhone || '', fee: e.hiredFee || 0, advance: 0, paid: !!e.hiredPaid }] : []);
 
-export const norm = e => ({
+const VALID_KINDS = new Set(['personal', 'received', 'given']);
+const VALID_PHASES = new Set(['confirmed', 'hold', 'cancelled']);
+
+export const norm = e => {
+  const k = e.kind === 'crossing' ? 'given' : (e.kind || 'personal');
+  const ph = e.phase || 'confirmed';
+  return {
   ...e,
-  kind: e.kind === 'crossing' ? 'given' : (e.kind || 'personal'),
-  phase: e.phase || 'confirmed',
+  kind: VALID_KINDS.has(k) ? k : 'personal',
+  phase: VALID_PHASES.has(ph) ? ph : 'confirmed',
   watchers: e.watchers || [],
   teamEmails: e.teamEmails || [],
   payments: Array.isArray(e.payments) ? e.payments : [],
@@ -31,7 +37,8 @@ export const norm = e => ({
   clientPhone: e.clientPhone || '',
   happened: e.happened === true || !!e.paid,
   deletedAt: e.deletedAt || ''
-});
+  };
+};
 
 export const phaseOf = e => e.phase || 'confirmed';
 export const titleOf = e => e.title || e.type || 'Event';

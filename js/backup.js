@@ -86,20 +86,42 @@ export async function runAutoBackup(ctx, quiet = false) {
 
 export function importPayload(data, ctx) {
   let count = 0;
-    for (const raw of data.events) {
-      const ev = norm(raw);
-      if (!ev.id) continue;
-      if (ctx.me && ctx.me.created && (Date.parse(ev.createdAt || '') || 0) < ctx.me.created - 600000) ev.createdAt = new Date().toISOString();
-      if (ctx.me && !(ev.members || []).includes(ctx.me.email)) ev.members = [...new Set([...(ev.members || []), ctx.me.email])];
-      if (ctx.me && !(ev.teamEmails || []).includes(ctx.me.email)) ev.teamEmails = [...new Set([...(ev.teamEmails || []), ctx.me.email])];
-      ctx.store.save(ev).catch(() => {});
-      count++;
+  const evMap = new Map((ctx.allEv || []).map(x => [x.id, x]));
+  for (const raw of data.events) {
+    const ev = norm(raw);
+    if (!ev.id) continue;
+    if (ctx.me) {
+      if (!ev.ownerEmail || (ev.ownerEmail !== ctx.me.email && !(ctx.team || []).some(t => t.email === ev.ownerEmail))) {
+        ev.ownerEmail = ctx.me.email;
+        ev.ownerName = ev.ownerName || ctx.me.name;
+      }
+      if (!(ev.members || []).includes(ctx.me.email)) ev.members = [...new Set([...(ev.members || []), ctx.me.email])];
+      if (!(ev.teamEmails || []).includes(ctx.me.email)) ev.teamEmails = [...new Set([...(ev.teamEmails || []), ctx.me.email])];
     }
-    if (Array.isArray(data.studios)) {
-      for (const s of data.studios) {
-        if (s && s.id && s.name) ctx.store.saveStudio(s).catch(() => {});
+    evMap.set(ev.id, ev);
+    ctx.store.save(ev).catch(() => {});
+    count++;
+  }
+  ctx.allEv = [...evMap.values()];
+  ctx.events = ctx.allEv.filter(e => !e.deletedAt);
+  ctx.trash = ctx.allEv.filter(e => e.deletedAt);
+  if (Array.isArray(data.studios)) {
+    const stMap = new Map((ctx.studios || []).map(s => [s.id, s]));
+    for (const rawS of data.studios) {
+      if (rawS && rawS.id && rawS.name) {
+        const s = { ...rawS };
+        if (ctx.me && (!s.owner || (s.owner !== ctx.me.email && !(ctx.team || []).some(t => t.email === s.owner)))) {
+          s.owner = ctx.me.email;
+        }
+        if (ctx.me && !(s.teamEmails || []).includes(ctx.me.email)) {
+          s.teamEmails = [...new Set([...(s.teamEmails || []), ctx.me.email])];
+        }
+        stMap.set(s.id, s);
+        ctx.store.saveStudio(s).catch(() => {});
       }
     }
+    ctx.studios = [...stMap.values()];
+  }
   return count;
 }
 
@@ -226,24 +248,7 @@ export async function restoreFromFile(file, ctx) {
     const txt = await file.text();
     const data = JSON.parse(txt);
     if (!data || !Array.isArray(data.events)) throw new Error('Backup file sahi nahi hai');
-    let count = 0;
-    for (const raw of data.events) {
-      const ev = norm(raw);
-      if (!ev.id) continue;
-      if (ctx.me && !(ev.members || []).includes(ctx.me.email)) {
-        ev.members = [...new Set([...(ev.members || []), ctx.me.email])];
-      }
-      if (ctx.me && !(ev.teamEmails || []).includes(ctx.me.email)) {
-        ev.teamEmails = [...new Set([...(ev.teamEmails || []), ctx.me.email])];
-      }
-      ctx.store.save(ev).catch(() => {});
-      count++;
-    }
-    if (Array.isArray(data.studios)) {
-      for (const s of data.studios) {
-        if (s && s.id && s.name) ctx.store.saveStudio(s).catch(() => {});
-      }
-    }
+    const count = importPayload(data, ctx);
     toast(`${count} events backup se restore ho gaye!`);
   } catch (er) {
     toast((er && er.message) || 'Restore nahi ho saka');

@@ -170,7 +170,9 @@ export async function firebaseStore() {
       const r = F.doc(db, 'usernames', name), t = await F.getDoc(r);
       if (t.exists() && t.data().email !== email) throw new Error('Ye username kisi aur ne le liya hai');
       await F.setDoc(r, { email });
-      await F.setDoc(F.doc(db, 'users', email), { email, name: (auth.currentUser && auth.currentUser.displayName) || '', username: name }, { merge: true });
+      const patch = { email, username: name };
+      if (auth.currentUser && auth.currentUser.displayName) patch.name = auth.currentUser.displayName;
+      await F.setDoc(F.doc(db, 'users', email), patch, { merge: true });
     },
     async signIn(email, pass) {
       if (!email.includes('@')) {
@@ -196,11 +198,17 @@ export async function firebaseStore() {
     },
     async deleteAccount() {
       const u = auth.currentUser, em = mail();
-      let un = '';
-      try { const d = await F.getDoc(F.doc(db, 'users', em)); un = (d.exists() && d.data().username) || ''; } catch { /* ignore */ }
-      await A.deleteUser(u);
+      let prof = null, un = '';
+      try { const d = await F.getDoc(F.doc(db, 'users', em)); if (d.exists()) { prof = d.data(); un = prof.username || ''; } } catch { /* ignore */ }
       try { await F.deleteDoc(F.doc(db, 'users', em)); } catch { /* ignore */ }
       if (un) { try { await F.deleteDoc(F.doc(db, 'usernames', un)); } catch { /* ignore */ } }
+      try {
+        await A.deleteUser(u);
+      } catch (er) {
+        if (prof) { try { await F.setDoc(F.doc(db, 'users', em), prof); } catch { /* ignore */ } }
+        if (un) { try { await F.setDoc(F.doc(db, 'usernames', un), { email: em }); } catch { /* ignore */ } }
+        throw er;
+      }
     },
     async createMember({ name, username, pass, studio, admin }) {
       const t = await F.getDoc(F.doc(db, 'usernames', username));

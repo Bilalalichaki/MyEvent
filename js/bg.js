@@ -3,9 +3,11 @@ import { lsGet, lsSet, lsDel } from './utils.js';
 
 const K = { lum: 'me_bg_lum', img: 'me_bg', dim: 'me_bg_dim', blur: 'me_bg_blur', txt: 'me_bg_txt', glass: 'me_bg_glass' };
 
+const safeBgUrl = u => /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(String(u || '')) ? u : '';
+
 export function bgLoad() {
   let img = '';
-  try { img = localStorage.getItem(K.img) || ''; } catch { /* ignore */ }
+  try { img = safeBgUrl(localStorage.getItem(K.img) || ''); } catch { /* ignore */ }
   return {
     img,
     dim: +lsGet(K.dim, 35), blur: +lsGet(K.blur, 0),
@@ -15,7 +17,9 @@ export function bgLoad() {
 
 export function bgSave(c) {
   try {
-    localStorage.setItem(K.img, c.img);
+    const img = safeBgUrl(c.img);
+    if (!img) return false;
+    localStorage.setItem(K.img, img);
     lsSet(K.lum, String(c.lum === undefined ? '' : c.lum)); lsSet(K.dim, String(c.dim)); lsSet(K.blur, String(c.blur));
     lsSet(K.txt, c.txt); lsSet(K.glass, c.glass ? '1' : '0');
     return true;
