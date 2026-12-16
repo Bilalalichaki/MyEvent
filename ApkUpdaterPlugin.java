@@ -225,16 +225,28 @@ public class ApkUpdaterPlugin extends Plugin {
         }
     }
 
+    private static boolean isAllowedApkUrl(URL u) {
+        if (u == null || !"https".equalsIgnoreCase(u.getProtocol())) return false;
+        String host = u.getHost();
+        if (host == null) return false;
+        host = host.toLowerCase();
+        return host.equals("github.com")
+            || host.endsWith(".github.com")
+            || host.equals("githubusercontent.com")
+            || host.endsWith(".githubusercontent.com");
+    }
+
     @PluginMethod
     public void shareBackup(final PluginCall call) {
-        final String filename = call.getString("filename", "MyEvent-Backup.json");
+        final String rawName = call.getString("filename", "MyEvent-Backup.json");
+        final String filename = new File(rawName == null ? "MyEvent-Backup.json" : rawName).getName();
         final String content = call.getString("content");
         if (content == null || content.isEmpty()) {
             call.reject("Backup data khali hai");
             return;
         }
         try {
-            File f = new File(getContext().getCacheDir(), filename);
+            File f = new File(getContext().getCacheDir(), filename.isEmpty() ? "MyEvent-Backup.json" : filename);
             FileOutputStream out = new FileOutputStream(f);
             out.write(content.getBytes(StandardCharsets.UTF_8));
             out.flush();
@@ -270,12 +282,30 @@ public class ApkUpdaterPlugin extends Plugin {
             @Override
             public void run() {
                 try {
-                    HttpURLConnection c = (HttpURLConnection) new URL(link).openConnection();
-                    c.setInstanceFollowRedirects(true);
-                    c.setConnectTimeout(15000);
-                    c.setReadTimeout(30000);
-                    int code = c.getResponseCode();
-                    if (code != 200) {
+                    URL cur = new URL(link);
+                    HttpURLConnection c = null;
+                    int code = 0;
+                    for (int hop = 0; hop < 6; hop++) {
+                        if (!isAllowedApkUrl(cur)) {
+                            call.reject("Sirf mehfooz GitHub HTTPS link allowed hai");
+                            return;
+                        }
+                        c = (HttpURLConnection) cur.openConnection();
+                        c.setInstanceFollowRedirects(false);
+                        c.setConnectTimeout(15000);
+                        c.setReadTimeout(30000);
+                        code = c.getResponseCode();
+                        if (code >= 300 && code < 400) {
+                            String loc = c.getHeaderField("Location");
+                            c.disconnect();
+                            if (loc == null || loc.isEmpty()) break;
+                            cur = new URL(cur, loc);
+                            continue;
+                        }
+                        break;
+                    }
+                    if (c == null || code != 200) {
+                        if (c != null) c.disconnect();
                         call.reject("Download nahi hua (code " + code + ")");
                         return;
                     }
