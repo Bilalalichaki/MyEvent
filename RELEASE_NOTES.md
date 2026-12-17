@@ -1,3 +1,11 @@
+## MyEvent 3.8
+- Naya account: 7 din free trial ya 1 saal ka package (Purchase)
+- Trial/package khatam hone par poori team ki app ruk jati hai; admin "1 Saal Allow" se dobara chalu
+- Admin: Accounts & Plans list (status, kitne din baqi)
+- WhatsApp seedha app mein khulta hai (browser nahi)
+- Reminder / share mein Google Maps link
+- Checkbox ki jagah switch; chhoti look ki behtari
+
 ## MyEvent 3.7
 - Notification page naya: Google Calendar jaisay reminders (list, custom, X se hatao)
 - Naya notification tone (chime)

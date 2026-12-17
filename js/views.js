@@ -253,7 +253,8 @@ export function rDash(ctx) {
       <button class="qa-btn" data-v="khata">${ic('wallet', 's')}<span>${tr('qa_khata')}</span></button>
       <button class="qa-btn" data-v="cal">${ic('calm', 's')}<span>${tr('qa_cal')}</span></button>
     </div>
-    ${me.email === ADMIN_EMAIL && pendingUsers.length ? `<button class="alert upd-ban" data-act="approvals">${ic('users')}<span>${pendingUsers.length} naye account approval ke intezar mein hain</span>${ic('chev')}</button>` : ''}
+    ${me.email === ADMIN_EMAIL && pendingUsers.length ? `<button class="alert upd-ban" data-act="approvals">${ic('users')}<span>${pendingUsers.length} account par aap ki approval / plan ka intezar hai</span>${ic('chev')}</button>` : ''}
+    ${ctx.planBan ? `<button class="alert upd-ban" data-act="buyplan">${ic('rocket')}<span>${ctx.planBan}</span>${ic('chev')}</button>` : ''}
     ${latestUpdate ? `<button class="alert upd-ban" data-act="updshow">${ic('rocket')}<span>Update Build ${latestUpdate.n} tayar hai — Download karein</span>${ic('chev')}</button>` : ''}
     ${past ? `<button class="alert" data-act="pastask">${ic('check')}<span>${past} ${tr('past_ask')}</span>${ic('chev')}</button>` : ''}
     ${pend.length ? `<button class="alert" data-v="cross">${ic('bell')}<span>${pend.length} crossing invite ka jawab baqi hai</span>${ic('chev')}</button>` : ''}

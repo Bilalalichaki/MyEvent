@@ -110,3 +110,5 @@ export function haptic(type = 'light') {
     if (H && H.impact) H.impact({ style: type === 'heavy' ? 'MEDIUM' : 'LIGHT' }).catch(() => {});
   } catch { /* ignore */ }
 }
+
+export const mapUrl = v => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(v);

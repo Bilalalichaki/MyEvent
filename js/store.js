@@ -85,12 +85,28 @@ export function localStore() {
     },
     async getProfile(email) {
       const x = get('me_users', {})[email];
-      return x ? { email, name: x.name, phone: x.phone || '', studio: x.studio || '', team: x.team || [], username: x.username || '', role: x.role || '', status: x.status || 'approved', lang: x.lang || '' } : null;
+      return x ? { email, name: x.name, phone: x.phone || '', studio: x.studio || '', team: x.team || [], username: x.username || '', role: x.role || '', status: x.status || 'approved', lang: x.lang || '', plan: x.plan || '', trialEnd: x.trialEnd || 0, paidUntil: x.paidUntil || 0, createdAt: x.createdAt || '' } : null;
     },
     onProfile(email, cb) {
       pCb = cb;
       this.getProfile(email).then(p => p && cb(p));
       return () => { pCb = () => {}; };
+    },
+    async startTrial(email) {
+      const u = get('me_users', {});
+      if (u[email] && !u[email].plan) { u[email].plan = 'trial'; u[email].trialEnd = Date.now() + 7 * 86400000; u[email].status = 'approved'; set('me_users', u); }
+    },
+    async grantPlan(email, adminEmail) {
+      const u = get('me_users', {});
+      if (!u[email]) return;
+      const base = Math.max(Date.now(), u[email].plan === 'paid' ? Number(u[email].paidUntil) || 0 : 0);
+      u[email].plan = 'paid'; u[email].paidUntil = base + 365 * 86400000; u[email].status = 'approved';
+      set('me_users', u);
+      if (pCb) pCb({ email, ...u[email] });
+    },
+    async listUsers() {
+      const u = get('me_users', {});
+      return Object.entries(u).map(([email, x]) => ({ email, ...x }));
     },
     async listPendingUsers() {
       const u = get('me_users', {});
@@ -268,6 +284,19 @@ export async function firebaseStore() {
     },
     onProfile(email, cb) {
       return F.onSnapshot(F.doc(db, 'users', email), s => { if (s.exists()) cb(s.data()); }, () => {});
+    },
+    async startTrial(email) {
+      await F.setDoc(F.doc(db, 'users', email), { status: 'approved', plan: 'trial', trialEnd: Date.now() + 7 * 86400000 }, { merge: true });
+    },
+    async grantPlan(email, adminEmail) {
+      const x = await F.getDoc(F.doc(db, 'users', email));
+      const d = x.exists() ? x.data() : {};
+      const base = Math.max(Date.now(), d.plan === 'paid' ? Number(d.paidUntil) || 0 : 0);
+      await F.setDoc(F.doc(db, 'users', email), { status: 'approved', plan: 'paid', paidUntil: base + 365 * 86400000, approvedBy: adminEmail, approvedAt: new Date().toISOString() }, { merge: true });
+    },
+    async listUsers() {
+      const s = await F.getDocs(F.collection(db, 'users'));
+      return s.docs.map(d => d.data());
     },
     async listPendingUsers() {
       const s = await F.getDocs(F.query(F.collection(db, 'users'), F.where('status', '==', 'pending')));

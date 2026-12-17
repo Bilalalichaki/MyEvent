@@ -1,8 +1,9 @@
 import { KHI_VENUES, overpassVenues, nominatimVenues, photonVenues, fuzzyPick } from './venues.js';
 import {
   CHECKS, KINDS, PAY_METHODS, TYPES, ask, esc, findNum, fmtDate, fmtStamp,
-  haptic, ic, intl, lsGet, normPhone, rs, shortDate, t12, telNum, today
+  haptic, ic, intl, lsGet, mapUrl, normPhone, rs, shortDate, t12, telNum, today
 } from './utils.js';
+import { needsAction, planInfo, planLabel } from './plan.js';
 import { ADMIN_EMAIL, getLang, tr } from './i18n.js';
 import { driveNative, driveStatus, isOwner } from './backup.js';
 import {
@@ -303,7 +304,7 @@ export function waReminder(e, nm) {
   const lines = [`Assalam o Alaikum${nm ? ' ' + nm : ''},`, 'Event ki yaad dehani:'];
   if (e.date) lines.push('Tareekh: ' + fmtDate(e.date));
   lines.push('Waqt: ' + (e.start ? t12(e.start) + (e.end ? ' – ' + t12(e.end) : '') : 'Poora din'));
-  if (e.venue) lines.push('Jagah: ' + e.venue);
+  if (e.venue) { lines.push('Jagah: ' + e.venue); lines.push('Map: ' + mapUrl(e.venue)); }
   if (hire && !nm) lines.push('Crew: ' + hire);
   lines.push('Barae meharbani waqt par pohnchein. Shukriya.');
   return lines.join('\n');
@@ -878,20 +879,41 @@ export function showTeam(ctx) {
   attachPw($('#mbPass'), true);
 }
 
-/* ================= Admin Signup Approvals ================= */
+export function planCardHtml(ctx, isAdmin) {
+  if (isAdmin) return '';
+  const i = ctx.plan || { state: 'legacy' };
+  const member = ctx.me && ctx.me.role === 'member';
+  const head = i.state === 'trial' ? 'Free Trial' : i.state === 'paid' ? 'Package Active' : 'MyEvent Studio Pro';
+  const line = i.state === 'trial' ? `${i.days} din baqi · ${untilTxt({ plan: 'trial', trialEnd: i.until })} tak`
+    : i.state === 'paid' ? `${i.days} din baqi · ${untilTxt({ plan: 'paid', paidUntil: i.until })} tak` : 'Purana account';
+  return `<div class="plancard"><div><b>${head}</b><span>${line}</span></div>${member ? '' : `<button type="button" class="btn-s fill" data-act="buyplan">${i.state === 'paid' ? 'Renew' : 'Purchase'}</button>`}</div>`;
+}
+
+/* ================= Admin: accounts, trial aur package ================= */
+const untilTxt = u => { const i = planInfo(u); return i.until ? new Date(i.until).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : ''; };
+function userCard(u, need) {
+  const i = planInfo(u), st = u.status || 'approved';
+  const cls = need ? 'warn' : (i.state === 'paid' ? 'ok' : (i.state === 'trial' ? 'trial' : ''));
+  const lbl = st === 'pending' ? (i.state === 'expired' ? 'Trial khatam' : 'Naya account') : st === 'rejected' ? 'Reject' : planLabel(i);
+  return `<div class="dcard">
+    <div class="uhead"><div class="t">${esc(u.name || 'User')}${u.studio ? ' · ' + esc(u.studio) : ''}</div><span class="pchip ${cls}">${esc(lbl)}</span></div>
+    <div class="muted" style="font-size:12.5px;margin-top:3px">${esc(u.email)}${u.username ? ' · @' + esc(u.username) : ''}</div>
+    ${i.until ? `<div class="muted" style="font-size:12.5px;margin-top:2px">${i.state === 'expired' ? 'Khatam hua' : 'Tak'}: ${esc(untilTxt(u))}</div>` : ''}
+    <div class="acts" style="margin-top:10px">
+      <button class="btn-s fill" data-appr="grant|${esc(u.email)}">${i.state === 'paid' ? '1 Saal Barhao' : '1 Saal Allow'}</button>
+      ${st === 'pending' ? `<button class="btn-s tonal" data-appr="rejected|${esc(u.email)}">${tr('reject')}</button>` : ''}
+    </div>
+  </div>`;
+}
 export function showApprovals(ctx) {
-  const L = ctx.pendingUsers || [];
-  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${tr('admin_approvals')} (${L.length})</div></div>
+  const all = (ctx.allUsers || []).filter(u => u.email !== ADMIN_EMAIL && u.role !== 'member');
+  const need = all.filter(needsAction), rest = all.filter(u => !needsAction(u) && (u.status || 'approved') !== 'rejected');
+  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${tr('admin_approvals')} (${need.length})</div></div>
     <div class="sh-body">
-      <p class="hint" style="margin-top:0">Jab naya user signup kare to wo yahan aata hai. Approve karne par hi us ka account active hoga.</p>
-      ${L.length ? L.map(u => `<div class="dcard">
-        <div class="t">${esc(u.name || 'User')} ${u.studio ? '· ' + esc(u.studio) : ''}</div>
-        <div class="muted" style="font-size:12.5px;margin-top:3px">${esc(u.email)}${u.username ? ' · @' + esc(u.username) : ''}</div>
-        <div class="acts" style="margin-top:10px">
-          <button class="btn-s fill" data-appr="approved|${esc(u.email)}">${tr('approve')}</button>
-          <button class="btn-s tonal" data-appr="rejected|${esc(u.email)}">${tr('reject')}</button>
-        </div>
-      </div>`).join('') : empty('check', 'Koi pending signup request nahi')}
+      <p class="hint" style="margin-top:0">Naya user 7 din ka free trial ya purchase chun sakta hai. Trial khatam hone par ya purchase ke baad yahan "1 Saal Allow" dabane se poori studio (team ke saath) 1 saal ke liye chalti hai.</p>
+      ${sec('Action chahiye (' + need.length + ')')}
+      ${need.length ? need.map(u => userCard(u, true)).join('') : empty('check', 'Koi account intezar mein nahi')}
+      ${rest.length ? sec('Baaqi accounts (' + rest.length + ')') + rest.map(u => userCard(u, false)).join('') : ''}
     </div>`, 'tall');
 }
 
@@ -950,7 +972,7 @@ export function showSettings(ctx, page) {
       </div>
       <div class="setmenu">${PAGES.map(([k, l, i]) => `<button type="button" class="setrow" data-act="setpage" data-pg="${k}"><span>${ic(i, 's')}${l}</span><em>›</em></button>`).join('')}</div>
       <button class="btn-del" data-act="logout">${tr('logout')}</button>
-      <div class="brandft"><div class="bf-mark">${ic('aperture')}</div><b>BilDevTech</b><small>Bilal Developer Tech</small><small>&copy; 2026 BilDevTech&reg; &middot; Sab haqooq mehfooz</small><small class="bf-v">MyEvent Studio Pro 3.6 &middot; Build ${window.APP_BUILD || 0}${ctx.store && ctx.store.mode === 'demo' ? ' &middot; Demo' : ''}</small></div>`;
+      <div class="brandft"><div class="bf-mark">${ic('aperture')}</div><b>BilDevTech</b><small>Bilal Developer Tech</small><small>&copy; 2026 BilDevTech&reg; &middot; Sab haqooq mehfooz</small><small class="bf-v">MyEvent Studio Pro 3.8 &middot; Build ${window.APP_BUILD || 0}${ctx.store && ctx.store.mode === 'demo' ? ' &middot; Demo' : ''}</small></div>`;
   } else if (page === 'acc') {
     body = `
       <div class="prof">
@@ -960,6 +982,7 @@ export function showSettings(ctx, page) {
           <div class="muted">${esc(ctx.me.email)}</div>
         </div>
       </div>
+      ${planCardHtml(ctx, isAdmin)}
       ${isAdmin ? `<button class="btn" data-act="approvals" style="margin-top:8px">${ic('users', 's')} ${tr('admin_approvals')} (${(ctx.pendingUsers || []).length})</button>` : ''}
       <button class="btn-tonal" data-act="team">${ic('users', 's')}Partners &amp; Team (${ctx.team.length})</button>
       <button class="btn-tonal" data-act="trash">${ic('trash', 's')}Studio Dustbin (${trashCount})</button>
@@ -1038,7 +1061,7 @@ export function showSettings(ctx, page) {
       ${latestUpdate ? `<button class="btn" data-act="updshow" style="margin-bottom:8px">Update Download Karo (Build ${latestUpdate.n})</button>` : ''}
       <button class="btn-tonal" data-act="upd">${ic('download', 's')}Naya Update Check Karo</button>
       ${(isAdmin || lsGet('me_beta_ok', '') === '1') ? `<div class="row-sw" style="margin-top:10px"><div class="tx"><b>Beta Tester</b><small>Naye features pehle milein (beta version). Band karne par sirf stable updates aayengi</small></div><label class="sw"><input type="checkbox" id="fBeta" ${lsGet('me_beta', '') === '1' ? 'checked' : ''}><i></i></label></div>` : ''}
-      <div class="ver muted">MyEvent Studio Pro 3.6 (Build ${window.APP_BUILD || 0}) ${ctx.store && ctx.store.mode === 'demo' ? '· Demo Mode' : ''}</div>`;
+      <div class="ver muted">MyEvent Studio Pro 3.8 (Build ${window.APP_BUILD || 0}) ${ctx.store && ctx.store.mode === 'demo' ? '· Demo Mode' : ''}</div>`;
   }
   openSheet(`${head}<div class="sh-body">${body}</div>`, 'tall');
 }

@@ -1,6 +1,6 @@
 import {
   $, CHECKS, NATIVE, Plug, ask, cleanUser, esc, fmtDate, haptic, hydrate, ic,
-  jget, lsDel, lsGet, lsSet, normPhone, num, rs, t12, today, toast
+  jget, lsDel, lsGet, lsSet, mapUrl, normPhone, num, rs, t12, today, toast
 } from './js/utils.js';
 import { ADMIN_EMAIL, getLang, setLang, tr } from './js/i18n.js';
 import {
@@ -21,6 +21,7 @@ import {
   showUpdate, testNote, webReminders
 } from './js/native.js';
 import { buildStatementPdf } from './js/statement.js';
+import { WA_NUM, effStatus, needsAction, ownerEmailOf, planInfo } from './js/plan.js';
 import {
   crossList, khataList, mineList, rCal, rCross, rDash, rKhata, rMine, statItems
 } from './js/views.js';
@@ -46,6 +47,9 @@ const ctx = {
   team: [],
   notifs: [],
   pendingUsers: [],
+  allUsers: [],
+  plan: null,
+  planBan: '',
   view: 'dash',
   crossF: 'in',
   calMonth: new Date(),
@@ -168,15 +172,25 @@ function showBgPicker(startFile) {
 }
 
 /* WhatsApp / GitHub: seedha app mein kholo, browser mein nahi */
-function openWA(text) {
-  const num = '923222058525';
-  const web = 'https://wa.me/' + num + (text ? '?text=' + encodeURIComponent(text) : '');
+function waGo(num, text) {
+  num = String(num || '').replace(/\D/g, '');
+  const q = text ? encodeURIComponent(text) : '';
+  const web = 'https://wa.me/' + num + (q ? '?text=' + q : '');
+  const app = 'whatsapp://send?' + (num ? 'phone=' + num : '') + (num && q ? '&' : '') + (q ? 'text=' + q : '');
   let left = false;
   const onVis = () => { if (document.hidden) left = true; };
   document.addEventListener('visibilitychange', onVis);
-  try { window.location.href = 'whatsapp://send?phone=' + num + (text ? '&text=' + encodeURIComponent(text) : ''); } catch { /* ignore */ }
+  try { window.location.href = app; } catch { /* ignore */ }
   setTimeout(() => { document.removeEventListener('visibilitychange', onVis); if (!left) window.open(web, '_system'); }, 1400);
 }
+const openWA = text => waGo(WA_NUM, text);
+document.addEventListener('click', ev => {
+  const a = ev.target && ev.target.closest ? ev.target.closest('a[href^="https://wa.me/"]') : null;
+  if (!a) return;
+  ev.preventDefault();
+  try { const u = new URL(a.href); waGo(u.pathname.slice(1), u.searchParams.get('text') || ''); } catch { /* ignore */ }
+}, true);
+const blockedSt = st => st === 'pending' || st === 'rejected' || st === 'expired';
 function openGH() { window.location.href = 'https://github.com/Bilalalichaki'; }
 
 let bootT0 = (typeof performance !== 'undefined' ? performance.now() : 0);
@@ -251,7 +265,7 @@ function countUp() {
 }
 
 function render() {
-  if (!ctx.me || ctx.me.status === 'pending' || ctx.me.status === 'rejected') return;
+  if (!ctx.me || blockedSt(ctx.me.status)) return;
   ctx.latestUpdate = latestUpdate;
   const fn = { dash: rDash, cross: rCross, mine: rMine, cal: rCal, khata: rKhata }[ctx.view];
   const h = fn(ctx), key = ctx.view + '|' + getLang() + '|' + h;
@@ -941,7 +955,7 @@ async function showCred(email) {
   if (!c) { ask(`<b>${esc(t.name)}</b><br>Username: <b>${esc(u || '—')}</b><br>Password: <b>save nahi hai</b><br><span class="muted">Ye account purane version mein bana tha, is liye password yahan nahi hai.</span>`, 'Theek hai', 'Band karo'); return; }
   const msg = `MyEvent login\nUsername: ${c.u}\nPassword: ${c.p}`;
   const go = await ask(`<b>${esc(t.name)}</b><br>Username: <b>${esc(c.u)}</b><br>Password: <b>${esc(c.p)}</b>`, 'WhatsApp par bhejo', 'Band karo');
-  if (go) window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
+  if (go) waGo('', msg);
 }
 function askName(title, val) {
   return new Promise(res => {
@@ -1081,9 +1095,10 @@ async function processTeamNotifs() {
 }
 
 async function refreshPendingUsers() {
-  if (!ctx.me || ctx.me.email !== ADMIN_EMAIL || !ctx.store.listPendingUsers) return;
+  if (!ctx.me || ctx.me.email !== ADMIN_EMAIL) return;
   try {
-    ctx.pendingUsers = await ctx.store.listPendingUsers();
+    if (ctx.store.listUsers) { ctx.allUsers = await ctx.store.listUsers(); ctx.pendingUsers = ctx.allUsers.filter(needsAction); }
+    else ctx.pendingUsers = await ctx.store.listPendingUsers();
     schedRender();
   } catch { /* ignore */ }
 }
@@ -1091,11 +1106,16 @@ async function refreshPendingUsers() {
 async function handleApproval(status, email) {
   if (!ctx.me || ctx.me.email !== ADMIN_EMAIL) return;
   try {
-    await ctx.store.setUserStatus(email, status, ctx.me.email);
-    ctx.pendingUsers = ctx.pendingUsers.filter(u => u.email !== email);
-    await sendNotif([email], status === 'approved' ? 'approved' : 'declined',
-      status === 'approved' ? 'Mubarak! Aap ka MyEvent account approve ho gaya hai.' : 'Aap ki signup request approve nahi ho saki.', null);
-    toast(status === 'approved' ? `${email} approve ho gaya` : `${email} reject ho gaya`);
+    if (status === 'grant') {
+      await ctx.store.grantPlan(email, ctx.me.email);
+      await sendNotif([email], 'approved', 'Mubarak! Aap ka MyEvent package 1 saal ke liye active ho gaya hai.', null);
+      toast(`${email}: 1 saal allow ho gaya`);
+    } else {
+      await ctx.store.setUserStatus(email, status, ctx.me.email);
+      await sendNotif([email], 'declined', 'Aap ki signup request approve nahi ho saki.', null);
+      toast(`${email} reject ho gaya`);
+    }
+    await refreshPendingUsers();
     showApprovals(ctx);
     render();
   } catch (er) {
@@ -1157,9 +1177,9 @@ async function saveStudio(id) {
 }
 
 async function shareEv(e) {
-  const text = `${titleOf(e)}${phaseOf(e) === 'hold' ? ' (HOLD)' : ''}\n${e.date ? fmtDate(e.date) : ''}${e.start ? ', ' + t12(e.start) + (e.end ? ' - ' + t12(e.end) : '') : ''}\n${e.venue ? 'Jagah: ' + e.venue + '\n' : ''}${e.client ? 'Client: ' + e.client + '\n' : ''}${e.notes ? 'Note: ' + e.notes : ''}`.trim();
+  const text = `${titleOf(e)}${phaseOf(e) === 'hold' ? ' (HOLD)' : ''}\n${e.date ? fmtDate(e.date) : ''}${e.start ? ', ' + t12(e.start) + (e.end ? ' - ' + t12(e.end) : '') : ''}\n${e.venue ? 'Jagah: ' + e.venue + '\nMap: ' + mapUrl(e.venue) + '\n' : ''}${e.client ? 'Client: ' + e.client + '\n' : ''}${e.notes ? 'Note: ' + e.notes : ''}`.trim();
   try { if (navigator.share) { await navigator.share({ text }); return; } } catch { return; }
-  location.href = 'https://wa.me/?text=' + encodeURIComponent(text);
+  waGo('', text);
 }
 
 async function shareKhata(key) {
@@ -1171,7 +1191,7 @@ async function shareKhata(key) {
   if (!pdf) {
     const text = formatKhataStatement(o, ctx.me, ctx.team);
     try { if (navigator.share) { await navigator.share({ title: `${o.name} - Khata`, text }); return; } } catch { return; }
-    location.href = 'https://wa.me/?text=' + encodeURIComponent(text);
+    waGo('', text);
     return;
   }
   const Fs = Plug('Filesystem'), Sh = Plug('Share');
@@ -1361,7 +1381,7 @@ document.addEventListener('click', async ev => {
   if (d.act === 'restore') return restoreEv(d.id);
   if (d.act === 'purge') return purgeEv(d.id);
   if (d.act === 'summary') return showSummary(ctx);
-  if (d.act === 'approvals') return showApprovals(ctx);
+  if (d.act === 'approvals') { await refreshPendingUsers(); return showApprovals(ctx); }
   if (d.act === 'profile') return showSettings(ctx);
   if (d.act === 'team') return showTeam(ctx);
   if (d.act === 'addteam') return addTeam();
@@ -1424,6 +1444,7 @@ document.addEventListener('click', async ev => {
   if (d.act === 'savegdcid') { if (setDriveClientId($('#gdCid')?.value || '')) { toast('Google Drive Client ID save ho gaya'); showSettings(ctx); } return; }
   if (d.act === 'clrgdcid') { setDriveClientId(''); toast('OAuth Client ID clear kar diya — ab Share to Drive chalega'); return showSettings(ctx); }
   if (d.act === 'openwa') return openWA('');
+  if (d.act === 'buyplan') return openWA(`Assalamualaikum, mujhe MyEvent ka 1 saal ka package lena / renew karna hai. Naam: ${ctx.me.name}, Studio: ${ctx.me.studio || ''}, Email: ${ctx.me.email}.`);
   if (d.act === 'opengh') return openGH();
   if (d.act === 'setpage') return showSettings(ctx, d.pg);
   if (d.act === 'setback') return showSettings(ctx, '');
@@ -1662,7 +1683,7 @@ $('#btnAuth').onclick = async () => {
         await ctx.store.notify({
           id: nid, to: ADMIN_EMAIL, from: email, fromName: name, type: 'signup_req',
           eventId: '', title: studio, date: today(),
-          text: `${name} (${studio}) ne naya account banaya hai — Approval chahiye.`,
+          text: `${name} (${studio}) ne naya account banaya hai.`,
           createdAt: new Date().toISOString(), read: false
         }).catch(() => {});
         pushPing(ctx.store, [nid]);
@@ -1709,18 +1730,67 @@ userHint('gsUser', 'gsUserHint');
 $('#btnGateLogout').onclick = () => ctx.store && ctx.store.signOut();
 $('#btnGateRefresh').onclick = async () => {
   if (!ctx.me || !ctx.store) return;
-  const p = await ctx.store.getProfile(ctx.me.email);
-  if (p && (p.status || 'approved') === 'approved') {
+  const b = $('#btnGateRefresh'); b.disabled = true;
+  try {
+    const p = await ctx.store.getProfile(ctx.me.email);
+    const st = p ? await resolveStatus(ctx.me, p) : 'pending';
+    if (st === 'approved') {
+      ctx.me.status = 'approved';
+      lsSet('me_status_' + ctx.me.email, 'approved');
+      enterWorkspace(ctx.me, true);
+      connect(ctx.me);
+    } else {
+      ctx.me.status = st; showGate(st);
+      toast(st === 'rejected' ? 'Request reject ho chuki hai' : st === 'expired' ? 'Plan abhi khatam hai' : 'Abhi trial ya package shuru nahi hua');
+    }
+  } catch { toast('Check nahi ho saka, internet dekhein'); }
+  b.disabled = false;
+};
+$('#btnTrial').onclick = async () => {
+  if (!ctx.me || !ctx.store) return;
+  const b = $('#btnTrial'); b.disabled = true; b.textContent = 'Shuru ho raha hai...';
+  try {
+    await ctx.store.startTrial(ctx.me.email);
     ctx.me.status = 'approved';
     lsSet('me_status_' + ctx.me.email, 'approved');
+    const p = await ctx.store.getProfile(ctx.me.email);
+    if (p) await resolveStatus(ctx.me, p);
     enterWorkspace(ctx.me, true);
     connect(ctx.me);
-  } else {
-    toast(p && p.status === 'rejected' ? 'Request reject ho chuki hai' : 'Abhi approval pending hai');
-  }
+    toast('7 din ka free trial shuru ho gaya');
+  } catch { b.disabled = false; b.textContent = '7 Din Free Trial Shuru Karein'; toast('Trial shuru nahi hua, dobara koshish karein'); }
 };
 
 let unsubE = () => {}, unsubN = () => {}, unsubS = () => {}, unsubP = () => {}, nativeInit = false;
+
+async function resolveStatus(u, p) {
+  if (u.email === ADMIN_EMAIL) { ctx.plan = null; ctx.planBan = ''; return 'approved'; }
+  const oe = ownerEmailOf(p);
+  let src = p;
+  if (oe) {
+    src = null;
+    try { src = await ctx.store.getProfile(oe); }
+    catch (er) { if (er && er.code === 'permission-denied') { lsSet('me_plan_' + u.email, JSON.stringify({ plan: 'trial', trialEnd: 1, paidUntil: 0 })); ctx.plan = { state: 'expired', until: 0, days: 0 }; return 'expired'; } }
+    if (!src) src = jget('me_plan_' + u.email, null);
+  }
+  if (src) lsSet('me_plan_' + u.email, JSON.stringify({ plan: src.plan || '', trialEnd: src.trialEnd || 0, paidUntil: src.paidUntil || 0 }));
+  ctx.plan = src ? planInfo(src) : null;
+  setPlanBan();
+  return effStatus(p, oe ? src : null);
+}
+
+function setPlanBan() {
+  const i = ctx.plan; ctx.planBan = '';
+  if (!i || !ctx.me || ctx.me.role === 'member') return;
+  if (i.state === 'trial') ctx.planBan = `Free trial: ${i.days} din baqi. Package lene ke liye yahan dabayein`;
+  else if (i.state === 'paid' && i.days <= 7) ctx.planBan = `Aap ka package ${i.days} din mein khatam hoga. Renew karein`;
+}
+
+function planExpiredNow() {
+  if (!ctx.me || ctx.me.email === ADMIN_EMAIL || blockedSt(ctx.me.status)) return false;
+  const snap = jget('me_plan_' + ctx.me.email, null);
+  return !!(snap && planInfo(snap).state === 'expired');
+}
 
 function showLoader(on) {
   const l = $('#ldr'); if (!l) return;
@@ -1743,14 +1813,35 @@ function showAuth() {
 
 function showGate(status) {
   hideBoot(); showLoader(false);
+  try { closeSheet(ctx); } catch { /* ignore */ }
   try { unsubE(); } catch {} try { unsubN(); } catch {} try { unsubS(); } catch {}
   unsubE = unsubN = unsubS = () => {};
   $('#auth').classList.add('hidden'); $('#app').classList.add('hidden'); $('#gsetup').classList.add('hidden');
   $('#gate').classList.remove('hidden');
-  $('#gateTitle').textContent = status === 'rejected' ? tr('rejected_title') : tr('pending_title');
-  $('#gateMsg').textContent = status === 'rejected' ? tr('rejected_msg') : tr('pending_msg');
-  $('#gateEmail').textContent = ctx.me ? `${ctx.me.name} · ${ctx.me.email}` : '';
-  const wa = $('#gateWa'); if (wa) { wa.textContent = getLang() === 'en' ? 'Message us on WhatsApp' : 'WhatsApp par approval maangein'; wa.href = 'https://wa.me/923222058525?text=' + encodeURIComponent(`Assalamualaikum, mene MyEvent app par account banaya hai. Naam: ${ctx.me ? ctx.me.name : ''}, Email: ${ctx.me ? ctx.me.email : ''}. Meri approval kar dein.`); wa.onclick = ev => { ev.preventDefault(); openWA(decodeURIComponent((wa.href.split('?text=')[1] || ''))); }; }
+  const member = !!(ctx.me && ctx.me.role === 'member');
+  const nm = ctx.me ? ctx.me.name : '', em = ctx.me ? ctx.me.email : '', st = ctx.me ? ctx.me.studio : '';
+  let title, msg, buy = '', text = '', trial = false;
+  if (status === 'rejected') {
+    title = tr('rejected_title'); msg = tr('rejected_msg'); buy = 'WhatsApp par rabta karein';
+    text = `Assalamualaikum, mene MyEvent app par account banaya hai. Naam: ${nm}, Email: ${em}.`;
+  } else if (status === 'expired') {
+    title = member ? 'Studio ka plan khatam' : 'Aap ka plan khatam ho gaya';
+    msg = member ? 'Aap ki studio ke owner ka plan khatam ho gaya hai. App dobara chalane ke liye owner se rabta karein.' : 'Trial ya package ki muddat poori ho gayi hai. App dobara chalane ke liye 1 saal ka package lein. Team ke sab members ke liye ek hi package kaafi hai.';
+    buy = member ? '' : 'Package ke liye WhatsApp karein';
+    text = `Assalamualaikum, mera MyEvent ka plan khatam ho gaya hai, 1 saal ka package lena hai. Naam: ${nm}, Studio: ${st}, Email: ${em}.`;
+  } else {
+    title = 'Aap ka account tayar hai';
+    msg = 'Pehle 7 din ka free trial chala kar dekhein, ya seedha 1 saal ka package lein.';
+    buy = 'Purchase (1 Saal) · WhatsApp'; trial = true;
+    text = `Assalamualaikum, mujhe MyEvent ka 1 saal ka package lena hai. Naam: ${nm}, Studio: ${st}, Email: ${em}.`;
+  }
+  $('#gateTitle').textContent = title;
+  $('#gateMsg').textContent = msg;
+  $('#gateEmail').textContent = ctx.me ? `${nm} · ${em}` : '';
+  const tb = $('#btnTrial'); if (tb) { tb.classList.toggle('hidden', !trial); tb.disabled = false; tb.textContent = '7 Din Free Trial Shuru Karein'; }
+  const wa = $('#gateWa');
+  if (wa) { wa.classList.toggle('hidden', !buy); wa.textContent = buy; wa.onclick = ev => { ev.preventDefault(); openWA(text); }; }
+  $('#btnGateRefresh').textContent = trial ? 'Status Check Karein' : 'Plan Check Karein';
 }
 
 function enterWorkspace(u, first = true) {
@@ -1773,9 +1864,12 @@ function showUser(u) {
   const first = !ctx.me || ctx.me.email !== u.email;
   const isAdm = u.email === ADMIN_EMAIL;
   const fallbackSt = (isAdm || (ctx.store && ctx.store.mode === 'demo')) ? 'approved' : 'pending';
-  const cachedStatus = isAdm ? 'approved' : lsGet('me_status_' + u.email, fallbackSt);
+  let cachedStatus = isAdm ? 'approved' : lsGet('me_status_' + u.email, fallbackSt);
+  const snap = isAdm ? null : jget('me_plan_' + u.email, null);
+  if (cachedStatus === 'approved' && snap && planInfo(snap).state === 'expired') cachedStatus = 'expired';
   ctx.me = { ...u, studio: lsGet('me_studio_' + u.email, ''), role: lsGet('me_role_' + u.email, isAdm ? 'admin' : 'user'), status: cachedStatus };
-  if (cachedStatus === 'pending' || cachedStatus === 'rejected') {
+  ctx.plan = snap ? planInfo(snap) : null; setPlanBan();
+  if (blockedSt(cachedStatus)) {
     showGate(cachedStatus);
   } else {
     enterWorkspace(ctx.me, first);
@@ -1848,10 +1942,10 @@ async function loadProfile(u) {
     let p;
     try { p = await ctx.store.getProfile(u.email); } catch { await new Promise(r => setTimeout(r, 1500)); p = await ctx.store.getProfile(u.email); }
     if (p) {
-      const st = u.email === ADMIN_EMAIL ? 'approved' : (p.status || 'approved');
+      const st = await resolveStatus(u, p);
       lsSet('me_status_' + u.email, st);
-      if (ctx.me) ctx.me.status = st;
-      if (st === 'pending' || st === 'rejected') {
+      if (ctx.me) { ctx.me.status = st; if (p.role) ctx.me.role = p.role; }
+      if (blockedSt(st)) {
         showGate(st);
         return;
       }
@@ -1877,7 +1971,7 @@ async function loadProfile(u) {
     }
   } catch { profFail = true; }
   if (!ctx.me || ctx.me.email !== u.email) return;
-  if (ctx.me.status === 'pending' || ctx.me.status === 'rejected') return;
+  if (blockedSt(ctx.me.status)) return;
   setBar(); render();
   if (!ctx.me.studio && !profFail) askStudio(async n => { await setStudio(n); setTimeout(maybeAskDrive, 600); }); else setTimeout(maybeAskDrive, 1500);
   if (u.email === ADMIN_EMAIL) refreshPendingUsers();
@@ -1930,22 +2024,23 @@ function connect(u) {
   }
 
   if (ctx.store.onProfile) {
-    unsubP = ctx.store.onProfile(u.email, p => {
+    unsubP = ctx.store.onProfile(u.email, async p => {
       if (!ctx.me || ctx.me.email !== u.email) return;
-      const st = u.email === ADMIN_EMAIL ? 'approved' : (p.status || 'approved');
+      const st = await resolveStatus(u, p);
+      if (!ctx.me || ctx.me.email !== u.email) return;
       const prev = ctx.me.status;
       ctx.me.status = st;
       lsSet('me_status_' + u.email, st);
-      if ((prev === 'pending' || prev === 'rejected') && st === 'approved') {
+      if (blockedSt(prev) && st === 'approved') {
         enterWorkspace(ctx.me, true);
         connect(ctx.me);
-      } else if (st === 'pending' || st === 'rejected') {
+      } else if (blockedSt(st)) {
         showGate(st);
-      }
+      } else if (!blockedSt(prev)) { setPlanBan(); render(); }
     }) || (() => {});
   }
 
-  unsubE = ctx.store.onEvents(l => { lastSync = Date.now(); rotTick(); applyEvents(l, u); }, er => toast(er && er.code === 'permission-denied' ? 'Firestore Rules update karein' : 'Data load nahi hua')) || (() => {});
+  unsubE = ctx.store.onEvents(l => { lastSync = Date.now(); rotTick(); applyEvents(l, u); }, er => { if (er && er.code === 'permission-denied') { loadProfile(ctx.me).then(() => { if (ctx.me && !blockedSt(ctx.me.status)) toast('Firestore Rules update karein'); }); } else toast('Data load nahi hua'); }) || (() => {});
   try { ctx.studios = JSON.parse(lsGet('me_st_' + u.email, '[]')) || []; } catch { ctx.studios = []; }
   unsubS = (ctx.store.onStudios && ctx.store.onStudios(l => {
     ctx.studios = l; lsSet('me_st_' + u.email, JSON.stringify(l));
@@ -1973,16 +2068,17 @@ function onUser2(u) {
   hideBoot();
   if (!u) return showAuth();
   showUser(u);
-  if (ctx.me && (ctx.me.status === 'pending' || ctx.me.status === 'rejected')) {
+  if (ctx.me && blockedSt(ctx.me.status)) {
     if (ctx.store && ctx.store.onProfile) {
-      unsubP = ctx.store.onProfile(u.email, p => {
-        const st = u.email === ADMIN_EMAIL ? 'approved' : (p.status || 'approved');
+      unsubP = ctx.store.onProfile(u.email, async p => {
+        const st = await resolveStatus(u, p);
         lsSet('me_status_' + u.email, st);
-        if (st === 'approved' && (!ctx.me || ctx.me.status !== 'approved' || $('#app').classList.contains('hidden'))) {
+        if (!ctx.me) return;
+        if (st === 'approved' && (ctx.me.status !== 'approved' || $('#app').classList.contains('hidden'))) {
           ctx.me.status = 'approved';
           enterWorkspace(ctx.me, true);
           connect(ctx.me);
-        } else if (st !== 'approved') showGate(st);
+        } else if (st !== 'approved') { ctx.me.status = st; showGate(st); }
       }) || (() => {});
     }
     loadProfile(u);
@@ -2052,7 +2148,7 @@ $('#gsGo').onclick = async () => {
       const nid = 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
       await ctx.store.notify({
         id: nid, to: ADMIN_EMAIL, from: u.email, fromName: name, type: 'signup_req', eventId: '', title: studio, date: today(),
-        text: `${name} (${studio}) ne naya account banaya hai — Approval chahiye.`, createdAt: new Date().toISOString(), read: false
+        text: `${name} (${studio}) ne naya account banaya hai.`, createdAt: new Date().toISOString(), read: false
       }).catch(() => {});
       pushPing(ctx.store, [nid]);
     }
@@ -2103,7 +2199,7 @@ $('#btnGoogle').onclick = async () => {
   }
   ctx.store.onAuth(onUser); syncGoogleBtn();
   setTimeout(() => checkUpdate(false, () => render()), 2200);
-  setInterval(() => { webReminders(ctx.events, ctx.me, ctx.team); if (ctx.me && ctx.view === 'dash' && !sheetOpen()) render(); }, 30000);
+  setInterval(() => { if (planExpiredNow()) { ctx.me.status = 'expired'; showGate('expired'); return; } webReminders(ctx.events, ctx.me, ctx.team); if (ctx.me && ctx.view === 'dash' && !sheetOpen()) render(); }, 30000);
   const App = Plug('App');
   if (App && App.addListener) {
     App.addListener('appStateChange', st => { if (st && st.isActive) setTimeout(() => checkUpdate(false, () => render()), 1200); });
