@@ -20,6 +20,7 @@ import {
   pushPing, pushSetup, queueCal, queueSync, remList, resetSchedSig, saveToken,
   showUpdate, testNote, webReminders
 } from './js/native.js';
+import { buildStatementPdf } from './js/statement.js';
 import {
   crossList, khataList, mineList, rCal, rCross, rDash, rKhata, rMine, statItems
 } from './js/views.js';
@@ -889,6 +890,10 @@ async function setStudio(n) {
   setBar(); if (ctx.view === 'dash') render();
 }
 
+const rmKey = () => 'me_team_rm_' + (ctx.me ? ctx.me.email : '');
+const rmSet = () => new Set(jget(rmKey(), []));
+const rmMark = (email, on) => { const s = rmSet(); on ? s.add(email) : s.delete(email); lsSet(rmKey(), JSON.stringify([...s])); };
+
 function saveTeam() {
   lsSet('me_team_' + ctx.me.email, JSON.stringify(ctx.team));
   try { ctx.store.saveProfile({ email: ctx.me.email, name: ctx.me.name, team: ctx.team }).catch(() => {}); } catch { /* ignore */ }
@@ -971,7 +976,7 @@ async function makeMember() {
       name, username: user, pass, studio: ctx.me.studio,
       admin: { email: ctx.me.email, name: ctx.me.name, username: lsGet('me_username', '') }
     });
-    ctx.team = [...ctx.team, { email: m.email, name: m.name, username: m.username }];
+    rmMark(m.email, false); ctx.team = [...ctx.team, { email: m.email, name: m.name, username: m.username }];
     credSave(m.email, user, pass);
     saveTeam();
     await sendNotif([m.email], 'team_add', `${ctx.me.name} ne aap ko ${ctx.me.studio} ki team mein add kiya.`, null);
@@ -990,7 +995,7 @@ async function addTeam() {
   if (!f) return toast('Is ka MyEvent account nahi mila');
   if (f.self) return toast('Ye aap khud hain');
   if (ctx.team.some(t => t.email === f.email)) return toast('Ye pehle se team mein hain');
-  ctx.team = [...ctx.team, { email: f.email, name: f.name || f.username || f.email, username: f.username || '' }];
+  rmMark(f.email, false); ctx.team = [...ctx.team, { email: f.email, name: f.name || f.username || f.email, username: f.username || '' }];
   saveTeam(); toast((f.name || f.username || 'Partner') + ' team mein add ho gaye');
   await sendNotif([f.email], 'team_add', `${ctx.me.name} ne aap ko ${ctx.me.studio ? ctx.me.studio + ' ki ' : 'apni '}team mein add kiya.`, null);
   syncMembers(); showTeam(ctx); render();
@@ -999,7 +1004,7 @@ async function addTeam() {
 async function rmTeam(email) {
   const t = ctx.team.find(x => x.email === email); if (!t) return;
   if (!(await ask(`${esc(t.name)} ko team se hata dun?`, 'Hatao', 'Nahi'))) return;
-  ctx.team = ctx.team.filter(x => x.email !== email); saveTeam();
+  ctx.team = ctx.team.filter(x => x.email !== email); rmMark(email, true); saveTeam();
   sendNotif([email], 'team_rm', `${ctx.me.name} ne aap ko studio team se hata diya.`, null);
   /* Remove teammate access from studio events & contacts */
   const now = new Date().toISOString();
@@ -1064,7 +1069,7 @@ async function processTeamNotifs() {
           'Team Join Karo', 'Radd Karo'
         );
         if (ok) {
-          ctx.team = [...ctx.team, { email: n.from, name: n.fromName || n.from, username: '' }];
+          rmMark(n.from, false); ctx.team = [...ctx.team, { email: n.from, name: n.fromName || n.from, username: '' }];
           saveTeam(); syncMembers(); schedRender();
           toast((n.fromName || 'Partner') + ' team mein shamil ho gaye');
         }
@@ -1160,9 +1165,31 @@ async function shareEv(e) {
 async function shareKhata(key) {
   const o = khataData(ctx.events, ctx.studios, ctx.me, ctx.team).find(x => x.key === key);
   if (!o) return;
-  const text = formatKhataStatement(o, ctx.me, ctx.team);
-  try { if (navigator.share) { await navigator.share({ title: `${o.name} - Khata`, text }); return; } } catch { return; }
-  location.href = 'https://wa.me/?text=' + encodeURIComponent(text);
+  const fname = `Khata-${o.name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'Party'}-${today()}.pdf`;
+  let pdf;
+  try { pdf = buildStatementPdf(o, ctx.me, ctx.team); } catch { pdf = null; }
+  if (!pdf) {
+    const text = formatKhataStatement(o, ctx.me, ctx.team);
+    try { if (navigator.share) { await navigator.share({ title: `${o.name} - Khata`, text }); return; } } catch { return; }
+    location.href = 'https://wa.me/?text=' + encodeURIComponent(text);
+    return;
+  }
+  const Fs = Plug('Filesystem'), Sh = Plug('Share');
+  if (Fs && Sh) {
+    try {
+      const r = await Fs.writeFile({ path: fname, data: pdf.base64(), directory: 'CACHE' });
+      await Sh.share({ title: `${o.name} - Khata Statement`, url: r.uri, dialogTitle: 'Statement bhejein' });
+      return;
+    } catch (er) { if (/cancel/i.test(String((er && er.message) || er))) return; }
+  }
+  const file = new File([pdf.bytes()], fname, { type: 'application/pdf' });
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: `${o.name} - Khata Statement` }); return; }
+  } catch (er) { if (er && er.name === 'AbortError') return; }
+  const url = URL.createObjectURL(file), a = document.createElement('a');
+  a.href = url; a.download = fname; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  toast('PDF download ho gayi');
 }
 
 /* ================= Contacts Picker ================= */
@@ -1234,7 +1261,7 @@ document.addEventListener('click', async ev => {
     document.querySelectorAll('.ac-drop').forEach(d => d.classList.add('hidden'));
   }
   if (ev.target.closest('a[href]')) return;
-  const t = ev.target.closest('[data-act],[data-ans],[data-ph],[data-open],[data-nopen],[data-day],[data-nav],[data-v],[data-kind],[data-cf],[data-th],[data-accent],[data-pick],[data-kh],[data-acpick],[data-stat],[data-hap],[data-padd],[data-vfill],[data-xk],[data-rem],[data-accp],[data-sumaccp],[data-ktab],[data-dkt],[data-payadd],[data-paysave],[data-paydel],[data-qamt],[data-sharekh],[data-adddate],[data-wa],[data-bulk],[data-bdir],[data-qbulk],[data-lang],[data-setlang],[data-appr]');
+  const t = ev.target.closest('[data-act],[data-ans],[data-ph],[data-open],[data-nopen],[data-day],[data-nav],[data-v],[data-kind],[data-cf],[data-th],[data-accent],[data-pick],[data-kh],[data-acpick],[data-stat],[data-hap],[data-padd],[data-vfill],[data-xk],[data-rem],[data-accp],[data-sumaccp],[data-ktab],[data-dkt],[data-payadd],[data-paysave],[data-paydel],[data-qamt],[data-sharekh],[data-adddate],[data-wa],[data-bulk],[data-bdir],[data-qbulk],[data-remadd],[data-lang],[data-setlang],[data-appr]');
   if (!t) return;
   const d = t.dataset;
 
@@ -1304,6 +1331,15 @@ document.addEventListener('click', async ev => {
     return;
   }
 
+  if (d.act === 'remopen') { const bx = $('#remBox'); if (bx) bx.classList.toggle('hidden'); return; }
+  if (d.remadd !== undefined) {
+    const m = Number(d.remadd), cur = remList();
+    if (cur.length >= 8 && !cur.includes(m)) return toast('Zyada se zyada 8 reminders');
+    lsSet('me_rem', JSON.stringify([...new Set([...cur, m])].sort((a, b) => b - a)));
+    const c = $('#remChips'); if (c) c.innerHTML = remChipsHtml();
+    resetSchedSig(); queueSync(() => ctx);
+    return;
+  }
   if (d.act === 'remadd') {
     const n = parseInt(($('#remN')?.value || ''), 10), u = parseInt(($('#remU')?.value || ''), 10) || 1, m = n * u;
     if (!(n > 0) || m > 20160) return toast('Sahi waqt likhein (max 2 hafte)');
@@ -1615,7 +1651,7 @@ $('#btnAuth').onclick = async () => {
   if (authMode === 'up' && studio.length < 2) return ($('#aErr').textContent = 'Studio ka naam likhein');
   const uname = authMode === 'up' ? cleanUser($('#aUser').value) : '';
   if (authMode === 'up' && !uname) return ($('#aErr').textContent = 'Username 3-20 harf: a-z, 0-9, . _');
-  b.disabled = true;
+  b.disabled = true; showLoader(true);
   try {
     if (authMode === 'up') {
       lsSet('me_username', uname);
@@ -1636,6 +1672,7 @@ $('#btnAuth').onclick = async () => {
     }
   } catch (er) {
     $('#aErr').textContent = AUTH_ERR[er.code] || (er.message || 'Kuch masla hua').replace('Firebase: ', '');
+    showLoader(false);
   }
   b.disabled = false;
 };
@@ -1685,13 +1722,19 @@ $('#btnGateRefresh').onclick = async () => {
 
 let unsubE = () => {}, unsubN = () => {}, unsubS = () => {}, unsubP = () => {}, nativeInit = false;
 
+function showLoader(on) {
+  const l = $('#ldr'); if (!l) return;
+  if (on) { l.classList.remove('hidden', 'out'); clearTimeout(showLoader.t); showLoader.t = setTimeout(() => showLoader(false), 20000); }
+  else { clearTimeout(showLoader.t); if (!l.classList.contains('hidden')) { l.classList.add('out'); setTimeout(() => l.classList.add('hidden'), 260); } }
+}
+
 function showAuth() {
   ctx.me = null; ctx.events = []; ctx.allEv = []; ctx.trash = []; ctx.team = [];
   ctx.notifs = []; ctx.studios = []; ctx.pendingUsers = []; evSig = ''; pastShown = false; resetSchedSig();
   try { unsubE(); } catch {} try { unsubN(); } catch {} try { unsubS(); } catch {} try { unsubP(); } catch {}
   unsubE = unsubN = unsubS = unsubP = () => {};
   lsDel('me_user');
-  hideBoot();
+  hideBoot(); showLoader(false);
   $('#auth').classList.remove('hidden'); $('#gate').classList.add('hidden'); $('#app').classList.add('hidden'); $('#gsetup').classList.add('hidden');
   closeSheet(ctx);
   const LN = Plug('LocalNotifications');
@@ -1699,7 +1742,7 @@ function showAuth() {
 }
 
 function showGate(status) {
-  hideBoot();
+  hideBoot(); showLoader(false);
   try { unsubE(); } catch {} try { unsubN(); } catch {} try { unsubS(); } catch {}
   unsubE = unsubN = unsubS = () => {};
   $('#auth').classList.add('hidden'); $('#app').classList.add('hidden'); $('#gsetup').classList.add('hidden');
@@ -1711,7 +1754,7 @@ function showGate(status) {
 }
 
 function enterWorkspace(u, first = true) {
-  hideBoot();
+  hideBoot(); showLoader(false);
   $('#auth').classList.add('hidden'); $('#gate').classList.add('hidden'); $('#gsetup').classList.add('hidden'); $('#app').classList.remove('hidden');
   if (first) {
     ctx.team = jget('me_team_' + u.email, []);
@@ -1761,7 +1804,7 @@ function applyEvents(l, u) {
     const trustedStudio = e.ownerEmail === u.email || ctx.team.some(t => t.email === e.ownerEmail);
     if (trustedStudio) {
       (e.teamEmails || []).forEach(em => {
-        if (em && em !== u.email && !ctx.team.some(t => t.email === em)) {
+        if (em && em !== u.email && !ctx.team.some(t => t.email === em) && !rmSet().has(em)) {
           ctx.team = [...ctx.team, { email: em, name: em === e.ownerEmail ? (e.ownerName || em.split('@')[0]) : em.split('@')[0], username: '' }];
           teamAdded = true;
         }
@@ -2036,8 +2079,9 @@ $('#btnGoogle').onclick = async () => {
   const b = $('#btnGoogle'); b.disabled = true;
   try {
     const r = await googlePick();
-    if (r && r.idToken) await ctx.store.signInGoogle(r.idToken);
+    if (r && r.idToken) { showLoader(true); await ctx.store.signInGoogle(r.idToken); }
   } catch (er) {
+    showLoader(false);
     $('#aErr').textContent = AUTH_ERR[er.code] || ((er && er.message) || 'Google login nahi hua').replace('Firebase: ', '');
   }
   b.disabled = false;

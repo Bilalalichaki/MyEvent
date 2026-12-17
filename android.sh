@@ -22,7 +22,8 @@ EOF
 npm init -y >/dev/null
 npm i @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 \
       @capacitor/local-notifications@7 @capacitor/app@7 @capacitor/status-bar@7 \
-      @capacitor-community/contacts@7 @ebarooni/capacitor-calendar@7.5.0
+      @capacitor-community/contacts@7 @ebarooni/capacitor-calendar@7.5.0 \
+      @capacitor/share@7 @capacitor/filesystem@7
 
 # Push (FCM): sirf tab jab google-services.json repo mein ho (warna plugin hi nahi lagta, app crash nahi hoti)
 if [ -f google-services.json ]; then npm i @capacitor/push-notifications@7; fi
@@ -60,8 +61,14 @@ for p in POST_NOTIFICATIONS USE_EXACT_ALARM SCHEDULE_EXACT_ALARM VIBRATE RECEIVE
   fi
 done
 if ! grep -q "default_notification_channel_id" "$M"; then
-  sed -i "s#</application>#    <meta-data android:name=\"com.google.firebase.messaging.default_notification_channel_id\" android:value=\"events\" />\n        <meta-data android:name=\"com.google.firebase.messaging.default_notification_icon\" android:resource=\"@drawable/ic_stat_myevent\" />\n    </application>#" "$M"
+  sed -i "s#</application>#    <meta-data android:name=\"com.google.firebase.messaging.default_notification_channel_id\" android:value=\"events_v3\" />\n        <meta-data android:name=\"com.google.firebase.messaging.default_notification_icon\" android:resource=\"@drawable/ic_stat_myevent\" />\n    </application>#" "$M"
 fi
+
+# Notification awaaz (chime): agar ye step fail ho to default awaaz chalti hai
+(
+  mkdir -p android/app/src/main/res/raw
+  python3 make_tone.py android/app/src/main/res/raw/myevent_chime.wav
+) || echo "Tone step skip ho gaya"
 
 # App icon (agar ye step fail ho to bhi APK ban jaye gi)
 (
@@ -75,7 +82,7 @@ npx cap sync android
 
 # Har build ek hi key se sign ho aur versionCode barhe, taake nayi APK purani par update ho jaye
 G=android/app/build.gradle
-sed -i "s/versionCode [0-9]*/versionCode ${GITHUB_RUN_NUMBER:-1}/; s/versionName \"[^\"]*\"/versionName \"3.6.${GITHUB_RUN_NUMBER:-0}\"/" "$G"
+sed -i "s/versionCode [0-9]*/versionCode ${GITHUB_RUN_NUMBER:-1}/; s/versionName \"[^\"]*\"/versionName \"3.7.${GITHUB_RUN_NUMBER:-0}\"/" "$G"
 # Signing key: agar GitHub Secrets mein KEYSTORE_B64 + KS_PASS hon to wo use hoti hai, warna repo wali purani key
 KSP="myevent123"
 if [ -n "${KEYSTORE_B64:-}" ] && [ -n "${KS_PASS:-}" ]; then

@@ -110,7 +110,7 @@ export function evItem(e, i = 0, acts = false, past = false, ctx = {}) {
       ${studioTag(e, me)}
       ${meta.length ? `<div class="m">${meta.join('')}</div>` : ''}
       ${chips.length ? `<div class="chips">${chips.join('')}</div>` : ''}
-      ${e.createdAt ? `<div class="stamp">Entry: ${esc(nameOf(e, me))} · ${fmtStamp(e.createdAt)}</div>` : ''}
+      ${e.createdAt ? `<div class="stamp">${ph === 'hold' ? 'Hold lagi' : 'Booking'}: ${esc(nameOf(e, me))} · ${fmtStamp(e.createdAt)}</div>` : ''}
       ${btn.length ? `<div class="acts">${btn.join('')}</div>` : ''}
     </div>
     <span class="chev">${ic('chev')}</span>

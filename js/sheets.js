@@ -15,7 +15,7 @@ import {
   ACCP, KROLE, acct, formatKhataStatement, khataData, partySuggestions,
   recentVenues, sixMonthSeries, ymOf
 } from './ledger.js';
-import { REM_PRE, latestUpdate, notifDiagnostics, remLbl, remList } from './native.js';
+import { latestUpdate, notifDiagnostics, remLbl, remList } from './native.js';
 import { empty, evItem, sec } from './views.js';
 import { attachPw } from './secure.js';
 
@@ -392,7 +392,7 @@ export function showDetail(e, ctx) {
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Event Tafseel</div><div class="sh-acts">${acts}</div></div>
     <div class="sh-body">
       <div class="kindbar k-${esc(e.kind)}">${ic(K.icon)}<span>${K.label}</span></div>
-      <div class="byline">${ic('person', 's')}<span><b>${esc(nameOf(e, ctx.me))}</b> ${VERB[e.kind] || VERB.personal}${e.createdAt ? ' · ' + fmtStamp(e.createdAt) : ''}</span></div>
+      <div class="byline">${ic('person', 's')}<span><b>${esc(nameOf(e, ctx.me))}</b> ${VERB[e.kind] || VERB.personal}${e.createdAt ? ' · ' + (phaseOf(e) === 'hold' ? 'Hold ' : 'Booking ') + fmtStamp(e.createdAt) : ''}</span></div>
       ${phaseBar(e, ctx)}${happenedBar(e, ctx)}${quickActs(e)}
       <div class="dcard"><div class="t">${esc(titleOf(e))}</div>
         ${row('Studio', esc(e.kind === 'given' ? (e.assigned || studioOf(e)) : studioOf(e)))}
@@ -859,22 +859,23 @@ export function showTrash(ctx) {
 export function showTeam(ctx) {
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Studio Team (${esc(ctx.me.studio || 'Studio')})</div></div>
     <div class="sh-body">
-      <p class="hint" style="margin-top:0">Team mein add har partner ko har event, crossing, hold, payment aur delete ki notification milti hai, contacts bhi live sync hote hain, aur dono edit/delete kar sakte hain.</p>
-      ${ctx.team.length ? ctx.team.map(t => `<div class="tmrow">${avatarOf(t.name)}<div><b>${esc(t.name)}</b><small>${t.username ? '@' + esc(t.username) + ' · ' : ''}${esc(t.email)}</small></div><div class="tmb"><button class="btn-s tonal" data-act="rnteam" data-id="${esc(t.email)}">Naam</button>${/@member\.myevent\.app$/.test(t.email) && isOwner(ctx.me) ? `<button class="btn-s tonal" data-act="credteam" data-id="${esc(t.email)}">Login</button>` : ''}<button class="btn-s tonal" data-act="rmteam" data-id="${esc(t.email)}">Hatao</button></div></div>`).join('') : empty('users', 'Abhi koi partner/teammate add nahi')}
-      ${sec('Naye Partner / Member ka Account Banayen')}
-      ${fld('mbName', 'Partner / Member ka naam', '', 'autocapitalize="words" autocomplete="off"')}
-      ${fld('mbUser', 'Username (a-z, 0-9, . _)', '', 'autocapitalize="none" autocomplete="off" placeholder="maslan: hamza"')}
-      ${fld('mbPass', 'Password (8+ harf, harf aur number)', '', 'type="password" autocapitalize="none" autocomplete="new-password"')}
-      <button class="btn" data-act="mkmember" style="margin-top:12px">Member Account Banao</button>
-      ${sec('Pehle se MyEvent User Partner Add Karein')}
-      ${fld('tmIn', 'Username, email ya phone', '', 'autocapitalize="none" placeholder="@partner, email ya 0300..." data-who="tmIn|tmPh|hTeam"')}
-      <input type="hidden" id="tmPh">
-      <div class="who hidden" id="who_hTeam"></div><p class="hint" id="hTeam"></p>
-      <button class="btn-tonal pick" data-pick="tmNm|tmPh|tmIn|hTeam">${ic('person', 's')}Phone Contacts se chunein</button>
-      <button class="btn-tonal" data-act="addteam" style="background:var(--primary);color:var(--on-primary)">${ic('add', 's')}Team mein Add Karo</button>
+      <p class="hint" style="margin-top:0">Member ko har event, crossing, hold aur payment ki notification milti hai. Member sirf username aur password se login karta hai.</p>
+      ${ctx.team.length ? `<div class="tmlist">${ctx.team.map(t => {
+        const mem = /@member\.myevent\.app$/.test(t.email);
+        return `<div class="tmcard">${avatarOf(t.name)}<div class="tmi"><b>${esc(t.name)}</b><small>${mem ? '@' + esc(t.username || t.email.split('@')[0]) + ' · Member' : esc(t.email)}</small></div><div class="tmb">
+          <button class="icon-btn" data-act="rnteam" data-id="${esc(t.email)}" aria-label="Naam badlo">${ic('edit')}</button>
+          ${mem && isOwner(ctx.me) ? `<button class="icon-btn" data-act="credteam" data-id="${esc(t.email)}" aria-label="Login details">${ic('key')}</button>` : ''}
+          <button class="icon-btn bad" data-act="rmteam" data-id="${esc(t.email)}" aria-label="Hatao">${ic('trash')}</button></div></div>`;
+      }).join('')}</div>` : empty('users', 'Abhi koi teammate add nahi')}
+      ${sec('Naya Member')}
+      <div class="tmform">
+        ${fld('mbName', 'Naam', '', 'autocapitalize="words" autocomplete="off"')}
+        ${fld('mbUser', 'Username (a-z, 0-9, . _)', '', 'autocapitalize="none" autocomplete="off" placeholder="maslan: hamza"')}
+        ${fld('mbPass', 'Password (8+ harf, harf aur number)', '', 'type="password" autocapitalize="none" autocomplete="new-password"')}
+        <button class="btn" data-act="mkmember" style="margin-top:12px">Member Account Banao</button>
+      </div>
     </div>`, 'tall');
   attachPw($('#mbPass'), true);
-  setTimeout(() => whoAll(ctx), 60);
 }
 
 /* ================= Admin Signup Approvals ================= */
@@ -896,8 +897,8 @@ export function showApprovals(ctx) {
 
 export const remChipsHtml = () => {
   const cur = remList();
-  const all = [...new Set([...REM_PRE.map(x => x[0]), ...cur])].sort((a, b) => a - b);
-  return all.map(m => `<button type="button" data-rem="${m}" class="${cur.includes(m) ? 'on' : ''}">${cur.includes(m) ? ic('check', 's') : ''}${remLbl(m)}</button>`).join('');
+  if (!cur.length) return '<p class="hint" style="margin:6px 2px">Koi reminder nahi laga.</p>';
+  return cur.map(m => `<div class="rrow"><span class="ri">${ic('bell', 's')}</span><span class="rl">${remLbl(m)}</span><button type="button" class="rx" data-rem="${m}" aria-label="Hatao">${ic('close', 's')}</button></div>`).join('');
 };
 
 export const MODES = [
@@ -973,25 +974,22 @@ export function showSettings(ctx, page) {
       <p class="hint">Account delete karne se aap ka login hamesha ke liye khatam ho jata hai.</p>`;
   } else if (page === 'not') {
     body = `
-      <div class="hint" style="margin:0 2px 6px">Fixed Event Reminders &amp; Calendar</div>
-      <div class="dcard" style="margin-top:4px">
-        <div class="drow"><span>3 din pehle</span><b>9:00 AM</b></div>
-        <div class="drow"><span>1 din pehle</span><b>12:00 AM (Raat)</b></div>
-        <div class="drow"><span>Event wale din</span><b>10:00 AM &amp; 3:00 PM</b></div>
-        <div class="drow"><span>Event shuru hone se</span><b>1 ghanta pehle</b></div>
+      ${sec('Event Reminders')}
+      <p class="hint" style="margin-top:0">Har event se pehle aap ke chune hue waqt par yaad dehani aati hai.</p>
+      <div class="rlist" id="remChips">${remChipsHtml()}</div>
+      <button type="button" class="radd" data-act="remopen">${ic('add', 's')}Reminder add karo</button>
+      <div class="rbox hidden" id="remBox">
+        <div class="rq">${[10, 30, 60, 180, 1440, 10080].map(m => `<button type="button" data-remadd="${m}">${remLbl(m)}</button>`).join('')}</div>
+        <div class="rcust"><span>Custom</span>
+          <div class="remadd"><input id="remN" type="number" inputmode="numeric" min="1" max="99" placeholder="30"><select id="remU"><option value="1">Minute</option><option value="60">Ghanta</option><option value="1440">Din</option><option value="10080">Hafta</option></select><button type="button" class="btn-s fill" data-act="remadd">Add</button></div>
+        </div>
       </div>
-      <p class="hint">Ye fixed reminders Apna Event, Crossing Mili aur Crossing Di sab par auto chalte hain.</p>
+      ${sec('Alerts ka intezam')}
       <button class="btn-tonal" data-act="batt">Battery Unrestricted (Notifications pakki)</button>
       <button class="btn-tonal" data-act="calpick">Calendar chunein (konsa Google account)</button>
       <button class="btn-tonal" data-act="calsync">Google Calendar Sync: ${lsGet('me_cal', '1') === '1' && lsGet('me_cal_ok') === '1' ? 'ON' : 'OFF'}</button>
-      <div class="remchips" id="remChips">${remChipsHtml()}</div>
-      <div class="remadd"><input id="remN" type="number" inputmode="numeric" min="1" max="99" placeholder="30"><select id="remU"><option value="1">minute pehle</option><option value="60">ghante pehle</option><option value="1440">din pehle</option></select><button type="button" class="btn-s fill" data-act="remadd">Add</button></div>
-      <div class="dcard" style="margin-top:10px">
-        <div class="drow"><span>Partner Push (FCM)</span><b style="color:${nd.fcmReady ? 'var(--ok)' : 'var(--warn)'}">${nd.fcmReady ? 'Connected' : (nd.err || 'Not registered')}</b></div>
-        ${nd.lastPush ? `<div class="drow"><span>Aakhri Push Ping</span><b>${esc(nd.lastPush)}</b></div>` : ''}
-      </div>
       <div class="two" style="margin-top:8px">
-        <button class="btn-tonal" style="margin-top:0" data-act="resyncpush">Push Re-Sync</button>
+        <button class="btn-tonal" style="margin-top:0" data-act="resyncpush">Alerts Re-Sync</button>
         <button class="btn-tonal" style="margin-top:0" data-act="testnote">Test Alert</button>
       </div>
 `;

@@ -17,7 +17,7 @@ export const remList = () => {
     const a = JSON.parse(lsGet('me_rem', ''));
     if (Array.isArray(a)) return [...new Set(a.map(Number).filter(n => n >= 0 && n <= 20160))].sort((x, y) => y - x).slice(0, 8);
   } catch { /* default */ }
-  return [60];
+  return [1440, 60];
 };
 
 export const remLbl = m => m === 0 ? 'Event ke waqt'
@@ -42,24 +42,14 @@ export function slots(e, me, team) {
   const when = e.start ? ` (${t12(e.start)})` : '', at = e.venue ? ` · ${e.venue}` : '';
   const name = `${hold ? 'HOLD · ' : ''}${kindTag}${titleOf(e)}`;
 
-  const dtAt = (dayOffset, hr, min = 0) => new Date(y, m - 1, d + dayOffset, hr, min, 0);
-  const out = [
-    { k: 1, at: dtAt(-3, 9, 0), title: name, body: `3 din baad event hai${when}${at}` },
-    { k: 2, at: dtAt(-1, 0, 0), title: name, body: `Kal event hai (12 AM reminder)${when}${at}` },
-    { k: 3, at: dtAt(0, 10, 0), title: name, body: `Aaj event hai (10 AM reminder)${when}${at}` },
-    { k: 4, at: dtAt(0, 15, 0), title: name, body: `Aaj event hai (3 PM reminder)${when}${at}` },
-    { k: 5, at: new Date(dtAt(0, sh, sm || 0).getTime() - 60 * 60000), title: name, body: `1 ghante mein event shuru${when}${at}` }
-  ];
-
-  /* Extra custom reminders if user added any beyond 60m */
-  remList().filter(min => min !== 60).forEach((min, idx) => {
-    out.push({
-      k: 10 + idx,
-      at: new Date(dtAt(0, sh, sm || 0).getTime() - min * 60000),
-      title: name,
-      body: `${remBody(min)}${when}${at}`
-    });
-  });
+  const startAt = new Date(y, m - 1, d, sh, sm || 0, 0);
+  /* Sirf wahi reminders jo user ne khud chune hain (Settings > Notifications) */
+  const out = remList().map((min, idx) => ({
+    k: 10 + idx,
+    at: new Date(startAt.getTime() - min * 60000),
+    title: name,
+    body: `${remBody(min)}${when}${at}`
+  }));
 
   if (hold && e.holdUntil && isStudioPartner(e, me, team)) {
     const [hy, hm, hd] = e.holdUntil.split('-').map(Number);
@@ -89,6 +79,15 @@ async function ensureChannel() {
         description: 'Event reminders, partner updates aur crossing alerts',
         importance: 5,
         visibility: 1,
+        vibration: true
+      });
+      await LN.createChannel({
+        id: 'events_v3',
+        name: 'MyEvent Alerts',
+        description: 'Event reminders aur partner updates',
+        importance: 5,
+        visibility: 1,
+        sound: 'myevent_chime.wav',
         vibration: true
       });
       await LN.createChannel({
@@ -124,7 +123,7 @@ export async function syncNotifications({ events, me, team }) {
           title: s.title,
           body: s.body,
           schedule: { at: s.at, allowWhileIdle: true },
-          channelId: 'events_v2',
+          channelId: 'events_v3',
           extra: { id: e.id }
         });
       }
@@ -151,7 +150,7 @@ export async function pushLocal(title, body, id, eventId) {
       id: nidVal,
       title,
       body,
-      channelId: 'events_v2',
+      channelId: 'events_v3',
       ...(eventId ? { actionTypeId: 'INVITE', extra: { eventId } } : {})
     };
     try {
@@ -393,7 +392,7 @@ export async function testNote(store, me, callbacks) {
   if (LN) {
     try {
       await initNative(store, me, callbacks);
-      await LN.schedule({ notifications: [{ id: 7, title: 'MyEvent', body: 'Reminder aur partner alerts bilkul theek chal rahe hain', channelId: 'events_v2' }] });
+      await LN.schedule({ notifications: [{ id: 7, title: 'MyEvent', body: 'Reminder aur partner alerts bilkul theek chal rahe hain', channelId: 'events_v3' }] });
       toast('3 second mein notification aaye gi');
     } catch (er) { toast('Notification ki ijazat dein: ' + (er.message || er)); }
   } else if ('Notification' in window) {

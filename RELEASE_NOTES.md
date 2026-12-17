@@ -1,3 +1,11 @@
+## MyEvent 3.7
+- Notification page naya: Google Calendar jaisay reminders (list, custom, X se hatao)
+- Naya notification tone (chime)
+- Team page saaf; hataya hua member wapas nahi aata; sirf username/password se member
+- Login par loading logo
+- Khata statement PDF (bank statement jaisa) share hota hai
+- Entry par booking / hold ki asli date
+
 ## MyEvent 3.6
 - Drive backup ab chhupe hue (hidden) app folder mein; Drive mein file nazar nahi aati
 - Khata ka naam / number badalne par purane events bhi naye naam par; naya alag khata nahi banta
