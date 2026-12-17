@@ -1,4 +1,4 @@
-import { MONTHS, MS, esc, fmtDate, fmtStamp, ic, rs, shortDate, t12, telNum, intl, today, ymd } from './utils.js';
+import { MONTHS, MS, esc, fmtDate, fmtStamp, ic, rs, shortDate, t12, telNum, intl, today, weekRange, ymd } from './utils.js';
 import { ADMIN_EMAIL, tr } from './i18n.js';
 import {
   VERB, attending, canPhase, countdown, crewOf, crossOutDue, crossOutTotal,
@@ -14,18 +14,6 @@ export const searchBar = (v, ph = 'Naam, jagah, studio ya client dhoondein') =>
   `<div class="search">${ic('search')}<input id="qIn" type="search" placeholder="${ph}" value="${esc(v)}"></div>`;
 
 const avatarOf = (n, cls = 'sm') => `<span class="avatar ${cls}">${esc(String(n || '?').trim().charAt(0).toUpperCase())}</span>`;
-
-export function teamStrip(me, team) {
-  const names = [{ name: me.name }, ...team];
-  return `<div class="team" data-act="team">
-    <div class="avs">${names.slice(0, 4).map(t => avatarOf(t.name)).join('')}${names.length > 4 ? `<span class="avatar sm">+${names.length - 4}</span>` : ''}</div>
-    <div class="tt">
-      <b>${esc(me.studio || 'Mera Studio')}</b>
-      <small><i class="live"></i>${team.length ? `${team.length + 1} partners · contacts &amp; events synced` : 'Partner / teammates add karein'}</small>
-    </div>
-    <span class="btn-s tonal">${ic('users', 's')}Team</span>
-  </div>`;
-}
 
 function studioTag(e, me) {
   const st = (e.kind === 'given' && !studioOf(e)) ? (e.assigned || '') : studioOf(e);
@@ -185,9 +173,9 @@ function upcoming7Html(ctx) {
 export const agendaSet = (events, me, team) => events.filter(e => live(e) && (attending(e, me, team) || pendingIn(e, me) || isTeam(e, me, team)));
 
 export function statItems(k, events, me, team) {
-  const t = today(), wk = ymd(new Date(Date.now() + 6 * 864e5)), ag = agendaSet(events, me, team);
+  const t = today(), [wm, wk] = weekRange(), ag = agendaSet(events, me, team);
   if (k === 'today') return [tr('today_events'), sortUp(ag.filter(e => e.date === t && phaseOf(e) !== 'hold'))];
-  if (k === 'week') return [tr('this_week'), sortUp(ag.filter(e => e.date && e.date >= t && e.date <= wk && phaseOf(e) !== 'hold'))];
+  if (k === 'week') return [tr('this_week'), sortUp(ag.filter(e => e.date && e.date >= wm && e.date <= wk && phaseOf(e) !== 'hold'))];
   if (k === 'cross') return [tr('cross_in'), sortUp(events.filter(e => isIn(e, me) && live(e) && phaseOf(e) !== 'hold' && isUp(e)))];
   return [tr('hold_dates'), sortUp(events.filter(e => live(e) && phaseOf(e) === 'hold' && isUp(e)))];
 }
@@ -237,7 +225,7 @@ function hisabHtml(ctx) {
 export function rDash(ctx) {
   const { events, studios, me, team, pastQ, latestUpdate, pendingUsers = [] } = ctx;
   const t = today(), agenda = agendaSet(events, me, team);
-  const wk = ymd(new Date(Date.now() + 6 * 864e5));
+  const [wm, wk] = weekRange();
   const inc = sortUp(events.filter(e => isIn(e, me) && live(e) && phaseOf(e) !== 'hold' && isUp(e)));
   const holds = sortUp(events.filter(e => live(e) && phaseOf(e) === 'hold' && isUp(e)));
   const pend = events.filter(e => pendingIn(e, me));
@@ -261,7 +249,7 @@ export function rDash(ctx) {
     ${todayHtml(ctx)}
     <div class="stats" style="margin-top:10px">
       ${stat(agenda.filter(e => e.date === t && phaseOf(e) !== 'hold').length, tr('today_events'), 'var(--primary)', 0, 'today')}
-      ${stat(agenda.filter(e => e.date && e.date >= t && e.date <= wk && phaseOf(e) !== 'hold').length, tr('this_week'), 'var(--ink)', 1, 'week')}
+      ${stat(agenda.filter(e => e.date && e.date >= wm && e.date <= wk && phaseOf(e) !== 'hold').length, tr('this_week'), 'var(--ink)', 1, 'week')}
       ${stat(inc.length, tr('cross_in'), 'var(--out)', 2, 'cross')}
       ${stat(holds.length, tr('hold_dates'), 'var(--warn)', 3, 'hold')}
     </div>

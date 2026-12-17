@@ -1,8 +1,6 @@
 /* Trial / Package (plan) ka hisab. Owner ka plan poori studio (team) par lagta hai. */
 import { ADMIN_EMAIL } from './i18n.js';
 
-export const TRIAL_DAYS = 7;
-export const YEAR_DAYS = 365;
 export const DAY = 86400000;
 export const WA_NUM = '923222058525';
 

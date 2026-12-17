@@ -1,6 +1,5 @@
 /* ================= Utilities, crisp line icons & UI primitives ================= */
 export const $ = s => document.querySelector(s);
-export const $$ = s => document.querySelectorAll(s);
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
@@ -112,3 +111,11 @@ export function haptic(type = 'light') {
 }
 
 export const mapUrl = v => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(v);
+
+/* Is hafte ki hadd: Monday se Sunday tak */
+export const weekRange = () => {
+  const d = new Date(); d.setHours(12, 0, 0, 0);
+  const back = (d.getDay() + 6) % 7;
+  const mon = new Date(d.getTime() - back * 864e5), sun = new Date(mon.getTime() + 6 * 864e5);
+  return [ymd(mon), ymd(sun)];
+};

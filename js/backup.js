@@ -34,7 +34,6 @@ export function setBackupId(email) {
   return true;
 }
 
-export const isAutoBackup = () => lsGet('me_auto_bk', '1') === '1';
 export const setAutoBackup = on => lsSet('me_auto_bk', on ? '1' : '0');
 
 export function buildBackupPayload(ctx) {

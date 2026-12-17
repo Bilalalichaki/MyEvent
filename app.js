@@ -215,7 +215,6 @@ function applyTheme() {
 if (mq && mq.addEventListener) mq.addEventListener('change', applyTheme);
 
 /* ================= Header & Render ================= */
-let rotI = 0;
 let lastSync = 0;
 function rotTick() {
   if (!ctx.me || ctx.view !== 'dash') return;
@@ -274,6 +273,8 @@ function render() {
   $('#view').innerHTML = h;
   if (ctx.view === 'dash' && countNext) { countNext = false; countUp(); }
   document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('on', b.dataset.v === ctx.view));
+  placeOrb(true);
+  requestAnimationFrame(() => placeOrb(false));
   setBar();
 }
 
@@ -473,7 +474,7 @@ async function saveForm() {
     const hires = FS.hires.filter(h => h.name || h.phone || h.fee || h.advance).map((h, i) => {
       const oldH = old ? hiresOf(old)[i] : null;
       return {
-        name: h.name, phone: h.phone, fee: num(h.fee),
+        name: h.name, phone: h.phone, type: h.type || '', fee: num(h.fee),
         advance: num(h.advance),
         paid: !!h.paid || (oldH ? !!oldH.paid : false)
       };
@@ -502,6 +503,8 @@ async function saveForm() {
       title,
       type: X ? '' : (programs[0] ? programs[0].name : ''),
       date, start: on('fFull') ? '' : g('fStart'), end: on('fFull') ? '' : g('fEnd'), venue: g('fVenue'),
+      groom: X ? (old ? old.groom || '' : '') : g('fGroom'),
+      bride: X ? (old ? old.bride || '' : '') : g('fBride'),
       client: X && !given ? (old && old.kind === 'received' ? old.client || '' : '') : client,
       clientPhone: X && !given ? (old && old.kind === 'received' ? old.clientPhone || '' : '') : clientPhone,
       kind,
@@ -1281,7 +1284,7 @@ document.addEventListener('click', async ev => {
     document.querySelectorAll('.ac-drop').forEach(d => d.classList.add('hidden'));
   }
   if (ev.target.closest('a[href]')) return;
-  const t = ev.target.closest('[data-act],[data-ans],[data-ph],[data-open],[data-nopen],[data-day],[data-nav],[data-v],[data-kind],[data-cf],[data-th],[data-accent],[data-pick],[data-kh],[data-acpick],[data-stat],[data-hap],[data-padd],[data-vfill],[data-xk],[data-rem],[data-accp],[data-sumaccp],[data-ktab],[data-dkt],[data-payadd],[data-paysave],[data-paydel],[data-qamt],[data-sharekh],[data-adddate],[data-wa],[data-bulk],[data-bdir],[data-qbulk],[data-remadd],[data-lang],[data-setlang],[data-appr]');
+  const t = ev.target.closest('[data-act],[data-ans],[data-ph],[data-open],[data-nopen],[data-day],[data-nav],[data-v],[data-kind],[data-cf],[data-th],[data-accent],[data-pick],[data-kh],[data-acpick],[data-stat],[data-hap],[data-padd],[data-vfill],[data-xk],[data-rem],[data-accp],[data-sumaccp],[data-ktab],[data-dkt],[data-payadd],[data-paysave],[data-paydel],[data-qamt],[data-sharekh],[data-adddate],[data-wa],[data-bulk],[data-bdir],[data-qbulk],[data-remadd],[data-lang],[data-setlang],[data-appr],[data-htype]');
   if (!t) return;
   const d = t.dataset;
 
@@ -1372,9 +1375,10 @@ document.addEventListener('click', async ev => {
     resetSchedSig(); queueSync(() => ctx);
     return;
   }
+  if (d.htype) { readHires(); const h = FS.hires[+d.i]; if (h) h.type = h.type === d.htype ? '' : d.htype; return drawHires(ctx); }
   if (d.act === 'addprog') return addProg($('#fProgIn')?.value || '');
   if (d.act === 'rmprog') { readProgs(); FS.programs.splice(+d.i, 1); return drawProgs(); }
-  if (d.act === 'addhire') { readHires(); FS.hires.push({ name: '', phone: '', fee: 0, advance: 0, paid: false }); drawHires(ctx); const x = $('#hn' + (FS.hires.length - 1)); if (x) x.focus(); return; }
+  if (d.act === 'addhire') { readHires(); FS.hires.push({ name: '', phone: '', type: '', fee: 0, advance: 0, paid: false }); drawHires(ctx); const x = $('#hn' + (FS.hires.length - 1)); if (x) x.focus(); return; }
   if (d.act === 'rmhire') { readHires(); FS.hires.splice(+d.i, 1); return drawHires(ctx); }
   if (d.act === 'pastask') return showPast(ctx);
   if (d.act === 'trash') return showTrash(ctx);
@@ -1791,6 +1795,20 @@ function planExpiredNow() {
   const snap = jget('me_plan_' + ctx.me.email, null);
   return !!(snap && planInfo(snap).state === 'expired');
 }
+
+function placeOrb(anim) {
+  const nav = document.querySelector('.nav'); if (!nav) return;
+  const on = nav.querySelector('button.on'), orb = nav.querySelector('.orb');
+  if (!on || !orb || !nav.offsetWidth) return;
+  const pill = on.querySelector('.pill');
+  if (orb.dataset.v !== on.dataset.v && pill && pill.querySelector('svg')) {
+    const first = !orb.dataset.v;
+    orb.innerHTML = pill.innerHTML; orb.dataset.v = on.dataset.v;
+    if (anim && !first) { orb.classList.remove('go'); void orb.offsetWidth; orb.classList.add('go'); }
+  }
+  nav.style.setProperty('--nx', (on.offsetLeft + on.offsetWidth / 2) + 'px');
+}
+window.addEventListener('resize', () => placeOrb(false));
 
 function showLoader(on) {
   const l = $('#ldr'); if (!l) return;

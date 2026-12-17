@@ -1,3 +1,11 @@
+## MyEvent 3.9
+- Is hafte ka hisab Monday se Sunday
+- Form mein Dulha / Dulhan ka naam
+- Hire mein Photo / Video / Drone ki qisam
+- Naya Notch Dock navigation animation ke saath
+- Reminder mein sirf aaj ka event, dulha dulhan, waqt, jagah aur Google Map link
+- Bekar code aur purane features ka safaya
+
 ## MyEvent 3.8
 - Naya account: 7 din free trial ya 1 saal ka package (Purchase)
 - Trial/package khatam hone par poori team ki app ruk jati hai; admin "1 Saal Allow" se dobara chalu

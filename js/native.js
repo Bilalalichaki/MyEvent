@@ -6,12 +6,6 @@ export const RELEASES = `https://github.com/${REPO}/releases/latest`;
 export const APK_URL = `https://github.com/${REPO}/releases/latest/download/MyEvent.apk`;
 export const PUSH_URL = 'https://myevent-push.bilalalichaki.workers.dev/';
 
-export const REM_PRE = [
-  [0, 'Event ke waqt'], [10, '10 min pehle'], [30, '30 min pehle'],
-  [60, '1 ghanta pehle'], [120, '2 ghante pehle'], [180, '3 ghante pehle'],
-  [720, '12 ghante pehle'], [1440, '1 din pehle'], [2880, '2 din pehle'], [10080, '1 hafta pehle']
-];
-
 export const remList = () => {
   try {
     const a = JSON.parse(lsGet('me_rem', ''));
@@ -243,16 +237,6 @@ export async function initNative(store, getMe, { onInviteAction, onOpenNotifs, g
   }
   await pushSetup(store, getMe, onOpenNotifs);
   setTimeout(() => batteryAsk(false), 6000);
-}
-
-export function notifDiagnostics() {
-  const tok = lsGet('me_fcm', '');
-  return {
-    fcmReady: !!tok && lsGet('me_push_ok') === '1',
-    fcmSavedFor: lsGet('me_fcm_saved', ''),
-    lastPush: lsGet('me_last_push', ''),
-    err: lsGet('me_push_err', '')
-  };
 }
 
 export async function batteryAsk(force) {

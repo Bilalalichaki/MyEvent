@@ -16,7 +16,7 @@ import {
   ACCP, KROLE, acct, formatKhataStatement, khataData, partySuggestions,
   recentVenues, sixMonthSeries, ymOf
 } from './ledger.js';
-import { latestUpdate, notifDiagnostics, remLbl, remList } from './native.js';
+import { latestUpdate, remLbl, remList } from './native.js';
 import { empty, evItem, sec } from './views.js';
 import { attachPw } from './secure.js';
 
@@ -213,6 +213,8 @@ export const hireHtml = () => FS.hires.map((h, i) => `<div class="hire pop">
   </div>
   <button type="button" class="btn-tonal pick" data-pick="hn${i}|hp${i}||hh${i}">${ic('person', 's')}Phone Contacts se chunein</button>
   <p class="hint" id="hh${i}"></p>
+  <div class="sub" style="margin:2px 0 4px">Kaam ki qisam</div>
+  <div class="seg htype">${HIRE_TYPES.map(([k, l]) => `<button type="button" data-htype="${k}" data-i="${i}" class="${h.type === k ? 'on' : ''}">${l}</button>`).join('')}</div>
   <p class="hint warnh hidden" id="hclash${i}"></p>
   <div class="two">
     ${fld('hf' + i, 'Agreed Rate / Fee (Rs)', h.fee || '', 'inputmode="numeric" placeholder="0"')}
@@ -221,12 +223,16 @@ export const hireHtml = () => FS.hires.map((h, i) => `<div class="hire pop">
   ${ckb(`id="hd${i}"`, 'Poori payment de di (Clear)', h.paid)}
 </div>`).join('') || '<p class="hint">Studio ne event diya aur aap busy hain? Jis ko aage bheja uska naam aur fee yahan likhein. Studio se milna aur is banday ko dena, dono khate alag alag ban jayenge.</p>';
 
+export const HIRE_TYPES = [['photo', 'Photo'], ['video', 'Video'], ['drone', 'Drone']];
+export const hireTypeLbl = k => (HIRE_TYPES.find(x => x[0] === k) || ['', ''])[1];
+
 export function readHires() {
   FS.hires = FS.hires.map((h, i) => ({
     name: val('hn' + i, h.name),
     phone: val('hp' + i, h.phone),
     fee: num(val('hf' + i, h.fee)),
     advance: num(val('ha' + i, h.advance)),
+    type: h.type || '',
     paid: $('#hd' + i) ? $('#hd' + i).checked : !!h.paid
   }));
 }
@@ -300,13 +306,14 @@ export function showBlock(e, ctx, presetDate = '') {
 }
 
 export function waReminder(e, nm) {
-  const hire = hiresOf(e).map(h => h.name).filter(Boolean)[0];
-  const lines = [`Assalam o Alaikum${nm ? ' ' + nm : ''},`, 'Event ki yaad dehani:'];
-  if (e.date) lines.push('Tareekh: ' + fmtDate(e.date));
+  const isToday = e.date === today();
+  const what = (e.programs || []).map(p => p.name).filter(Boolean).join(' + ') || e.type || titleOf(e);
+  const lines = [`Assalam o Alaikum${nm ? ' ' + nm : ''},`, (isToday ? 'Aaj ka event: ' : 'Event: ') + what];
+  if (!isToday && e.date) lines.push('Tareekh: ' + fmtDate(e.date));
+  if (e.groom) lines.push('Dulha: ' + e.groom);
+  if (e.bride) lines.push('Dulhan: ' + e.bride);
   lines.push('Waqt: ' + (e.start ? t12(e.start) + (e.end ? ' – ' + t12(e.end) : '') : 'Poora din'));
   if (e.venue) { lines.push('Jagah: ' + e.venue); lines.push('Map: ' + mapUrl(e.venue)); }
-  if (hire && !nm) lines.push('Crew: ' + hire);
-  lines.push('Barae meharbani waqt par pohnchein. Shukriya.');
   return lines.join('\n');
 }
 
@@ -368,7 +375,7 @@ export function showDetail(e, ctx) {
   const row = (l, v) => v ? `<div class="drow"><span>${l}</span><b>${v}</b></div>` : '';
   const pg = (e.programs || []).map(p => `<div class="drow"><span>${esc(p.name)}</span><b>${[p.photo && 'Photo', p.video && 'Video', p.drone && 'Drone', p.male && 'Male', p.female && 'Female'].filter(Boolean).join(' · ') || '-'}</b></div>`).join('');
   const sv = e.kind !== 'personal' ? svcOf(e).join(' · ') : '';
-  const hs = hiresOf(e).map((h, i) => `${esc(h.name)} (${rs(h.fee)} · Baqi ${rs(hireDue(e, i, h))})`).join('<br>');
+  const hs = hiresOf(e).map((h, i) => `${esc(h.name)}${h.type ? ' · ' + hireTypeLbl(h.type) : ''} (${rs(h.fee)} · Baqi ${rs(hireDue(e, i, h))})`).join('<br>');
 
   let moneyRows = '';
   if (e.kind === 'given') {
@@ -401,6 +408,7 @@ export function showDetail(e, ctx) {
         ${row('Waqt', e.start ? t12(e.start) + (e.end ? ' – ' + t12(e.end) : '') : '')}
         ${row('Jagah', esc(e.venue || ''))}
         ${row('Client', esc((e.client || '') + (e.clientPhone ? ' ' + e.clientPhone : '')))}
+        ${row('Dulha', esc(e.groom || ''))}${row('Dulhan', esc(e.bride || ''))}
         ${pg}${row('Services', sv)}${moneyRows}${row('Crew / Hires', hs)}${row('Notes', esc(e.notes || ''))}
       </div>
       ${incoming ? `<label class="ck pay"><input type="checkbox" data-paidin="1" ${isPaid(e, ctx.me, ctx.team) ? 'checked' : ''} ${payOK(e) ? '' : 'disabled'}><span>Payment mil gayi${payOK(e) ? '' : ' (event ke baad)'}</span></label>` : ''}
@@ -436,6 +444,7 @@ export function showForm(e, kind, ctx, presetDate = '') {
         ${fld('fClient', 'Client ka naam (likhte hi search hoga)', v('client'), 'placeholder="Maslan: Ali & Sara" autocomplete="off" data-acinput="fClient"')}
         <div class="ac-drop hidden" data-ac="fClient" data-pid="fClientNo" data-role="client"></div>
       </div>
+      <div class="two">${fld('fGroom', 'Dulha ka naam (agar pata ho)', v('groom'), 'placeholder="Dulha" autocomplete="off"')}${fld('fBride', 'Dulhan ka naam (agar pata ho)', v('bride'), 'placeholder="Dulhan" autocomplete="off"')}</div>
       <div class="sub">Kya kya programs hain?</div>
       <div id="progs">${progHtml()}</div>
       <div class="progadd"><input id="fProgIn" placeholder="Program likhein: Nikah, Mehndi..." autocomplete="off"><button type="button" class="btn-s fill" data-act="addprog">Add</button></div>
@@ -946,7 +955,6 @@ export function showSettings(ctx, page) {
   const lang = getLang();
   const isAdmin = ctx.me.email === ADMIN_EMAIL;
   const trashCount = ctx.trash.filter(e => canDelete(e, ctx.me, ctx.team)).length;
-  const nd = notifDiagnostics();
   const own = isOwner(ctx.me);
   const PAGES = [
     ['acc', 'Account Information', 'users'],

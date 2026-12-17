@@ -27,6 +27,7 @@ export const norm = e => {
   hires: hiresOf(e).map(h => ({
     name: h.name || '',
     phone: h.phone || '',
+    type: ['photo', 'video', 'drone'].includes(h.type) ? h.type : '',
     fee: Number(h.fee) || 0,
     advance: Number(h.advance) || 0,
     paid: !!h.paid
@@ -35,6 +36,8 @@ export const norm = e => {
   services: e.services || {},
   gender: e.gender || {},
   clientPhone: e.clientPhone || '',
+  groom: e.groom || '',
+  bride: e.bride || '',
   happened: e.happened === true || !!e.paid,
   deletedAt: e.deletedAt || ''
   };
@@ -143,7 +146,6 @@ export function hireDue(e, idx, h) {
 
 export const got = (e, me, team = []) => incomeGot(e, me, team);
 export const due = (e, me, team = []) => incomeDue(e, me, team);
-export const isPastDue = e => !e.date || e.date < today();
 
 export const isUp = e => !e.date || e.date >= today();
 export const key = e => e.date ? e.date + ' ' + (e.start || '00:00') : '9999';
@@ -156,7 +158,7 @@ export const split = l => ({
 });
 
 export const hay = e => [
-  e.title, e.type, e.venue, e.client, e.clientPhone, e.assigned, e.assignedPhone,
+  e.title, e.type, e.venue, e.client, e.clientPhone, e.groom, e.bride, e.assigned, e.assignedPhone,
   e.fromName, e.fromContact, e.ownerName, e.studio,
   (e.programs || []).map(p => p.name).join(' '),
   hiresOf(e).map(h => h.name + ' ' + (h.phone || '')).join(' ')
