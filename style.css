@@ -836,7 +836,7 @@ button.chip{border:1px solid color-mix(in srgb,var(--primary) 25%,transparent);f
 .auth .lang-pill button{color:#9fc4c0}
 .auth .lang-pill button.on{background:#3ddcc4;color:#04201c}
 .auth .auth-card{
-  position:relative;padding:20px 18px 18px;border-radius:26px;overflow:hidden;
+  position:relative;padding:20px 18px 18px;border-radius:26px;overflow:visible;
   background:linear-gradient(160deg,rgba(255,255,255,.10),rgba(255,255,255,.04));
   border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(26px) saturate(1.2);-webkit-backdrop-filter:blur(26px) saturate(1.2);
   box-shadow:0 24px 60px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.12)
@@ -866,11 +866,11 @@ button.chip{border:1px solid color-mix(in srgb,var(--primary) 25%,transparent);f
 .pwfx.focus{border-color:#3ddcc4;box-shadow:0 0 0 3px rgba(61,220,196,.18)}
 .pwfx .pwsvg{position:absolute;inset:0;width:100%;height:100%;overflow:hidden;border-radius:12px;pointer-events:none}
 .pwfx .wire{fill:none;stroke-width:1.6;stroke-linecap:round;transition:stroke .3s;opacity:.9}
-.pwfx .pwdots{position:absolute;inset:0;pointer-events:none}
+.pwfx .pwdots{position:absolute;inset:0;pointer-events:none;z-index:30}
 .pwfx .d{position:absolute;width:8.4px;height:8.4px;border-radius:50%;background:#fff;box-shadow:0 0 0 1.5px rgba(2,14,18,.5)}
 .pwfx .d.in{animation:pwdrop .34s cubic-bezier(.3,1.6,.5,1) both}
 .pwfx .d.out{opacity:0;transform:scale(.3);transition:opacity .16s,transform .16s}
-.pwfx .d.fly{animation:pwfly .7s cubic-bezier(.2,.7,.3,1) forwards;background:#ff7a72}
+.pwfx .d.fly{animation:pwfly .95s cubic-bezier(.15,.7,.3,1) forwards;width:11px;height:11px;z-index:30}
 .pwfx .pwcr{position:absolute;width:1.6px;height:18px;background:#fff;border-radius:1px;opacity:0;pointer-events:none}
 .pwfx.focus .pwcr{opacity:1;animation:pwblink 1s steps(1) infinite}
 .pwfx input{position:absolute;inset:0;width:100%;height:100%;background:transparent!important;border:0!important;box-shadow:none!important;color:transparent;caret-color:transparent;padding:0 46px 0 14px;letter-spacing:2px}
@@ -882,16 +882,28 @@ button.chip{border:1px solid color-mix(in srgb,var(--primary) 25%,transparent);f
 .pwhint{min-height:18px;margin:6px 3px 0;font-size:12.5px;color:#8db5b1;transition:color .2s}
 .pwhint.bad{color:#ff8a82}.pwhint.mid{color:#f5c15c}.pwhint.ok{color:#5be39a}
 @keyframes pwdrop{0%{transform:translateY(-16px) scale(.2);opacity:0}100%{transform:none;opacity:1}}
-@keyframes pwfly{0%{transform:translate(0,0) scale(1);opacity:1}100%{transform:translate(var(--dx),var(--dy)) scale(.5);opacity:0}}
+@keyframes pwfly{0%{transform:translate(0,0) scale(1);opacity:1}70%{opacity:1}100%{transform:translate(var(--dx),var(--dy)) scale(.7);opacity:0}}
 @keyframes pwblink{50%{opacity:0}}
 @keyframes pwshake{0%,100%{transform:none}20%{transform:translateX(-6px)}40%{transform:translateX(6px)}60%{transform:translateX(-4px)}80%{transform:translateX(3px)}}
 
-/* busy: green ring */
-.ac-busy{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:linear-gradient(160deg,rgba(6,28,34,.95),rgba(4,20,26,.97));z-index:5;border-radius:26px}
+/* busy: ring, phir right tick */
+.ac-busy{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:linear-gradient(160deg,rgba(6,28,34,.96),rgba(4,20,26,.98));z-index:5;border-radius:26px}
 .auth-card.busy .ac-busy{display:flex;animation:ldrin .25s both}
-.ac-busy .ring{width:84px;height:84px;animation:ringspin 1.1s linear infinite}
-.ac-busy .ring circle{fill:none;stroke:#2fd27a;stroke-width:3.5;stroke-linecap:round;stroke-dasharray:80 108}
-.ac-busy span{font-size:14px;font-weight:600;color:#d6f3ee}
-.auth-card.busy .ac-busy .ring circle{filter:drop-shadow(0 0 6px rgba(47,210,122,.6))}
+.ac-busy .rg{width:112px;height:112px;overflow:visible}
+.ac-busy .r0{fill:rgba(47,210,122,0);stroke:#2fd27a;stroke-width:3;opacity:.25;transition:opacity .3s,fill .4s}
+.ac-busy .r1{fill:none;stroke:#2fd27a;stroke-width:3.5;stroke-linecap:round;stroke-dasharray:70 207;transform-origin:50px 50px;animation:ringspin 1.1s linear infinite;transition:stroke-dasharray .45s}
+.ac-busy .dts{fill:#fff;transform-origin:50px 50px;animation:ringspin 1.4s linear infinite;transition:opacity .25s}
+.ac-busy .tick{fill:none;stroke:#fff;stroke-width:5.5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:62;stroke-dashoffset:62}
+.auth-card.ok .r1{animation:none;stroke-dasharray:276 0;filter:drop-shadow(0 0 7px rgba(47,210,122,.7))}
+.auth-card.ok .r0{opacity:1;fill:rgba(47,210,122,.10)}
+.auth-card.ok .dts{opacity:0;animation:none}
+.auth-card.ok .tick{animation:tickdraw .45s .2s cubic-bezier(.4,0,.2,1) forwards}
+.ac-busy span{font-size:14.5px;font-weight:600;color:#d6f3ee}
+@keyframes tickdraw{to{stroke-dashoffset:0}}
 @keyframes ringspin{to{transform:rotate(360deg)}}
 @keyframes ldrin{from{opacity:0}to{opacity:1}}
+
+.auth-glow .tile{position:absolute;bottom:-30px;width:46%;height:230px;border-radius:22px;opacity:.55;background:linear-gradient(160deg,#1d6fb8,#0c3d66);filter:none}
+.auth-glow .tile:nth-of-type(4){left:-6%}.auth-glow .tile:nth-of-type(5){right:-6%;background:linear-gradient(160deg,#16a39a,#0c4a4e)}
+.auth .gate-email{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);color:#cfeee8}
+.auth-card .ac-busy{z-index:60}

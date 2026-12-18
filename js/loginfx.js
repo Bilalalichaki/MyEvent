@@ -82,8 +82,8 @@ export function attachWire(input, getMode) {
     /* kamzor password: dots udd kar bahar */
     throwOut(msg) {
       [...layer.children].forEach(d => {
-        d.classList.remove('in'); d.style.setProperty('--dx', ((Math.random() - 0.5) * 260) + 'px'); d.style.setProperty('--dy', (-30 - Math.random() * 120) + 'px');
-        d.classList.add('fly'); setTimeout(() => d.remove(), 750);
+        d.classList.remove('in'); d.style.setProperty('--dx', ((Math.random() - 0.5) * 520) + 'px'); d.style.setProperty('--dy', ((Math.random() - 0.5) * 560) + 'px');
+        d.classList.add('fly'); setTimeout(() => d.remove(), 1000);
       });
       input.value = '';
       setTimeout(() => { state(); place(); if (msg) { hint.textContent = msg; hint.className = 'pwhint bad'; } }, 60);

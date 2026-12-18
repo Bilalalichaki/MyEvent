@@ -1714,7 +1714,7 @@ const pwFx = attachWire($('#aPass'), () => authMode);
 function authBusy(on, txt) {
   const c = $('#authCard'); if (!c) return;
   if (txt) $('#busyTxt').textContent = txt;
-  c.classList.toggle('busy', !!on);
+  c.classList.toggle('busy', !!on); if (!on) c.classList.remove('ok');
 }
 let uhT = 0;
 function userHint(inpId, hintId) {
@@ -1820,7 +1820,7 @@ function placeOrb(anim) {
 window.addEventListener('resize', () => placeOrb(false));
 
 function showLoader(on) {
-  if (!on) { try { $('#authCard').classList.remove('busy'); } catch { /* ignore */ } }
+  if (!on) { try { $('#authCard').classList.remove('busy', 'ok'); } catch { /* ignore */ } }
   const l = $('#ldr'); if (!l) return;
   if (on) { l.classList.remove('hidden', 'out'); clearTimeout(showLoader.t); showLoader.t = setTimeout(() => showLoader(false), 20000); }
   else { clearTimeout(showLoader.t); if (!l.classList.contains('hidden')) { l.classList.add('out'); setTimeout(() => l.classList.add('hidden'), 260); } }
@@ -2082,6 +2082,12 @@ function connect(u) {
 }
 
 async function onUser(u) {
+  const ac = $('#authCard');
+  if (u && ac && ac.classList.contains('busy')) {
+    $('#busyTxt').textContent = authMode === 'up' ? 'Account ban gaya' : 'Login ho gaya';
+    ac.classList.add('ok');
+    await new Promise(r => setTimeout(r, 1200));
+  }
   if (u && u.google && ctx.store && ctx.store.getProfile && !lsGet('me_gok_' + u.email, '')) {
     try {
       const p = await ctx.store.getProfile(u.email);
