@@ -947,6 +947,9 @@ export const THEMES = [
   ['mono', 'Mono Contrast', '#18181b']
 ];
 
+const WAI = (n = 18) => `<svg class="i s" viewBox="0 0 24 24" width="${n}" height="${n}" fill="currentColor" aria-hidden="true"><path d="M20.5 3.5A11.8 11.8 0 0 0 .1 11.9c0 2.1.6 4.1 1.6 5.9L0 24l6.4-1.7a11.9 11.9 0 0 0 5.6 1.4h0A11.9 11.9 0 0 0 20.5 3.5zM12 21.7h0a9.8 9.8 0 0 1-5-1.4l-.4-.2-3.8 1 1-3.7-.2-.4A9.8 9.8 0 1 1 12 21.7zm5.4-7.3c-.3-.1-1.7-.9-2-1s-.5-.1-.7.1-.8 1-1 1.2-.4.2-.6.1a8 8 0 0 1-4-3.5c-.3-.5.3-.5.9-1.6.1-.2 0-.4 0-.5l-.9-2.2c-.2-.6-.5-.5-.7-.5h-.6a1.2 1.2 0 0 0-.9.4 3.7 3.7 0 0 0-1.1 2.7 6.4 6.4 0 0 0 1.4 3.4 14.7 14.7 0 0 0 5.6 4.9c2.1.9 2.9 1 4 .8a3.4 3.4 0 0 0 2.2-1.6 2.7 2.7 0 0 0 .2-1.6c-.1-.1-.3-.2-.6-.3z"/></svg>`;
+const LOCKI = '<svg class="i s" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+
 export function showSettings(ctx, page) {
   if (page !== undefined) ctx.setPage = page;
   page = ctx.setPage || '';
@@ -955,13 +958,15 @@ export function showSettings(ctx, page) {
   const isAdmin = ctx.me.email === ADMIN_EMAIL;
   const trashCount = ctx.trash.filter(e => canDelete(e, ctx.me, ctx.team)).length;
   const own = isOwner(ctx.me);
+  const trialLock = !!(ctx.plan && ctx.plan.state === 'trial');
   const PAGES = [
     ['acc', 'Account Information', 'users'],
     ['not', 'Notification', 'bell'],
     ['thm', 'Themes', 'camera'],
     ...(own ? [['drv', 'Google Drive Backup', 'download']] : []),
     ['lng', 'Language', 'chat'],
-    ['abt', 'About, GitHub aur WhatsApp', 'aperture']
+    ['abt', 'About aur GitHub', 'aperture'],
+    ['cnt', 'Contact Us', 'wa']
   ];
   const PT = Object.fromEntries(PAGES.map(x => [x[0], x[1]]));
   const head = page
@@ -977,7 +982,7 @@ export function showSettings(ctx, page) {
           <div class="muted">${esc(ctx.me.email)}</div>
         </div>
       </div>
-      <div class="setmenu">${PAGES.map(([k, l, i]) => `<button type="button" class="setrow" data-act="setpage" data-pg="${k}"><span>${ic(i, 's')}${l}</span><em>›</em></button>`).join('')}</div>
+      <div class="setmenu">${PAGES.map(([k, l, i]) => `<button type="button" class="setrow" data-act="${k === 'cnt' ? 'openwa' : 'setpage'}" data-pg="${k}"><span>${i === 'wa' ? WAI() : ic(i, 's')}${l}${k === 'drv' && trialLock ? '<b class="lockt">' + LOCKI + 'Purchase</b>' : ''}</span><em>›</em></button>`).join('')}</div>
       <button class="btn-del" data-act="logout">${tr('logout')}</button>
       <div class="brandft"><div class="bf-mark">${ic('aperture')}</div><b>BilDevTech</b><small>Bilal Developer Tech</small><small>&copy; 2026 BilDevTech&reg; &middot; Sab haqooq mehfooz</small><small class="bf-v">MyEvent Studio Pro 3.8 &middot; Build ${window.APP_BUILD || 0}${ctx.store && ctx.store.mode === 'demo' ? ' &middot; Demo' : ''}</small></div>`;
   } else if (page === 'acc') {
@@ -1034,7 +1039,11 @@ export function showSettings(ctx, page) {
       <button class="btn-tonal" style="margin-top:10px" data-act="bgpick">Background Picture lagayein</button>
 `;
   } else if (page === 'drv') {
-    body = `
+    body = trialLock ? `
+      ${sec('Google Drive Backup')}
+      <div class="lockcard"><div class="lk-ic">${LOCKI}</div><b>Purchase plan mein milta hai</b><p>Free trial mein Google Drive backup band hai. 1 saal ka package lene par ye khul jata hai.</p></div>
+      <button class="gbtn" data-act="locked" style="opacity:.55">Google se Connect Karein</button>
+      <button class="btn wabtn" data-act="buyplan" style="display:flex;align-items:center;justify-content:center;gap:8px;height:50px;margin-top:12px">${WAI(20)}Purchase</button>` : `
       ${isOwner(ctx.me) ? `${sec('Google Drive Backup')}
       ${(() => { const ds = driveStatus(ctx.me); return `<div class="dcard" style="margin-top:4px"><div class="drow"><span>Google Drive</span><b style="color:${ds.email ? 'var(--ok)' : 'var(--warn)'}">${ds.email ? 'Connected' : 'Connect nahi'}</b></div>${ds.email ? `<div class="drow"><span>Account</span><b>${esc(ds.email)}</b></div>` : ''}${ds.last ? `<div class="drow"><span>Aakhri Drive Backup</span><b>${fmtStamp(ds.last)}</b></div>` : ''}${ds.err ? `<div class="drow"><span>Masla</span><b style="color:var(--bad)">${esc(ds.err)}</b></div>` : ''}<div class="drow"><span>Records</span><b>${(ctx.allEv || []).length} events · ${(ctx.studios || []).length} contacts</b></div></div>
       <p class="hint">Event, crossing ya date add/edit karte hi backup aap ke chune hue Google account ke Drive mein khud save ho jata hai. Sirf studio owner ko ye dikhta hai.</p>
@@ -1064,7 +1073,7 @@ export function showSettings(ctx, page) {
       </div>
       <div class="about-links">
         <button type="button" class="btn-tonal" data-act="opengh" style="display:flex;align-items:center;justify-content:center;gap:8px"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M12 .5A11.5 11.5 0 0 0 .5 12c0 5.1 3.3 9.4 7.9 10.9.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.4-3.9-1.4-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.2c0 .3.2.7.8.6A11.5 11.5 0 0 0 23.5 12 11.5 11.5 0 0 0 12 .5z"/></svg> GitHub</button>
-        <button type="button" class="btn" data-act="openwa" style="display:flex;align-items:center;justify-content:center;gap:8px;height:50px;margin-top:8px"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M20.5 3.5A11.8 11.8 0 0 0 .1 11.9c0 2.1.6 4.1 1.6 5.9L0 24l6.4-1.7a11.9 11.9 0 0 0 5.6 1.4h0A11.9 11.9 0 0 0 20.5 3.5zM12 21.7h0a9.8 9.8 0 0 1-5-1.4l-.4-.2-3.8 1 1-3.7-.2-.4A9.8 9.8 0 1 1 12 21.7zm5.4-7.3c-.3-.1-1.7-.9-2-1s-.5-.1-.7.1-.8 1-1 1.2-.4.2-.6.1a8 8 0 0 1-4-3.5c-.3-.5.3-.5.9-1.6.1-.2 0-.4 0-.5l-.9-2.2c-.2-.6-.5-.5-.7-.5h-.6a1.2 1.2 0 0 0-.9.4 3.7 3.7 0 0 0-1.1 2.7 6.4 6.4 0 0 0 1.4 3.4 14.7 14.7 0 0 0 5.6 4.9c2.1.9 2.9 1 4 .8a3.4 3.4 0 0 0 2.2-1.6 2.7 2.7 0 0 0 .2-1.6c-.1-.1-.3-.2-.6-.3z"/></svg> WhatsApp par rabta karein</button>
+        <button type="button" class="btn wabtn" data-act="openwa" style="display:flex;align-items:center;justify-content:center;gap:8px;height:50px;margin-top:8px"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M20.5 3.5A11.8 11.8 0 0 0 .1 11.9c0 2.1.6 4.1 1.6 5.9L0 24l6.4-1.7a11.9 11.9 0 0 0 5.6 1.4h0A11.9 11.9 0 0 0 20.5 3.5zM12 21.7h0a9.8 9.8 0 0 1-5-1.4l-.4-.2-3.8 1 1-3.7-.2-.4A9.8 9.8 0 1 1 12 21.7zm5.4-7.3c-.3-.1-1.7-.9-2-1s-.5-.1-.7.1-.8 1-1 1.2-.4.2-.6.1a8 8 0 0 1-4-3.5c-.3-.5.3-.5.9-1.6.1-.2 0-.4 0-.5l-.9-2.2c-.2-.6-.5-.5-.7-.5h-.6a1.2 1.2 0 0 0-.9.4 3.7 3.7 0 0 0-1.1 2.7 6.4 6.4 0 0 0 1.4 3.4 14.7 14.7 0 0 0 5.6 4.9c2.1.9 2.9 1 4 .8a3.4 3.4 0 0 0 2.2-1.6 2.7 2.7 0 0 0 .2-1.6c-.1-.1-.3-.2-.6-.3z"/></svg> WhatsApp par rabta karein</button>
       </div>
       <div id="updHead">${sec('App Updates')}</div>
       ${latestUpdate ? `<button class="btn" data-act="updshow" style="margin-bottom:8px">Update Download Karo (Build ${latestUpdate.n})</button>` : ''}

@@ -1437,6 +1437,7 @@ document.addEventListener('click', async ev => {
     });
     return;
   }
+  if (d.act === 'locked' || ((d.act === 'drvconnect' || d.act === 'drvnow' || d.act === 'drvrestore') && ctx.plan && ctx.plan.state === 'trial')) return toast('Purchase ke baghair ye nahi chalega');
   if (d.act === 'drvconnect') { if (await driveConnect(ctx)) { try { ctx.store.saveProfile({ email: ctx.me.email, name: ctx.me.name, driveEmail: driveEmail(ctx.me) }).catch(() => {}); } catch { /* ignore */ } showSettings(ctx); } return; }
   if (d.act === 'drvrestore') { await driveRestoreFlow(false); return; }
   if (d.act === 'drvnow') { await driveSync(ctx, false); showSettings(ctx); return; }
@@ -1854,17 +1855,17 @@ function showGate(status) {
   const nm = ctx.me ? ctx.me.name : '', em = ctx.me ? ctx.me.email : '', st = ctx.me ? ctx.me.studio : '';
   let title, msg, buy = '', text = '', trial = false;
   if (status === 'rejected') {
-    title = tr('rejected_title'); msg = tr('rejected_msg'); buy = 'WhatsApp par rabta karein';
+    title = tr('rejected_title'); msg = tr('rejected_msg'); buy = 'Contact Us';
     text = `Assalamualaikum, mene MyEvent app par account banaya hai. Naam: ${nm}, Email: ${em}.`;
   } else if (status === 'expired') {
     title = member ? 'Studio ka plan khatam' : 'Aap ka plan khatam ho gaya';
     msg = member ? 'Aap ki studio ke owner ka plan khatam ho gaya hai. App dobara chalane ke liye owner se rabta karein.' : 'Trial ya package ki muddat poori ho gayi hai. App dobara chalane ke liye 1 saal ka package lein. Team ke sab members ke liye ek hi package kaafi hai.';
-    buy = member ? '' : 'Package ke liye WhatsApp karein';
+    buy = member ? '' : 'Purchase';
     text = `Assalamualaikum, mera MyEvent ka plan khatam ho gaya hai, 1 saal ka package lena hai. Naam: ${nm}, Studio: ${st}, Email: ${em}.`;
   } else {
     title = 'Aap ka account tayar hai';
     msg = 'Pehle 7 din ka free trial chala kar dekhein, ya seedha 1 saal ka package lein.';
-    buy = 'Purchase (1 Saal) · WhatsApp'; trial = true;
+    buy = 'Purchase'; trial = true;
     text = `Assalamualaikum, mujhe MyEvent ka 1 saal ka package lena hai. Naam: ${nm}, Studio: ${st}, Email: ${em}.`;
   }
   $('#gateTitle').textContent = title;
@@ -1872,10 +1873,11 @@ function showGate(status) {
   $('#gateEmail').textContent = ctx.me ? `${nm} · ${em}` : '';
   const tb = $('#btnTrial'); if (tb) { tb.classList.toggle('hidden', !trial); tb.disabled = false; tb.textContent = '7 Din Free Trial Shuru Karein'; }
   const wa = $('#gateWa');
-  if (wa) { wa.classList.toggle('hidden', !buy); wa.textContent = buy; wa.onclick = ev => { ev.preventDefault(); openWA(text); }; }
+  if (wa) { wa.classList.toggle('hidden', !buy); wa.innerHTML = WA_SVG + '<span>' + buy + '</span>'; wa.onclick = ev => { ev.preventDefault(); openWA(text); }; }
   $('#btnGateRefresh').textContent = trial ? 'Status Check Karein' : 'Plan Check Karein';
 }
 
+const WA_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M20.5 3.5A11.8 11.8 0 0 0 .1 11.9c0 2.1.6 4.1 1.6 5.9L0 24l6.4-1.7a11.9 11.9 0 0 0 5.6 1.4h0A11.9 11.9 0 0 0 20.5 3.5zM12 21.7h0a9.8 9.8 0 0 1-5-1.4l-.4-.2-3.8 1 1-3.7-.2-.4A9.8 9.8 0 1 1 12 21.7zm5.4-7.3c-.3-.1-1.7-.9-2-1s-.5-.1-.7.1-.8 1-1 1.2-.4.2-.6.1a8 8 0 0 1-4-3.5c-.3-.5.3-.5.9-1.6.1-.2 0-.4 0-.5l-.9-2.2c-.2-.6-.5-.5-.7-.5h-.6a1.2 1.2 0 0 0-.9.4 3.7 3.7 0 0 0-1.1 2.7 6.4 6.4 0 0 0 1.4 3.4 14.7 14.7 0 0 0 5.6 4.9c2.1.9 2.9 1 4 .8a3.4 3.4 0 0 0 2.2-1.6 2.7 2.7 0 0 0 .2-1.6c-.1-.1-.3-.2-.6-.3z"/></svg>';
 function enterWorkspace(u, first = true) {
   hideBoot(); showLoader(false);
   $('#auth').classList.add('hidden'); $('#gate').classList.add('hidden'); $('#gsetup').classList.add('hidden'); $('#app').classList.remove('hidden');

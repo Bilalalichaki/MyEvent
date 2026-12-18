@@ -908,3 +908,17 @@ button.chip{border:1px solid color-mix(in srgb,var(--primary) 25%,transparent);f
 .auth-glow .tile:nth-of-type(4){left:-6%}.auth-glow .tile:nth-of-type(5){right:-6%;background:linear-gradient(160deg,#16a39a,#0c4a4e)}
 .auth .gate-email{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);color:#cfeee8}
 .auth-card .ac-busy{z-index:60}
+
+/* v4.1 colour polish */
+.auth .gate-email{background:rgba(61,220,196,.12);border:1px solid rgba(61,220,196,.32);color:#e6fbf7;font-weight:600}
+.btn-wa{display:flex;align-items:center;justify-content:center;gap:9px;height:52px;border-radius:14px;margin-bottom:10px;text-decoration:none;font-weight:700;font-size:15px;color:#fff;background:linear-gradient(180deg,#2bd16d,#1aa956);box-shadow:0 6px 18px rgba(26,169,86,.32)}
+.btn-wa.hidden{display:none}
+.btn-wa:active{transform:scale(.98)}
+.auth .btn-tonal{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);color:#e6f4f2}
+.wabtn{background:linear-gradient(180deg,#2bd16d,#1aa956)!important;color:#fff!important;border:0!important}
+.lockt{display:inline-flex;align-items:center;gap:4px;margin-left:8px;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:700;background:rgba(245,184,61,.16);color:#c98a0a}
+.lockt .i{width:12px;height:12px}
+.lockcard{text-align:center;padding:22px 16px;border-radius:16px;background:var(--card,rgba(127,127,127,.08));border:1px solid rgba(245,184,61,.35);margin:8px 0 14px}
+.lockcard .lk-ic{width:52px;height:52px;margin:0 auto 10px;border-radius:16px;display:grid;place-items:center;background:rgba(245,184,61,.16);color:#c98a0a}
+.lockcard .lk-ic .i{width:26px;height:26px}
+.lockcard p{margin:6px 0 0;font-size:13px;opacity:.75}

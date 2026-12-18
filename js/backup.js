@@ -61,7 +61,7 @@ let bkTimer = 0;
 export const isOwner = me => !me || me.role !== 'member';
 
 export function queueAutoBackup(ctx) {
-  if (!ctx || !ctx.me || !ctx.store || !isOwner(ctx.me)) return;
+  if (!ctx || !ctx.me || !ctx.store || !isOwner(ctx.me) || (ctx.plan && ctx.plan.state === 'trial')) return;
   clearTimeout(bkTimer);
   bkTimer = setTimeout(() => { if (driveEmail(ctx.me)) driveSync(ctx, true); }, 800);
 }
