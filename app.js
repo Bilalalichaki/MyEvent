@@ -12,12 +12,13 @@ import {
 import { firebaseStore, localStore } from './js/store.js';
 import { googleNative, googlePick } from './js/gauth.js';
 import { attachPw, pwScore, suggestUsernames } from './js/secure.js';
+import { attachWire, pwCommon } from './js/loginfx.js';
 import { applyBg, bgClear, bgLoad, bgPalette, bgReadFile, bgSave } from './js/bg.js';
 import { driveConnect, driveDisconnect, driveEmail, driveFindBackup, driveNative, driveRestoreFile, driveSync, isOwner, driveUploadDirect, queueAutoBackup, restoreFromBackupId, restoreFromFile, runAutoBackup, setAutoBackup, setBackupId, setDriveClientId, shareBackupToDrive } from './js/backup.js';
 import { formatKhataStatement, khKey, khataData } from './js/ledger.js';
 import {
   batteryAsk, calEnable, calPick, checkUpdate, initNative, latestUpdate, pushLocal,
-  pushPing, pushSetup, queueCal, queueSync, remList, resetSchedSig, saveToken,
+  pushPing, pushSetup, queueCal, queueSync, remList, resetSchedSig, saveToken, setDayRem,
   showUpdate, testNote, webReminders
 } from './js/native.js';
 import { buildStatementPdf } from './js/statement.js';
@@ -1111,7 +1112,7 @@ async function handleApproval(status, email) {
   try {
     if (status === 'grant') {
       await ctx.store.grantPlan(email, ctx.me.email);
-      await sendNotif([email], 'approved', 'Mubarak! Aap ka MyEvent package 1 saal ke liye active ho gaya hai.', null);
+      await sendNotif([email], 'approved', 'Aap ka MyEvent package 1 saal ke liye active ho gaya hai.', null);
       toast(`${email}: 1 saal allow ho gaya`);
     } else {
       await ctx.store.setUserStatus(email, status, ctx.me.email);
@@ -1493,6 +1494,7 @@ document.addEventListener('click', async ev => {
 
 document.addEventListener('change', async ev => {
   const t = ev.target;
+  if (t.dataset && t.dataset.dayrem) { setDayRem(t.dataset.dayrem, t.checked); resetSchedSig(); queueSync(() => ctx); return; }
   if (t.id === 'fBeta') { lsSet('me_beta', t.checked ? '1' : '0'); toast(t.checked ? 'Beta updates ON' : 'Sirf stable updates'); return; }
   if (t.id === 'fAutoBk') { setAutoBackup(t.checked); toast(t.checked ? 'Auto-Backup har event par ON hai' : 'Auto-Backup band'); return; }
   if (t.id === 'restoreFile') {
@@ -1638,6 +1640,7 @@ function setAuthMode(m) {
   $('#btnAuth').textContent = m === 'in' ? tr('login') : tr('create_btn');
   $('#aPass').autocomplete = m === 'in' ? 'current-password' : 'new-password';
   $('#aErr').textContent = '';
+  try { pwFx.refresh(); } catch { /* ignore */ }
   try { $('#gLbl').textContent = m === 'in' ? 'Google se Login' : 'Google se Signup'; } catch { /* ignore */ }
 }
 $('#tabIn').onclick = () => setAuthMode('in');
@@ -1669,14 +1672,15 @@ $('#btnAuth').onclick = async () => {
   const name = $('#aName').value.trim(), email = $('#aEmail').value.trim().toLowerCase(), pass = $('#aPass').value, b = $('#btnAuth');
   $('#aErr').textContent = '';
   if (!email || pass.length < 6) return ($('#aErr').textContent = 'Email/username aur kam az kam 6 harf ka password likhein');
-  if (authMode === 'up' && (pass.length < 8 || pwScore(pass).n < 2)) return ($('#aErr').textContent = 'Password kamzor hai: 8+ harf, harf aur number mila kar likhein');
+  if (authMode === 'up' && pwCommon(pass)) return pwFx.throwOut('Bohat aam password. 3-4 lafzon ka jumla try karein.');
+  if (authMode === 'up' && (pass.length < 8 || pwScore(pass).n < 2)) return pwFx.throwOut('Kamzor password. 8+ harf, harf aur number mila kar likhein.');
   if (authMode === 'up' && !email.includes('@')) return ($('#aErr').textContent = 'Sahi email likhein');
   if (authMode === 'up' && !name) return ($('#aErr').textContent = 'Apna naam likhein');
   const studio = authMode === 'up' ? $('#aStudio').value.trim() : '';
   if (authMode === 'up' && studio.length < 2) return ($('#aErr').textContent = 'Studio ka naam likhein');
   const uname = authMode === 'up' ? cleanUser($('#aUser').value) : '';
   if (authMode === 'up' && !uname) return ($('#aErr').textContent = 'Username 3-20 harf: a-z, 0-9, . _');
-  b.disabled = true; showLoader(true);
+  b.disabled = true; authBusy(true, authMode === 'up' ? 'Account ban raha hai' : 'Login ho raha hai');
   try {
     if (authMode === 'up') {
       lsSet('me_username', uname);
@@ -1697,7 +1701,7 @@ $('#btnAuth').onclick = async () => {
     }
   } catch (er) {
     $('#aErr').textContent = AUTH_ERR[er.code] || (er.message || 'Kuch masla hua').replace('Firebase: ', '');
-    showLoader(false);
+    authBusy(false);
   }
   b.disabled = false;
 };
@@ -1706,7 +1710,12 @@ $('#btnAuth').onclick = async () => {
 });
 
 /* password aankh + strength meter */
-attachPw($('#aPass'), true);
+const pwFx = attachWire($('#aPass'), () => authMode);
+function authBusy(on, txt) {
+  const c = $('#authCard'); if (!c) return;
+  if (txt) $('#busyTxt').textContent = txt;
+  c.classList.toggle('busy', !!on);
+}
 let uhT = 0;
 function userHint(inpId, hintId) {
   const inp = $('#' + inpId), box = $('#' + hintId); if (!inp || !box) return;
@@ -1811,6 +1820,7 @@ function placeOrb(anim) {
 window.addEventListener('resize', () => placeOrb(false));
 
 function showLoader(on) {
+  if (!on) { try { $('#authCard').classList.remove('busy'); } catch { /* ignore */ } }
   const l = $('#ldr'); if (!l) return;
   if (on) { l.classList.remove('hidden', 'out'); clearTimeout(showLoader.t); showLoader.t = setTimeout(() => showLoader(false), 20000); }
   else { clearTimeout(showLoader.t); if (!l.classList.contains('hidden')) { l.classList.add('out'); setTimeout(() => l.classList.add('hidden'), 260); } }

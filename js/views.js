@@ -9,7 +9,7 @@ import {
 import { KTAB, khCat, khataBreakdown, khataData } from './ledger.js';
 
 export const sec = (t, r = '') => `<div class="sec"><span>${t}</span>${r}</div>`;
-export const empty = (icon, text) => `<div class="empty">${ic(icon, 'big')}<div>${text}</div></div>`;
+export const empty = (icon, text) => `<div class="empty"><div>${text}</div></div>`;
 export const searchBar = (v, ph = 'Naam, jagah, studio ya client dhoondein') =>
   `<div class="search">${ic('search')}<input id="qIn" type="search" placeholder="${ph}" value="${esc(v)}"></div>`;
 
@@ -351,7 +351,6 @@ export function rCal(ctx) {
         <span><i style="background:#0ea5e9"></i>Hire</span>
         <span><i style="background:#94a3b8"></i>Date band</span>
       </div>
-      <div class="swipehint">Mahina badalne ke liye swipe karein · Tareekh tap karke event add karein</div>
     </div>
     ${calSel ? sec(fmtDate(calSel), `<button class="btn-s fill" data-adddate="${calSel}">${ic('add', 's')}Add Event</button>`)
       + (sel.length ? list(sel, true, ctx) : `<div class="empty">${ic('check', 'big')}<div>Ye tareekh khali hai — booking ya hold nahi</div></div>`) : ''}

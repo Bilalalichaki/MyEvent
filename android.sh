@@ -82,7 +82,7 @@ npx cap sync android
 
 # Har build ek hi key se sign ho aur versionCode barhe, taake nayi APK purani par update ho jaye
 G=android/app/build.gradle
-sed -i "s/versionCode [0-9]*/versionCode ${GITHUB_RUN_NUMBER:-1}/; s/versionName \"[^\"]*\"/versionName \"3.9.${GITHUB_RUN_NUMBER:-0}\"/" "$G"
+sed -i "s/versionCode [0-9]*/versionCode ${GITHUB_RUN_NUMBER:-1}/; s/versionName \"[^\"]*\"/versionName \"4.0.${GITHUB_RUN_NUMBER:-0}\"/" "$G"
 # Signing key: agar GitHub Secrets mein KEYSTORE_B64 + KS_PASS hon to wo use hoti hai, warna repo wali purani key
 KSP="myevent123"
 if [ -n "${KEYSTORE_B64:-}" ] && [ -n "${KS_PASS:-}" ]; then

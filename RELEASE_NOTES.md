@@ -1,3 +1,8 @@
+## MyEvent 4.0
+- Naya login page: glass card, password ke dots tar par, kamzor password reject
+- Reminders: 2 din pehle 10 AM, event ke din 12 AM / 10 AM / 3 PM, aur event ke waqt ke hisab se (Settings mein on/off)
+- Likhe hue hints, emoji aur khali icons saaf kiye
+
 ## MyEvent 3.9
 - Is hafte ka hisab Monday se Sunday
 - Form mein Dulha / Dulhan ka naam

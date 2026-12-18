@@ -1,4 +1,4 @@
-import { NATIVE, Plug, hash, jget, lsGet, lsSet, t12, toast } from './utils.js';
+import { NATIVE, Plug, hash, ic, jget, lsGet, lsSet, t12, toast } from './utils.js';
 import { attending, live, phaseOf, studioOf, titleOf, isStudioPartner } from './model.js';
 
 export const REPO = 'Bilalalichaki/MyEvent';
@@ -11,8 +11,22 @@ export const remList = () => {
     const a = JSON.parse(lsGet('me_rem', ''));
     if (Array.isArray(a)) return [...new Set(a.map(Number).filter(n => n >= 0 && n <= 20160))].sort((x, y) => y - x).slice(0, 8);
   } catch { /* default */ }
-  return [1440, 60];
+  return [60, 0];
 };
+
+/* Roz ke din wale reminders: 2 din pehle (10 AM), event ke din 12 AM / 10 AM / 3 PM */
+export const DAY_REM = [
+  ['d2', '2 din pehle', '10:00 AM', 10, -2],
+  ['m12', 'Event ke din, raat 12 baje', '12:00 AM', 0, 0],
+  ['a10', 'Event ke din, subah', '10:00 AM', 10, 0],
+  ['p3', 'Event ke din, dopehar', '3:00 PM', 15, 0]
+];
+export const dayRem = () => {
+  try { const o = JSON.parse(lsGet('me_dayrem', '')); if (o && typeof o === 'object') return o; } catch { /* default */ }
+  return {};
+};
+export const dayRemOn = k => dayRem()[k] !== false;
+export const setDayRem = (k, on) => { const o = dayRem(); o[k] = !!on; lsSet('me_dayrem', JSON.stringify(o)); };
 
 export const remLbl = m => m === 0 ? 'Event ke waqt'
   : m % 10080 === 0 ? `${m / 10080} hafta pehle`
@@ -37,13 +51,23 @@ export function slots(e, me, team) {
   const name = `${hold ? 'HOLD · ' : ''}${kindTag}${titleOf(e)}`;
 
   const startAt = new Date(y, m - 1, d, sh, sm || 0, 0);
-  /* Sirf wahi reminders jo user ne khud chune hain (Settings > Notifications) */
-  const out = remList().map((min, idx) => ({
-    k: 10 + idx,
-    at: new Date(startAt.getTime() - min * 60000),
-    title: name,
-    body: `${remBody(min)}${when}${at}`
-  }));
+  const out = [];
+  /* Din wale reminders (Settings mein on/off): event ka waqt guzar jaye to us din ke baad wale nahi lagte */
+  DAY_REM.forEach(([key, , , hr, off], idx) => {
+    if (!dayRemOn(key)) return;
+    const at0 = new Date(y, m - 1, d + off, hr, 0, 0);
+    if (e.start && off === 0 && at0 >= startAt) return;
+    out.push({ k: 1 + idx, at: at0, title: name, body: off < 0 ? `${-off} din baad event${when}${at}` : `Aaj event hai${when}${at}` });
+  });
+  /* Event ke waqt ke hisab se (jo user ne chune): sirf tab jab waqt diya ho */
+  if (e.start) {
+    remList().forEach((min, idx) => out.push({
+      k: 10 + idx,
+      at: new Date(startAt.getTime() - min * 60000),
+      title: name,
+      body: `${remBody(min)}${when}${at}`
+    }));
+  }
 
   if (hold && e.holdUntil && isStudioPartner(e, me, team)) {
     const [hy, hm, hd] = e.holdUntil.split('-').map(Number);
@@ -437,7 +461,7 @@ export function showUpdate(cur, n, body = '', dlUrl = APK_URL) {
   const o = document.createElement('div');
   o.className = 'upd-scrim'; o.id = 'upd';
   o.innerHTML = `<div class="upd pop">
-    <div class="upd-h"><span class="upd-ic">🚀</span><div><b>Naya Update Tayar Hai</b><small>MyEvent Studio Pro</small></div></div>
+    <div class="upd-h"><span class="upd-ic">${ic('rocket')}</span><div><b>Naya Update Tayar Hai</b><small>MyEvent Studio Pro</small></div></div>
     <div class="upd-v">Build ${cur} <span>&rarr;</span> <b>Build ${n}</b></div>
     <div class="upd-t">KYA NAYA HAI</div>
     <ol class="upd-n">${(items.length ? items : ['Behtari, naye features aur speed upgrades']).map(x => `<li>${esc(x)}</li>`).join('')}</ol>

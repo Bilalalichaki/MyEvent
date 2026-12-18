@@ -16,7 +16,7 @@ import {
   ACCP, KROLE, acct, formatKhataStatement, khataData, partySuggestions,
   recentVenues, sixMonthSeries, ymOf
 } from './ledger.js';
-import { latestUpdate, remLbl, remList } from './native.js';
+import { DAY_REM, dayRemOn, latestUpdate, remLbl, remList } from './native.js';
 import { empty, evItem, sec } from './views.js';
 import { attachPw } from './secure.js';
 
@@ -252,7 +252,7 @@ export function checkAllHireClashes(ctx) {
     const hits = crewClashes(ctx.events, date, start, end, excl, nm, ph);
     if (hits.length) {
       el.classList.remove('hidden');
-      el.innerHTML = `${ic('alert', 's')} ⚠️ <b>${esc(nm)}</b> is tareekh par pehle se booked hai: ${hits.map(x => esc(titleOf(x))).join(', ')}`;
+      el.innerHTML = `${ic('alert', 's')} <b>${esc(nm)}</b> is tareekh par pehle se booked hai: ${hits.map(x => esc(titleOf(x))).join(', ')}`;
     } else {
       el.classList.add('hidden'); el.textContent = '';
     }
@@ -919,7 +919,6 @@ export function showApprovals(ctx) {
   const need = all.filter(needsAction), rest = all.filter(u => !needsAction(u) && (u.status || 'approved') !== 'rejected');
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${tr('admin_approvals')} (${need.length})</div></div>
     <div class="sh-body">
-      <p class="hint" style="margin-top:0">Naya user 7 din ka free trial ya purchase chun sakta hai. Trial khatam hone par ya purchase ke baad yahan "1 Saal Allow" dabane se poori studio (team ke saath) 1 saal ke liye chalti hai.</p>
       ${sec('Action chahiye (' + need.length + ')')}
       ${need.length ? need.map(u => userCard(u, true)).join('') : empty('check', 'Koi account intezar mein nahi')}
       ${rest.length ? sec('Baaqi accounts (' + rest.length + ')') + rest.map(u => userCard(u, false)).join('') : ''}
@@ -1005,12 +1004,14 @@ export function showSettings(ctx, page) {
       <p class="hint">Account delete karne se aap ka login hamesha ke liye khatam ho jata hai.</p>`;
   } else if (page === 'not') {
     body = `
-      ${sec('Event Reminders')}
-      <p class="hint" style="margin-top:0">Har event se pehle aap ke chune hue waqt par yaad dehani aati hai.</p>
+      ${sec('Roz ke Reminders')}
+      ${DAY_REM.map(([k, l, tm]) => `<div class="row-sw"><div class="tx"><b>${l}</b><small>${tm}</small></div><label class="sw"><input type="checkbox" data-dayrem="${k}" ${dayRemOn(k) ? 'checked' : ''}><i></i></label></div>`).join('')}
+      ${sec('Event ke Waqt ke Hisab se')}
+
       <div class="rlist" id="remChips">${remChipsHtml()}</div>
       <button type="button" class="radd" data-act="remopen">${ic('add', 's')}Reminder add karo</button>
       <div class="rbox hidden" id="remBox">
-        <div class="rq">${[10, 30, 60, 180, 1440, 10080].map(m => `<button type="button" data-remadd="${m}">${remLbl(m)}</button>`).join('')}</div>
+        <div class="rq">${[0, 10, 30, 60, 180, 1440].map(m => `<button type="button" data-remadd="${m}">${remLbl(m)}</button>`).join('')}</div>
         <div class="rcust"><span>Custom</span>
           <div class="remadd"><input id="remN" type="number" inputmode="numeric" min="1" max="99" placeholder="30"><select id="remU"><option value="1">Minute</option><option value="60">Ghanta</option><option value="1440">Din</option><option value="10080">Hafta</option></select><button type="button" class="btn-s fill" data-act="remadd">Add</button></div>
         </div>
@@ -1069,7 +1070,7 @@ export function showSettings(ctx, page) {
       ${latestUpdate ? `<button class="btn" data-act="updshow" style="margin-bottom:8px">Update Download Karo (Build ${latestUpdate.n})</button>` : ''}
       <button class="btn-tonal" data-act="upd">${ic('download', 's')}Naya Update Check Karo</button>
       ${(isAdmin || lsGet('me_beta_ok', '') === '1') ? `<div class="row-sw" style="margin-top:10px"><div class="tx"><b>Beta Tester</b><small>Naye features pehle milein (beta version). Band karne par sirf stable updates aayengi</small></div><label class="sw"><input type="checkbox" id="fBeta" ${lsGet('me_beta', '') === '1' ? 'checked' : ''}><i></i></label></div>` : ''}
-      <div class="ver muted">MyEvent Studio Pro 3.8 (Build ${window.APP_BUILD || 0}) ${ctx.store && ctx.store.mode === 'demo' ? '· Demo Mode' : ''}</div>`;
+      <div class="ver muted">MyEvent Studio Pro 4.0 (Build ${window.APP_BUILD || 0}) ${ctx.store && ctx.store.mode === 'demo' ? '· Demo Mode' : ''}</div>`;
   }
   openSheet(`${head}<div class="sh-body">${body}</div>`, 'tall');
 }
