@@ -1041,7 +1041,7 @@ export function showSettings(ctx, page) {
   } else if (page === 'drv') {
     body = trialLock ? `
       ${sec('Google Drive Backup')}
-      <div class="lockcard"><div class="lk-ic">${LOCKI}</div><b>Purchase plan mein milta hai</b><p>Free trial mein Google Drive backup band hai. 1 saal ka package lene par ye khul jata hai.</p></div>
+      <div class="lockcard"><div class="lk-ic">${LOCKI}</div><b>Premium Feature</b><p>Google Drive Backup Purchase ke baad dastiyab hai.</p></div>
       <button class="gbtn" data-act="locked" style="opacity:.55">Google se Connect Karein</button>
       <button class="btn wabtn" data-act="buyplan" style="display:flex;align-items:center;justify-content:center;gap:8px;height:50px;margin-top:12px">${WAI(20)}Purchase</button>` : `
       ${isOwner(ctx.me) ? `${sec('Google Drive Backup')}
