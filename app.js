@@ -1680,7 +1680,10 @@ $('#btnAuth').onclick = async () => {
   if (authMode === 'up' && studio.length < 2) return ($('#aErr').textContent = 'Studio ka naam likhein');
   const uname = authMode === 'up' ? cleanUser($('#aUser').value) : '';
   if (authMode === 'up' && !uname) return ($('#aErr').textContent = 'Username 3-20 harf: a-z, 0-9, . _');
-  b.disabled = true; authBusy(true, authMode === 'up' ? 'Account ban raha hai' : 'Login ho raha hai');
+  b.disabled = true;
+  const nPass = pass.length;
+  await pwFx.success(); pwFx.reset();
+  authBusy(true, authMode === 'up' ? 'Account ban raha hai' : 'Login ho raha hai');
   try {
     if (authMode === 'up') {
       lsSet('me_username', uname);
@@ -1702,6 +1705,7 @@ $('#btnAuth').onclick = async () => {
   } catch (er) {
     $('#aErr').textContent = AUTH_ERR[er.code] || (er.message || 'Kuch masla hua').replace('Firebase: ', '');
     authBusy(false);
+    if (/password|credential/i.test(er.code || '')) pwFx.fail(null, nPass);
   }
   b.disabled = false;
 };

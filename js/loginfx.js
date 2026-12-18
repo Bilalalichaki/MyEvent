@@ -30,7 +30,7 @@ export function attachWire(input, getMode) {
   function place() {
     const w = W();
     path.setAttribute('d', `M 6 ${Y0} Q ${w / 2} ${Y0 + 2 * sag} ${w - 6} ${Y0}`);
-    const ds = [...layer.children].filter(d => !d.classList.contains('out') && !d.classList.contains('fly'));
+    const ds = [...layer.children].filter(d => !d.classList.contains('out') && !d.classList.contains('fly') && !d.classList.contains('fall'));
     const avail = w - 70, step = Math.min(12, avail / Math.max(ds.length, 1));
     ds.forEach((d, i) => {
       const x = 16 + i * step, u = x / w;
@@ -64,7 +64,7 @@ export function attachWire(input, getMode) {
   }
   function sync() {
     const want = Math.min(input.value.length, 40);
-    let have = [...layer.children].filter(d => !d.classList.contains('out') && !d.classList.contains('fly'));
+    let have = [...layer.children].filter(d => !d.classList.contains('out') && !d.classList.contains('fly') && !d.classList.contains('fall'));
     while (have.length < want) { const d = document.createElement('i'); d.className = 'd in'; layer.appendChild(d); have.push(d); }
     while (have.length > want) { const d = have.pop(); d.classList.add('out'); setTimeout(() => d.remove(), 180); }
     state(); place();
@@ -78,16 +78,49 @@ export function attachWire(input, getMode) {
 
   return {
     refresh() { sync(); },
-    reset() { input.value = ''; sync(); },
-    /* kamzor password: dots udd kar bahar */
-    throwOut(msg) {
-      [...layer.children].forEach(d => {
-        d.classList.remove('in'); d.style.setProperty('--dx', ((Math.random() - 0.5) * 520) + 'px'); d.style.setProperty('--dy', ((Math.random() - 0.5) * 560) + 'px');
-        d.classList.add('fly'); setTimeout(() => d.remove(), 1000);
+    reset() { input.value = ''; layer.innerHTML = ''; box.classList.remove('eat'); sync(); },
+    /* sahi password: dots rassi se uchhal kar ring banate hain */
+    success() {
+      const ds = [...layer.children].filter(d => !d.classList.contains('out')), n = ds.length, w = W();
+      if (!n || !ds[0].animate) return Promise.resolve();
+      box.classList.add('eat');
+      const cx = w / 2, cy = 24, rad = Math.min(19, 8 + n * 0.9);
+      ds.forEach((d, i) => {
+        d.classList.remove('in'); d.classList.add('fall');
+        const x0 = parseFloat(d.style.left) + R, y0 = parseFloat(d.style.top) + R;
+        const a = -Math.PI / 2 + (i / n) * Math.PI * 2;
+        const tx = cx + Math.cos(a) * rad - x0, ty = cy + Math.sin(a) * rad - y0;
+        d.animate([
+          { transform: 'translate(0,0)', offset: 0 },
+          { transform: 'translate(0,-26px)', offset: .3, easing: 'cubic-bezier(.5,0,.9,.6)' },
+          { transform: `translate(${tx * .6}px,${ty * .6 - 6}px)`, offset: .62 },
+          { transform: `translate(${tx}px,${ty}px) scale(1.1)`, offset: 1 }
+        ], { duration: 700, delay: Math.min(i * 14, 200), easing: 'cubic-bezier(.3,.7,.4,1)', fill: 'forwards' });
       });
+      return new Promise(r => setTimeout(r, 700 + Math.min(n * 14, 200) + 120));
+    },
+    /* galat/kamzor password: dots rassi se seedhe neeche gir jate hain */
+    fail(msg, count) {
+      box.classList.remove('eat');
       input.value = '';
-      setTimeout(() => { state(); place(); if (msg) { hint.textContent = msg; hint.className = 'pwhint bad'; } }, 60);
-      box.classList.add('shake'); setTimeout(() => box.classList.remove('shake'), 500);
-    }
+      let ds = [...layer.children];
+      if (count) {
+        layer.innerHTML = ''; sag = tgt = 12; path.setAttribute('d', '');
+        for (let i = 0; i < Math.min(count, 40); i++) { const d = document.createElement('i'); d.className = 'd'; layer.appendChild(d); }
+        ds = [...layer.children]; place();
+      }
+      ds.forEach((d, i) => {
+        d.classList.remove('in'); d.classList.add('fall');
+        const dy = 150 + Math.random() * 40, rot = (Math.random() - .5) * 120, dx = (Math.random() - .5) * 14;
+        if (d.animate) d.animate([
+          { transform: 'translate(0,0)', opacity: 1 },
+          { transform: `translate(${dx}px,${dy}px) rotate(${rot}deg)`, opacity: 1, offset: .85 },
+          { transform: `translate(${dx}px,${dy + 20}px) rotate(${rot}deg)`, opacity: 0 }
+        ], { duration: 650 + Math.random() * 150, delay: i * 18, easing: 'cubic-bezier(.5,0,.9,.5)', fill: 'forwards' });
+        setTimeout(() => d.remove(), 1100 + i * 18);
+      });
+      setTimeout(() => { sync(); if (msg) { hint.textContent = msg; hint.className = 'pwhint bad'; } }, 60);
+    },
+    throwOut(msg) { this.fail(msg); }
   };
 }

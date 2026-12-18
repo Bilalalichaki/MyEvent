@@ -875,6 +875,7 @@ button.chip{border:1px solid color-mix(in srgb,var(--primary) 25%,transparent);f
 .pwfx.focus .pwcr{opacity:1;animation:pwblink 1s steps(1) infinite}
 .pwfx input{position:absolute;inset:0;width:100%;height:100%;background:transparent!important;border:0!important;box-shadow:none!important;color:transparent;caret-color:transparent;padding:0 46px 0 14px;letter-spacing:2px}
 .pwfx.show input{color:#fff;caret-color:#3ddcc4}
+.pwfx.eat .wire{opacity:0}
 .pwfx.show .pwdots,.pwfx.show .pwcr{opacity:0}
 .pwfx .pweye2{position:absolute;right:4px;top:4px;width:40px;height:40px;border:0;background:none;color:#8db5b1;display:grid;place-items:center;z-index:2}
 .pwfx .pweye2.on{color:#3ddcc4}
