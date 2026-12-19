@@ -1,4 +1,4 @@
-import { NATIVE, Plug, hash, jget, lsGet, lsSet, t12, toast } from './utils.js';
+import { NATIVE, Plug, hash, ic, jget, lsGet, lsSet, t12, toast } from './utils.js';
 import { attending, live, phaseOf, studioOf, titleOf, isStudioPartner } from './model.js';
 
 export const REPO = 'Bilalalichaki/MyEvent';
@@ -6,19 +6,27 @@ export const RELEASES = `https://github.com/${REPO}/releases/latest`;
 export const APK_URL = `https://github.com/${REPO}/releases/latest/download/MyEvent.apk`;
 export const PUSH_URL = 'https://myevent-push.bilalalichaki.workers.dev/';
 
-export const REM_PRE = [
-  [0, 'Event ke waqt'], [10, '10 min pehle'], [30, '30 min pehle'],
-  [60, '1 ghanta pehle'], [120, '2 ghante pehle'], [180, '3 ghante pehle'],
-  [720, '12 ghante pehle'], [1440, '1 din pehle'], [2880, '2 din pehle'], [10080, '1 hafta pehle']
-];
-
 export const remList = () => {
   try {
     const a = JSON.parse(lsGet('me_rem', ''));
     if (Array.isArray(a)) return [...new Set(a.map(Number).filter(n => n >= 0 && n <= 20160))].sort((x, y) => y - x).slice(0, 8);
   } catch { /* default */ }
-  return [60];
+  return [60, 0];
 };
+
+/* Roz ke din wale reminders: 2 din pehle (10 AM), event ke din 12 AM / 10 AM / 3 PM */
+export const DAY_REM = [
+  ['d2', '2 din pehle', '10:00 AM', 10, -2],
+  ['m12', 'Event ke din, raat 12 baje', '12:00 AM', 0, 0],
+  ['a10', 'Event ke din, subah', '10:00 AM', 10, 0],
+  ['p3', 'Event ke din, dopehar', '3:00 PM', 15, 0]
+];
+export const dayRem = () => {
+  try { const o = JSON.parse(lsGet('me_dayrem', '')); if (o && typeof o === 'object') return o; } catch { /* default */ }
+  return {};
+};
+export const dayRemOn = k => dayRem()[k] !== false;
+export const setDayRem = (k, on) => { const o = dayRem(); o[k] = !!on; lsSet('me_dayrem', JSON.stringify(o)); };
 
 export const remLbl = m => m === 0 ? 'Event ke waqt'
   : m % 10080 === 0 ? `${m / 10080} hafta pehle`
@@ -42,24 +50,24 @@ export function slots(e, me, team) {
   const when = e.start ? ` (${t12(e.start)})` : '', at = e.venue ? ` · ${e.venue}` : '';
   const name = `${hold ? 'HOLD · ' : ''}${kindTag}${titleOf(e)}`;
 
-  const dtAt = (dayOffset, hr, min = 0) => new Date(y, m - 1, d + dayOffset, hr, min, 0);
-  const out = [
-    { k: 1, at: dtAt(-3, 9, 0), title: name, body: `3 din baad event hai${when}${at}` },
-    { k: 2, at: dtAt(-1, 0, 0), title: name, body: `Kal event hai (12 AM reminder)${when}${at}` },
-    { k: 3, at: dtAt(0, 10, 0), title: name, body: `Aaj event hai (10 AM reminder)${when}${at}` },
-    { k: 4, at: dtAt(0, 15, 0), title: name, body: `Aaj event hai (3 PM reminder)${when}${at}` },
-    { k: 5, at: new Date(dtAt(0, sh, sm || 0).getTime() - 60 * 60000), title: name, body: `1 ghante mein event shuru${when}${at}` }
-  ];
-
-  /* Extra custom reminders if user added any beyond 60m */
-  remList().filter(min => min !== 60).forEach((min, idx) => {
-    out.push({
+  const startAt = new Date(y, m - 1, d, sh, sm || 0, 0);
+  const out = [];
+  /* Din wale reminders (Settings mein on/off): event ka waqt guzar jaye to us din ke baad wale nahi lagte */
+  DAY_REM.forEach(([key, , , hr, off], idx) => {
+    if (!dayRemOn(key)) return;
+    const at0 = new Date(y, m - 1, d + off, hr, 0, 0);
+    if (e.start && off === 0 && at0 >= startAt) return;
+    out.push({ k: 1 + idx, at: at0, title: name, body: off < 0 ? `${-off} din baad event${when}${at}` : `Aaj event hai${when}${at}` });
+  });
+  /* Event ke waqt ke hisab se (jo user ne chune): sirf tab jab waqt diya ho */
+  if (e.start) {
+    remList().forEach((min, idx) => out.push({
       k: 10 + idx,
-      at: new Date(dtAt(0, sh, sm || 0).getTime() - min * 60000),
+      at: new Date(startAt.getTime() - min * 60000),
       title: name,
       body: `${remBody(min)}${when}${at}`
-    });
-  });
+    }));
+  }
 
   if (hold && e.holdUntil && isStudioPartner(e, me, team)) {
     const [hy, hm, hd] = e.holdUntil.split('-').map(Number);
@@ -89,6 +97,15 @@ async function ensureChannel() {
         description: 'Event reminders, partner updates aur crossing alerts',
         importance: 5,
         visibility: 1,
+        vibration: true
+      });
+      await LN.createChannel({
+        id: 'events_v3',
+        name: 'MyEvent Alerts',
+        description: 'Event reminders aur partner updates',
+        importance: 5,
+        visibility: 1,
+        sound: 'myevent_chime.wav',
         vibration: true
       });
       await LN.createChannel({
@@ -124,7 +141,7 @@ export async function syncNotifications({ events, me, team }) {
           title: s.title,
           body: s.body,
           schedule: { at: s.at, allowWhileIdle: true },
-          channelId: 'events_v2',
+          channelId: 'events_v3',
           extra: { id: e.id }
         });
       }
@@ -151,7 +168,7 @@ export async function pushLocal(title, body, id, eventId) {
       id: nidVal,
       title,
       body,
-      channelId: 'events_v2',
+      channelId: 'events_v3',
       ...(eventId ? { actionTypeId: 'INVITE', extra: { eventId } } : {})
     };
     try {
@@ -244,16 +261,6 @@ export async function initNative(store, getMe, { onInviteAction, onOpenNotifs, g
   }
   await pushSetup(store, getMe, onOpenNotifs);
   setTimeout(() => batteryAsk(false), 6000);
-}
-
-export function notifDiagnostics() {
-  const tok = lsGet('me_fcm', '');
-  return {
-    fcmReady: !!tok && lsGet('me_push_ok') === '1',
-    fcmSavedFor: lsGet('me_fcm_saved', ''),
-    lastPush: lsGet('me_last_push', ''),
-    err: lsGet('me_push_err', '')
-  };
 }
 
 export async function batteryAsk(force) {
@@ -393,7 +400,7 @@ export async function testNote(store, me, callbacks) {
   if (LN) {
     try {
       await initNative(store, me, callbacks);
-      await LN.schedule({ notifications: [{ id: 7, title: 'MyEvent', body: 'Reminder aur partner alerts bilkul theek chal rahe hain', channelId: 'events_v2' }] });
+      await LN.schedule({ notifications: [{ id: 7, title: 'MyEvent', body: 'Reminder aur partner alerts bilkul theek chal rahe hain', channelId: 'events_v3' }] });
       toast('3 second mein notification aaye gi');
     } catch (er) { toast('Notification ki ijazat dein: ' + (er.message || er)); }
   } else if ('Notification' in window) {
@@ -454,7 +461,7 @@ export function showUpdate(cur, n, body = '', dlUrl = APK_URL) {
   const o = document.createElement('div');
   o.className = 'upd-scrim'; o.id = 'upd';
   o.innerHTML = `<div class="upd pop">
-    <div class="upd-h"><span class="upd-ic">🚀</span><div><b>Naya Update Tayar Hai</b><small>MyEvent Studio Pro</small></div></div>
+    <div class="upd-h"><span class="upd-ic">${ic('rocket')}</span><div><b>Naya Update Tayar Hai</b><small>MyEvent Studio Pro</small></div></div>
     <div class="upd-v">Build ${cur} <span>&rarr;</span> <b>Build ${n}</b></div>
     <div class="upd-t">KYA NAYA HAI</div>
     <ol class="upd-n">${(items.length ? items : ['Behtari, naye features aur speed upgrades']).map(x => `<li>${esc(x)}</li>`).join('')}</ol>

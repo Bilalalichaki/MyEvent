@@ -17,6 +17,7 @@ import {
 } from './ledger.js';
 import { REM_PRE, latestUpdate, notifDiagnostics, remLbl, remList } from './native.js';
 import { empty, evItem, sec } from './views.js';
+import { attachPw } from './secure.js';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const MS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -48,7 +49,7 @@ export function closeSheet(ctx) {
   if (ctx && ctx.retSet && ctx.me) { ctx.retSet = false; return showSettings(ctx, ''); }
   const s = $('#sheet');
   s.classList.remove('show');
-  if (ctx) ctx.editing = null;
+  if (ctx) { ctx.editing = null; ctx.khCur = ''; }
   clearTimeout(shTimer);
   shTimer = setTimeout(() => { s.classList.add('hidden'); $('#sheetBody').innerHTML = ''; }, 240);
 }
@@ -325,22 +326,23 @@ function quickActs(e) {
 }
 
 function phaseBar(e, ctx) {
-  const ph = phaseOf(e);
+  const ph = phaseOf(e), eid = esc(e.id);
   if (!canPhase(e, ctx.me, ctx.team) && !(isStudioPartner(e, ctx.me, ctx.team) && ph === 'cancelled')) {
     return ph === 'hold' ? `<div class="phase hold">${ic('hold')}<div><b>Ye date HOLD par hai</b><small>${e.holdUntil ? shortDate(e.holdUntil) + ' tak. ' : ''}Partners notice: is din doosri booking na lein.</small></div></div>` : '';
   }
   if (ph === 'hold') {
-    return `<div class="phase hold">${ic('hold')}<div><b>Date HOLD par hai</b><small>Advance / confirmation ka intezar${e.holdUntil ? ' (' + shortDate(e.holdUntil) + ' tak)' : ''}</small><div class="acts"><button class="btn-s fill" data-ph="confirmed" data-id="${e.id}">Done (Pakka)</button><button class="btn-s tonal" data-ph="cancelled" data-id="${e.id}">Reject</button></div></div></div>`;
+    return `<div class="phase hold">${ic('hold')}<div><b>Date HOLD par hai</b><small>Advance / confirmation ka intezar${e.holdUntil ? ' (' + shortDate(e.holdUntil) + ' tak)' : ''}</small><div class="acts"><button class="btn-s fill" data-ph="confirmed" data-id="${eid}">Done (Pakka)</button><button class="btn-s tonal" data-ph="cancelled" data-id="${eid}">Reject</button></div></div></div>`;
   }
   if (ph === 'cancelled') {
-    return `<div class="phase off">${ic('close')}<div><b>Ye event cancel / reject hai</b><small>Is tareekh par ab booking nahi.</small>${isStudioPartner(e, ctx.me, ctx.team) ? `<div class="acts"><button class="btn-s tonal" data-ph="confirmed" data-id="${e.id}">Dobara Chalu Karo</button></div>` : ''}</div></div>`;
+    return `<div class="phase off">${ic('close')}<div><b>Ye event cancel / reject hai</b><small>Is tareekh par ab booking nahi.</small>${isStudioPartner(e, ctx.me, ctx.team) ? `<div class="acts"><button class="btn-s tonal" data-ph="confirmed" data-id="${eid}">Dobara Chalu Karo</button></div>` : ''}</div></div>`;
   }
-  return `<div class="phase ok">${ic('check')}<div><b>Pakki Booking</b><div class="acts"><button class="btn-s tonal" data-ph="hold" data-id="${e.id}">Hold par dalein</button><button class="btn-s tonal" data-ph="cancelled" data-id="${e.id}">Cancel / Reject</button></div></div></div>`;
+  return `<div class="phase ok">${ic('check')}<div><b>Pakki Booking</b><div class="acts"><button class="btn-s tonal" data-ph="hold" data-id="${eid}">Hold par dalein</button><button class="btn-s tonal" data-ph="cancelled" data-id="${eid}">Cancel / Reject</button></div></div></div>`;
 }
 
 export function happenedBar(e, ctx) {
   if (!ctx.pastQ().some(x => x.id === e.id)) return '';
-  return `<div class="phase hold">${ic('check')}<div><b>Ye event ho gaya?</b><small>Haan chunne par payment khate mein debit hogi. Nahi to Reject ho jaye ga.</small><div class="acts"><button class="btn-s fill" data-hap="yes" data-id="${e.id}">${tr('yes_happened')}</button><button class="btn-s tonal" data-hap="no" data-id="${e.id}">${tr('no_reject')}</button></div></div></div>`;
+  const eid = esc(e.id);
+  return `<div class="phase hold" id="happenedBar">${ic('check')}<div><b>Ye event ho gaya?</b><small>Haan chunne par payment khate mein debit hogi. Nahi to Reject ho jaye ga.</small><div class="acts"><button class="btn-s fill" data-hap="yes" data-id="${eid}">${tr('yes_happened')}</button><button class="btn-s tonal" data-hap="no" data-id="${eid}">${tr('no_reject')}</button></div></div></div>`;
 }
 
 function personBlock(o, own) {
@@ -385,13 +387,13 @@ export function showDetail(e, ctx) {
     }
   }
 
-  const canE = canEdit(e, ctx.me, ctx.team), canD = canDelete(e, ctx.me, ctx.team);
-  const acts = `${canE ? `<button class="icon-btn" data-act="editev" aria-label="Edit">${ic('edit')}</button>` : ''}${canE && phaseOf(e) !== 'cancelled' ? `<button class="icon-btn" data-ph="cancelled" data-id="${e.id}" aria-label="Cancel">${ic('close')}</button>` : ''}${canD ? `<button class="icon-btn bad" data-act="del" aria-label="Delete">${ic('trash')}</button>` : ''}`;
+  const canE = canEdit(e, ctx.me, ctx.team), canD = canDelete(e, ctx.me, ctx.team), eid = esc(e.id);
+  const acts = `${canE ? `<button class="icon-btn" data-act="editev" aria-label="Edit">${ic('edit')}</button>` : ''}${canE && phaseOf(e) !== 'cancelled' ? `<button class="icon-btn" data-ph="cancelled" data-id="${eid}" aria-label="Cancel">${ic('close')}</button>` : ''}${canD ? `<button class="icon-btn bad" data-act="del" aria-label="Delete">${ic('trash')}</button>` : ''}`;
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Event Tafseel</div><div class="sh-acts">${acts}</div></div>
     <div class="sh-body">
-      <div class="kindbar k-${e.kind}">${ic(K.icon)}<span>${K.label}</span></div>
+      <div class="kindbar k-${esc(e.kind)}">${ic(K.icon)}<span>${K.label}</span></div>
       <div class="byline">${ic('person', 's')}<span><b>${esc(nameOf(e, ctx.me))}</b> ${VERB[e.kind] || VERB.personal}${e.createdAt ? ' · ' + fmtStamp(e.createdAt) : ''}</span></div>
-      ${phaseBar(e, ctx)}${quickActs(e)}
+      ${phaseBar(e, ctx)}${happenedBar(e, ctx)}${quickActs(e)}
       <div class="dcard"><div class="t">${esc(titleOf(e))}</div>
         ${row('Studio', esc(e.kind === 'given' ? (e.assigned || studioOf(e)) : studioOf(e)))}
         ${row('Tareekh', e.date ? fmtDate(e.date) : '')}
@@ -401,7 +403,7 @@ export function showDetail(e, ctx) {
         ${pg}${row('Services', sv)}${moneyRows}${row('Crew / Hires', hs)}${row('Notes', esc(e.notes || ''))}
       </div>
       ${incoming ? `<label class="ck pay"><input type="checkbox" data-paidin="1" ${isPaid(e, ctx.me, ctx.team) ? 'checked' : ''} ${payOK(e) ? '' : 'disabled'}><span>Payment mil gayi${payOK(e) ? '' : ' (event ke baad)'}</span></label>` : ''}
-      ${incoming && pendingIn(e, ctx.me) ? `<div class="acts" style="margin-top:16px"><button class="btn-s fill" data-ans="accepted" data-id="${e.id}">Qubool karo</button><button class="btn-s tonal" data-ans="declined" data-id="${e.id}">Radd karo</button></div>` : ''}
+      ${incoming && pendingIn(e, ctx.me) ? `<div class="acts" style="margin-top:16px"><button class="btn-s fill" data-ans="accepted" data-id="${eid}">Qubool karo</button><button class="btn-s tonal" data-ans="declined" data-id="${eid}">Radd karo</button></div>` : ''}
     </div>`, 'tall');
 }
 
@@ -472,11 +474,11 @@ export function showForm(e, kind, ctx, presetDate = '') {
   </details>` : '';
 
   const payTarget = given ? 'studio_out' : X ? 'studio_in' : 'client';
-  const existingPayBtn = e ? `<button type="button" class="btn-tonal" data-payadd="${e.id}|${payTarget}|0">${ic('money', 's')}Payment Installment / History Dekhein</button>` : '';
+  const existingPayBtn = e ? `<button type="button" class="btn-tonal" data-payadd="${esc(e.id)}|${payTarget}|0">${ic('money', 's')}Payment Installment / History Dekhein</button>` : '';
   const canMarkPaid = !!(e && payOK(e));
 
   const body = `
-    <div class="kindbar k-${ctx.formKind}">${ic(K.icon)}<span>${K.label}</span>${!e ? '<button class="link" data-act="picker">Badlo</button>' : ''}</div>
+    <div class="kindbar k-${esc(ctx.formKind)}">${ic(K.icon)}<span>${K.label}</span>${!e ? '<button class="link" data-act="picker">Badlo</button>' : ''}</div>
     ${e ? phaseBar(e, ctx) : ''}${e ? happenedBar(e, ctx) : ''}
     ${e ? quickActs(e) : ''}
     ${top}
@@ -563,11 +565,11 @@ export function showPayModal(eventId, target, targetIdx, ctx) {
       </div>
       <label class="f"><span>Zariya (Method)</span><select id="pMethod">${PAY_METHODS.map(m => `<option value="${m}">${m}</option>`).join('')}</select></label>
       ${fld('pNote', 'Note (zaroori nahi)', '', 'placeholder="Maslan: Booking advance / Album delivery par"')}
-      <button type="button" class="btn" style="margin-top:14px" data-paysave="${e.id}|${target}|${idx}">Payment Save Karo</button>
+      <button type="button" class="btn" style="margin-top:14px" data-paysave="${esc(e.id)}|${esc(target)}|${idx}">Payment Save Karo</button>
       ${sec(`Payment History (${txs.length})`)}
       ${txs.length ? txs.map(t => `<div class="txrow">
         <div class="txi"><b>${rs(t.amount)}</b><small>${shortDate(t.date || '')} · ${esc(t.method || 'Cash')}${t.note ? ' · ' + esc(t.note) : ''}${t.byName ? ' (' + esc(t.byName) + ')' : ''}</small></div>
-        <button type="button" class="icon-btn x" data-paydel="${e.id}|${t.id}" aria-label="Entry hatao">${ic('close')}</button>
+        <button type="button" class="icon-btn x" data-paydel="${esc(e.id)}|${esc(t.id)}" aria-label="Entry hatao">${ic('close')}</button>
       </div>`).join('') : `<p class="hint">${paid > 0 ? `Initial advance ${rs(paid)} recorded hai. Mazeed installments yahan add karein.` : 'Abhi koi payment history nahi.'}</p>`}
     </div>`, 'tall');
 }
@@ -606,15 +608,16 @@ export function khBody(o, ctx) {
     const txs = payTx(e, target, hired ? idx : null);
     const txLine = txs.length ? `<div class="k-txs">${txs.slice(-3).map(p => `<span>${shortDate(p.date)}: ${rs(p.amount)} (${esc(p.method || 'Cash')})</span>`).join('')}</div>` : '';
 
+    const eid = esc(e.id);
     const actions = off ? '' : `<div class="k-acts">
-      <button type="button" class="btn-s fill" data-payadd="${e.id}|${target}|${idx ?? 0}">${ic('money', 's')}+ Payment</button>
-      <label class="ck sm"><input type="checkbox" data-pay="${e.id}|${role}|${idx ?? ''}" ${done ? 'checked' : ''} ${debited ? '' : 'disabled'}><span>${hired || role === 'to' ? 'Poora Ada' : 'Poora Mila'}${debited ? '' : ' (event ke baad)'}</span></label>
+      <button type="button" class="btn-s fill" data-payadd="${eid}|${target}|${idx ?? 0}">${ic('money', 's')}+ Payment</button>
+      <label class="ck sm"><input type="checkbox" data-pay="${eid}|${role}|${idx ?? ''}" ${done ? 'checked' : ''} ${debited ? '' : 'disabled'}><span>${hired || role === 'to' ? 'Poora Ada' : 'Poora Mila'}${debited ? '' : ' (event ke baad)'}</span></label>
     </div>`;
 
     return `<div class="krow${off ? ' off' : ''}">
       <div class="kd">${d ? `<b>${d.getDate()}</b><small>${MS[d.getMonth()]}</small>` : ic('cal')}</div>
       <div class="kb2">
-        <div class="t" data-open="${e.id}">${esc(titleOf(e))}</div>
+        <div class="t" data-open="${eid}">${esc(titleOf(e))}</div>
         <div class="chips">${chips.join('')}</div>
         ${txLine}
         ${actions}
@@ -640,14 +643,14 @@ export function showKhata(key, ctx) {
     ${o.phone ? `<a class="btn-s tonal" href="tel:${telNum(o.phone)}">${ic('call', 's')}Call</a><a class="btn-s tonal" href="https://wa.me/${intl(o.phone)}">${ic('chat', 's')}WhatsApp</a>` : ''}
     <button type="button" class="btn-s fill" data-sharekh="${esc(o.key)}">${ic('share', 's')}Hisab Share</button>
   </div>`;
-  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${esc(o.name)}</div>${o.sid ? `<button class="btn-text strong" data-act="editst" data-id="${o.sid}">Edit</button>` : ''}</div>
+  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${esc(o.name)}</div>${o.sid ? `<button class="btn-text strong" data-act="editst" data-id="${esc(o.sid)}">Edit</button>` : ''}</div>
     <div class="sh-body">${qacts}<div id="khb">${khBody(o, ctx)}</div></div>`, 'tall');
 }
 
 export function showStudioForm(id, ctx) {
   const x = id ? ctx.studios.find(y => y.id === id) : null;
   const roleVal = x ? (x.role || 'from') : 'from';
-  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${x ? 'Contact Edit Karo' : 'Naya Studio / Contact'}</div><button class="btn-text strong" data-act="savest" data-id="${x ? x.id : ''}">Save</button></div>
+  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${x ? 'Contact Edit Karo' : 'Naya Studio / Contact'}</div><button class="btn-text strong" data-act="savest" data-id="${x ? esc(x.id) : ''}">Save</button></div>
     <div class="sh-body">
       <label class="f"><span>Category</span><select id="stRole">
         <option value="from" ${roleVal === 'from' ? 'selected' : ''}>Studio (Crossing)</option>
@@ -655,7 +658,7 @@ export function showStudioForm(id, ctx) {
         <option value="client" ${roleVal === 'client' ? 'selected' : ''}>Client</option>
       </select></label>
       ${personBlock({ name: 'stName', nameLabel: 'Studio / Party ka naam', phone: 'stPhone', hint: 'hSt', vName: x ? x.name : '', vPhone: x ? x.phone : '', ph: 'Maslan: Golden Studio' }, true)}
-      ${x ? `<button class="btn-tonal bad" data-act="delst" data-id="${x.id}">Ye Contact Hatao</button><p class="hint">Sirf contact card hatta hai, events mehfooz rehte hain.</p>` : '<p class="hint">Save karte hi ye contact aap aur aap ke partner dono ke phone mein sync ho jaye ga aur event banate waqt autocomplete mein aaye ga.</p>'}
+      ${x ? `<button class="btn-tonal bad" data-act="delst" data-id="${esc(x.id)}">Ye Contact Hatao</button><p class="hint">Sirf contact card hatta hai, events mehfooz rehte hain.</p>` : '<p class="hint">Save karte hi ye contact aap aur aap ke partner dono ke phone mein sync ho jaye ga aur event banate waqt autocomplete mein aaye ga.</p>'}
     </div>`, 'tall');
 }
 
@@ -729,16 +732,20 @@ export function showStat(k, statsFn, ctx) {
     <div class="sh-body">${l.length ? l.map((e, i) => evItem(e, i, true, false, ctx)).join('') : empty('check', 'Abhi kuch nahi')}</div>`, 'tall');
 }
 
-export function showPast(ctx) {
+export function pastListHtml(ctx, anim = false) {
   const L = sortDesc(ctx.pastQ());
+  return L.length ? L.map((e, i) => `<div class="item${anim ? ' pop' : ''}" style="--i:${Math.min(i, 8)}">
+    <div class="lead">${e.date ? `<b>${new Date(e.date + 'T00:00').getDate()}</b><small>${MS[new Date(e.date + 'T00:00').getMonth()]}</small>` : ic('cal')}</div>
+    <div class="ibody"><div class="t">${esc(titleOf(e))}</div><div class="m"><span class="mi">${e.date ? fmtDate(e.date) : ''}</span></div>
+    <div class="acts"><button class="btn-s fill" data-hap="yes" data-id="${esc(e.id)}">${tr('yes_happened')}</button><button class="btn-s tonal" data-hap="no" data-id="${esc(e.id)}">${tr('no_reject')}</button></div></div>
+  </div>`).join('') : empty('check', 'Sab ka jawab de diya');
+}
+
+export function showPast(ctx) {
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Kya ye events hue?</div></div>
     <div class="sh-body">
       <p class="hint" style="margin-top:0">Jab tak event confirm ("Haan, Hua") nahi hota, khate mein debit nahi hoga. Agar event nahi hua to Reject kar dein.</p>
-      ${L.length ? L.map((e, i) => `<div class="item pop" style="--i:${Math.min(i, 8)}">
-        <div class="lead">${e.date ? `<b>${new Date(e.date + 'T00:00').getDate()}</b><small>${MS[new Date(e.date + 'T00:00').getMonth()]}</small>` : ic('cal')}</div>
-        <div class="ibody"><div class="t">${esc(titleOf(e))}</div><div class="m"><span class="mi">${e.date ? fmtDate(e.date) : ''}</span></div>
-        <div class="acts"><button class="btn-s fill" data-hap="yes" data-id="${e.id}">${tr('yes_happened')}</button><button class="btn-s tonal" data-hap="no" data-id="${e.id}">${tr('no_reject')}</button></div></div>
-      </div>`).join('') : empty('check', 'Sab ka jawab de diya')}
+      <div id="pastList">${pastListHtml(ctx, true)}</div>
     </div>`, 'tall');
 }
 
@@ -752,11 +759,14 @@ const NIC = {
 export function showNotifs(ctx) {
   const unread = ctx.notifs.filter(n => !n.read).length;
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Notifications</div>${unread ? '<button class="btn-text" data-act="readall">Sab parh liye</button>' : ''}</div>
-    <div class="sh-body">${ctx.notifs.length ? ctx.notifs.map(n => `<button class="nitem${n.read ? '' : ' un'}" data-nopen="${n.id}">
-      <span class="ni t-${n.type}">${ic(NIC[n.type] || 'bell')}</span>
+    <div class="sh-body">${ctx.notifs.length ? ctx.notifs.map(n => {
+      const ntype = NIC[n.type] ? n.type : 'bell';
+      return `<button class="nitem${n.read ? '' : ' un'}" data-nopen="${esc(n.id)}">
+      <span class="ni t-${ntype}">${ic(NIC[n.type] || 'bell')}</span>
       <span class="nt"><b>${esc(n.text)}</b><small>${fmtStamp(n.createdAt)}</small></span>
       ${n.read ? '' : '<i class="dot"></i>'}
-    </button>`).join('') : empty('bell', 'Abhi koi notification nahi')}</div>`, 'tall');
+    </button>`;
+    }).join('') : empty('bell', 'Abhi koi notification nahi')}</div>`, 'tall');
 }
 
 export function showTrash(ctx) {
@@ -769,7 +779,7 @@ export function showTrash(ctx) {
         <div class="lead">${e.date ? `<b>${new Date(e.date + 'T00:00').getDate()}</b><small>${MS[new Date(e.date + 'T00:00').getMonth()]}</small>` : ic('cal')}</div>
         <div class="ibody"><div class="t">${esc(titleOf(e))}</div>
           <div class="chips"><span class="chip bad">${daysLeft(e)} din baqi</span>${e.deletedBy ? `<span class="chip">By ${esc(e.deletedBy.split('@')[0])}</span>` : ''}</div>
-          <div class="acts"><button class="btn-s fill" data-act="restore" data-id="${e.id}">Wapas Lao</button><button class="btn-s tonal" data-act="purge" data-id="${e.id}">Hamesha Hatao</button></div>
+          <div class="acts"><button class="btn-s fill" data-act="restore" data-id="${esc(e.id)}">Wapas Lao</button><button class="btn-s tonal" data-act="purge" data-id="${esc(e.id)}">Hamesha Hatao</button></div>
         </div>
       </div>`).join('') : empty('check', 'Dustbin khali hai')}
     </div>`, 'tall');
@@ -792,6 +802,7 @@ export function showTeam(ctx) {
       <button class="btn-tonal pick" data-pick="tmNm|tmPh|tmIn|hTeam">${ic('person', 's')}Phone Contacts se chunein</button>
       <button class="btn-tonal" data-act="addteam" style="background:var(--primary);color:var(--on-primary)">${ic('add', 's')}Team mein Add Karo</button>
     </div>`, 'tall');
+  attachPw($('#mbPass'), true);
   setTimeout(() => whoAll(ctx), 60);
 }
 
@@ -867,7 +878,7 @@ export function showSettings(ctx, page) {
       </div>
       <div class="setmenu">${PAGES.map(([k, l, i]) => `<button type="button" class="setrow" data-act="setpage" data-pg="${k}"><span>${ic(i, 's')}${l}</span><em>›</em></button>`).join('')}</div>
       <button class="btn-del" data-act="logout">${tr('logout')}</button>
-      <div class="brandft"><div class="bf-mark">${ic('aperture')}</div><b>BilDevTech</b><small>Bilal Developer Tech</small><small>&copy; 2026 BilDevTech&reg; &middot; Sab haqooq mehfooz</small><small class="bf-v">MyEvent Studio Pro 3.4 &middot; Build ${window.APP_BUILD || 0}${ctx.store && ctx.store.mode === 'demo' ? ' &middot; Demo' : ''}</small></div>`;
+      <div class="brandft"><div class="bf-mark">${ic('aperture')}</div><b>BilDevTech</b><small>Bilal Developer Tech</small><small>&copy; 2026 BilDevTech&reg; &middot; Sab haqooq mehfooz</small><small class="bf-v">MyEvent Studio Pro 3.6 &middot; Build ${window.APP_BUILD || 0}${ctx.store && ctx.store.mode === 'demo' ? ' &middot; Demo' : ''}</small></div>`;
   } else if (page === 'acc') {
     body = `
       <div class="prof">
@@ -958,7 +969,7 @@ export function showSettings(ctx, page) {
       ${latestUpdate ? `<button class="btn" data-act="updshow" style="margin-bottom:8px">Update Download Karo (Build ${latestUpdate.n})</button>` : ''}
       <button class="btn-tonal" data-act="upd">${ic('download', 's')}Naya Update Check Karo</button>
       ${(isAdmin || lsGet('me_beta_ok', '') === '1') ? `<div class="row-sw" style="margin-top:10px"><div class="tx"><b>Beta Tester</b><small>Naye features pehle milein (beta version). Band karne par sirf stable updates aayengi</small></div><label class="sw"><input type="checkbox" id="fBeta" ${lsGet('me_beta', '') === '1' ? 'checked' : ''}><i></i></label></div>` : ''}
-      <div class="ver muted">MyEvent Studio Pro 3.1 (Build ${window.APP_BUILD || 0}) ${ctx.store && ctx.store.mode === 'demo' ? '· Demo Mode' : ''}</div>`;
+      <div class="ver muted">MyEvent Studio Pro 3.6 (Build ${window.APP_BUILD || 0}) ${ctx.store && ctx.store.mode === 'demo' ? '· Demo Mode' : ''}</div>`;
   }
   openSheet(`${head}<div class="sh-body">${body}</div>`, 'tall');
 }

@@ -1,6 +1,6 @@
 import {
   $, CHECKS, NATIVE, Plug, ask, cleanUser, esc, fmtDate, haptic, hydrate, ic,
-  jget, lsDel, lsGet, lsSet, normPhone, num, rs, t12, today, toast
+  jget, lsDel, lsGet, lsSet, mapUrl, normPhone, num, rs, t12, today, toast
 } from './js/utils.js';
 import { ADMIN_EMAIL, getLang, setLang, tr } from './js/i18n.js';
 import {
@@ -12,22 +12,26 @@ import {
 import { firebaseStore, localStore } from './js/store.js';
 import { googleNative, googlePick } from './js/gauth.js';
 import { attachPw, pwScore, suggestUsernames } from './js/secure.js';
+import { attachWire, pwCommon } from './js/loginfx.js';
 import { applyBg, bgClear, bgLoad, bgPalette, bgReadFile, bgSave } from './js/bg.js';
-import { driveConnect, driveDisconnect, driveEmail, driveFindBackup, driveNative, driveRestoreFile, driveSync, isOwner, driveUploadDirect, queueAutoBackup, restoreFromBackupId, restoreFromFile, runAutoBackup, setAutoBackup, setBackupId, setDriveClientId, shareBackupToDrive } from './js/backup.js';
+import { driveConnect, driveDisconnect, driveEmail, driveFindBackup, driveMarkConnected, driveProbe, driveNative, driveRestoreFile, driveSync, isOwner, driveUploadDirect, queueAutoBackup, restoreFromBackupId, restoreFromFile, runAutoBackup, setAutoBackup, setBackupId, setDriveClientId, shareBackupToDrive } from './js/backup.js';
 import { formatKhataStatement, khKey, khataData } from './js/ledger.js';
 import {
   batteryAsk, calEnable, calPick, checkUpdate, initNative, latestUpdate, pushLocal,
-  pushPing, pushSetup, queueCal, queueSync, remList, resetSchedSig, saveToken,
+  pushPing, pushSetup, queueCal, queueSync, remList, resetSchedSig, saveToken, setDayRem,
   showUpdate, testNote, webReminders
 } from './js/native.js';
+import { buildStatementPdf } from './js/statement.js';
+import { buildReportPdf } from './js/report.js';
+import { WA_NUM, effStatus, needsAction, ownerEmailOf, planInfo } from './js/plan.js';
 import {
   crossList, khataList, mineList, rCal, rCross, rDash, rKhata, rMine, statItems
 } from './js/views.js';
 import {
   FS, addProg, askStudio, calcRem, checkAllHireClashes, closeBtn, closeSheet, drawHires, openSheet,
-  drawProgs, khBody, readHires, readProgs, remChipsHtml, setXK,
+  drawProgs, khBody, pastListHtml, readHires, readProgs, remChipsHtml, setXK,
   sheetOpen, showApprovals, showAutocomplete, showBlock, showDetail, waReminder, showForm, showKhata,
-  showNotifs, showPast, showPayModal, showPicker, showSettings, showStat,
+  bulkAlloc, bulkPreview, showBulkPay, showNotifs, showPast, showPayModal, showPicker, showSettings, showStat,
   showStudioForm, showSummary, showTeam, showTrash, venueSearch, whoAll,
   whoFind, whoRefresh
 } from './js/sheets.js';
@@ -45,6 +49,9 @@ const ctx = {
   team: [],
   notifs: [],
   pendingUsers: [],
+  allUsers: [],
+  plan: null,
+  planBan: '',
   view: 'dash',
   crossF: 'in',
   calMonth: new Date(),
@@ -144,7 +151,7 @@ function showBgPicker(startFile) {
         <button class="btn-tonal" id="bgRemove" style="margin-top:0">Background hatao</button>
         <button class="btn" id="bgApply" style="margin-top:0">Apply karo</button>
       </div>
-      <div class="muted" style="font-size:12px;margin-top:8px">Pehle yahan preview dekhein, Apply dabane par hi lagega.</div>
+      
     </div>`, 'tall');
   paint();
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
@@ -167,15 +174,25 @@ function showBgPicker(startFile) {
 }
 
 /* WhatsApp / GitHub: seedha app mein kholo, browser mein nahi */
-function openWA(text) {
-  const num = '923222058525';
-  const web = 'https://wa.me/' + num + (text ? '?text=' + encodeURIComponent(text) : '');
+function waGo(num, text) {
+  num = String(num || '').replace(/\D/g, '');
+  const q = text ? encodeURIComponent(text) : '';
+  const web = 'https://wa.me/' + num + (q ? '?text=' + q : '');
+  const app = 'whatsapp://send?' + (num ? 'phone=' + num : '') + (num && q ? '&' : '') + (q ? 'text=' + q : '');
   let left = false;
   const onVis = () => { if (document.hidden) left = true; };
   document.addEventListener('visibilitychange', onVis);
-  try { window.location.href = 'whatsapp://send?phone=' + num + (text ? '&text=' + encodeURIComponent(text) : ''); } catch { /* ignore */ }
+  try { window.location.href = app; } catch { /* ignore */ }
   setTimeout(() => { document.removeEventListener('visibilitychange', onVis); if (!left) window.open(web, '_system'); }, 1400);
 }
+const openWA = text => waGo(WA_NUM, text);
+document.addEventListener('click', ev => {
+  const a = ev.target && ev.target.closest ? ev.target.closest('a[href^="https://wa.me/"]') : null;
+  if (!a) return;
+  ev.preventDefault();
+  try { const u = new URL(a.href); waGo(u.pathname.slice(1), u.searchParams.get('text') || ''); } catch { /* ignore */ }
+}, true);
+const blockedSt = st => st === 'pending' || st === 'rejected' || st === 'expired';
 function openGH() { window.location.href = 'https://github.com/Bilalalichaki'; }
 
 let bootT0 = (typeof performance !== 'undefined' ? performance.now() : 0);
@@ -200,7 +217,6 @@ function applyTheme() {
 if (mq && mq.addEventListener) mq.addEventListener('change', applyTheme);
 
 /* ================= Header & Render ================= */
-let rotI = 0;
 let lastSync = 0;
 function rotTick() {
   if (!ctx.me || ctx.view !== 'dash') return;
@@ -250,7 +266,7 @@ function countUp() {
 }
 
 function render() {
-  if (!ctx.me || ctx.me.status === 'pending' || ctx.me.status === 'rejected') return;
+  if (!ctx.me || blockedSt(ctx.me.status)) return;
   ctx.latestUpdate = latestUpdate;
   const fn = { dash: rDash, cross: rCross, mine: rMine, cal: rCal, khata: rKhata }[ctx.view];
   const h = fn(ctx), key = ctx.view + '|' + getLang() + '|' + h;
@@ -259,6 +275,8 @@ function render() {
   $('#view').innerHTML = h;
   if (ctx.view === 'dash' && countNext) { countNext = false; countUp(); }
   document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('on', b.dataset.v === ctx.view));
+  placeOrb(true);
+  requestAnimationFrame(() => placeOrb(false));
   setBar();
 }
 
@@ -358,18 +376,36 @@ function alertNew() {
 }
 
 /* ================= Save / Phase / Payment / Delete ================= */
+function commitEv(ev, isNew = false) {
+  const prev = { allEv: ctx.allEv, events: ctx.events, trash: ctx.trash, sig: evSig };
+  ctx.allEv = isNew ? [ev, ...ctx.allEv] : ctx.allEv.map(x => x.id === ev.id ? ev : x);
+  ctx.events = ctx.allEv.filter(e => !e.deletedAt);
+  ctx.trash = ctx.allEv.filter(e => e.deletedAt);
+  if (ctx.me) lsSet('me_ev_' + ctx.me.email, JSON.stringify(ctx.allEv));
+  return prev;
+}
+
+function rollbackEv(prev) {
+  if (!prev) return;
+  ctx.allEv = prev.allEv;
+  ctx.events = prev.events;
+  ctx.trash = prev.trash;
+  evSig = prev.sig;
+  if (ctx.me) lsSet('me_ev_' + ctx.me.email, JSON.stringify(ctx.allEv));
+  schedRender();
+}
+
 async function answerInvite(id, ans) {
   const e = ctx.events.find(x => x.id === id); if (!e) return false;
-  try {
-    await ctx.store.save({ ...e, status: ans, updatedAt: new Date().toISOString() });
-    if (sheetOpen()) closeSheet(ctx);
-    toast(ans === 'accepted' ? 'Crossing qubool kar li' : 'Crossing radd kar di');
-    await notify({ ...e, status: ans }, ans, others(e));
-    return true;
-  } catch (er) {
-    toast('Nahi hua: ' + (er.message || er));
-    return false;
-  }
+  const ev = { ...e, status: ans, updatedAt: new Date().toISOString() };
+  const prev = commitEv(ev);
+  if (sheetOpen()) closeSheet(ctx);
+  schedRender();
+  toast(ans === 'accepted' ? 'Crossing qubool kar li' : 'Crossing radd kar di');
+  Promise.resolve(ctx.store.save(ev))
+    .then(() => notify(ev, ans, others(ev)))
+    .catch(er => { rollbackEv(prev); toast('Nahi hua: ' + (er.message || er)); });
+  return true;
 }
 
 function openEv(e) { return e.block ? showBlock(e, ctx) : showDetail(e, ctx); }
@@ -390,149 +426,157 @@ function waMenu(num, nm) {
 
 async function saveBlock() {
   if (saving) return;
-  const date = (($('#bDate') || {}).value || '').trim(), note = (($('#bNote') || {}).value || '').trim();
-  if (!date) return toast('Tareekh chunein');
-  const old = ctx.editing && ctx.editing.block ? ctx.editing : null;
-  const clash = ctx.events.filter(o => (!old || o.id !== old.id) && o.date === date && live(o) && phaseOf(o) !== 'cancelled' && o.kind !== 'given' && !o.block);
-  if (clash.length && !(await ask(`Is tareekh par pehle se event hai:<br>${clash.map(c => '&bull; ' + esc(titleOf(c))).join('<br>')}<br><br>Phir bhi date band karun?`, 'Band karo', 'Wapas'))) return;
-  const ev = norm({
-    id: old ? old.id : 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-    title: note ? 'Date band: ' + note : 'Date band', type: '', block: true,
-    date, start: '', end: '', venue: '', client: '', clientPhone: '', kind: 'personal',
-    ownerEmail: old ? old.ownerEmail : ctx.me.email, ownerName: old ? old.ownerName : ctx.me.name,
-    notes: note, remind: false, phase: 'confirmed', happened: true, programs: [], hires: [], payments: [],
-    watchers: [], studio: old ? old.studio || '' : (ctx.me.studio || ''),
-    deletedAt: '', deletedBy: '', lastBy: ctx.me.email, lastByName: ctx.me.name,
-    createdAt: old ? old.createdAt : new Date().toISOString(), updatedAt: new Date().toISOString()
-  });
-  ev.teamEmails = teamEmailsFor(ev, old); ev.members = membersFor(ev, old);
-  ctx.events = old ? ctx.events.map(x => x.id === ev.id ? ev : x) : [ev, ...ctx.events];
-  ctx.allEv = old ? ctx.allEv.map(x => x.id === ev.id ? ev : x) : [ev, ...ctx.allEv];
-  closeSheet(ctx); render(); toast('Date band ho gayi');
-  queueAutoBackup(ctx);
-  Promise.resolve(ctx.store.save(ev)).catch(er => toast('Cloud sync masla: ' + (er && er.message ? er.message : er)));
+  saving = true;
+  try {
+    const date = (($('#bDate') || {}).value || '').trim(), note = (($('#bNote') || {}).value || '').trim();
+    if (!date) return toast('Tareekh chunein');
+    const old = ctx.editing && ctx.editing.block ? ctx.editing : null;
+    const clash = ctx.events.filter(o => (!old || o.id !== old.id) && o.date === date && live(o) && phaseOf(o) !== 'cancelled' && o.kind !== 'given' && !o.block);
+    if (clash.length && !(await ask(`Is tareekh par pehle se event hai:<br>${clash.map(c => '&bull; ' + esc(titleOf(c))).join('<br>')}<br><br>Phir bhi date band karun?`, 'Band karo', 'Wapas'))) return;
+    const ev = norm({
+      id: old ? old.id : 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      title: note ? 'Date band: ' + note : 'Date band', type: '', block: true,
+      date, start: '', end: '', venue: '', client: '', clientPhone: '', kind: 'personal',
+      ownerEmail: old ? old.ownerEmail : ctx.me.email, ownerName: old ? old.ownerName : ctx.me.name,
+      notes: note, remind: false, phase: 'confirmed', happened: true, programs: [], hires: [], payments: [],
+      watchers: [], studio: old ? old.studio || '' : (ctx.me.studio || ''),
+      deletedAt: '', deletedBy: '', lastBy: ctx.me.email, lastByName: ctx.me.name,
+      createdAt: old ? old.createdAt : new Date().toISOString(), updatedAt: new Date().toISOString()
+    });
+    ev.teamEmails = teamEmailsFor(ev, old); ev.members = membersFor(ev, old);
+    const prev = commitEv(ev, !old);
+    haptic('light');
+    closeSheet(ctx);
+    schedRender();
+    toast('Date band ho gayi');
+    queueAutoBackup(ctx);
+    Promise.resolve(ctx.store.save(ev)).catch(er => {
+      rollbackEv(prev);
+      toast('Cloud sync masla: ' + (er && er.message ? er.message : er));
+    });
+  } finally {
+    saving = false;
+  }
 }
 
 async function saveForm() {
   if (saving) return;
   if (ctx.editing && !canEdit(ctx.editing, ctx.me, ctx.team)) return;
-  const g = id => (($('#' + id) || {}).value || '').trim();
-  const on = id => !!($('#' + id) && $('#' + id).checked);
-  const kind = ctx.formKind, old = ctx.editing, X = kind !== 'personal', given = kind === 'given';
-
-  readProgs(); readHires();
-  const hold = on('fHold'), date = g('fDate');
-  const checks = {};
-  CHECKS.forEach((c, i) => { const el = document.querySelector(`[data-ck="${i}"]`); checks[c] = !!(el && el.checked); });
-
-  const hires = FS.hires.filter(h => h.name || h.phone || h.fee || h.advance).map((h, i) => {
-    const oldH = old ? hiresOf(old)[i] : null;
-    return {
-      name: h.name, phone: h.phone, fee: num(h.fee),
-      advance: num(h.advance),
-      paid: !!h.paid || (oldH ? !!oldH.paid : false)
-    };
-  });
-
-  const programs = X ? [] : FS.programs;
-  const cname = g('fCName');
-  const client = given ? g('fOutClient') : g('fClient');
-  const clientPhone = given ? g('fOutClientNo') : g('fClientNo');
-  const total = num(g('fTotal'));
-  const clientTotal = given ? num(g('fClientTotal')) : 0;
-  const adv = num(g('fAdvance'));
-  const paidTick = on('fPaid') && !!(old && old.date === date && payOK(old));
-
-  let inviteeEmail = old ? old.inviteeEmail || '' : '';
-  if (given) {
-    const rawInv = g('fCEmail');
-    if (rawInv) {
-      const found = await Promise.race([whoFind(rawInv, ctx), new Promise(r => setTimeout(() => r(undefined), 1500))]);
-      if (found && !found.self) inviteeEmail = found.email;
-      else if (rawInv.includes('@')) inviteeEmail = rawInv.toLowerCase();
-    } else if (!old) {
-      inviteeEmail = '';
-    }
-  }
-
-  const kindChanged = !!(old && old.kind !== kind);
-  const title = X
-    ? ((kindChanged && / k[oi] crossing$/.test(g('fTitle')) ? '' : g('fTitle')) || (cname ? cname + (given ? ' ko crossing' : ' ki crossing') : 'Crossing'))
-    : (client || programs.map(p => p.name).join(' + ') || 'Event');
-
-  const baseOwner = old ? old.ownerEmail : ctx.me.email;
-  const baseOwnerName = old ? old.ownerName : ctx.me.name;
-
-  const ev = norm({
-    id: old ? old.id : 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-    title,
-    type: X ? '' : (programs[0] ? programs[0].name : ''),
-    date, start: on('fFull') ? '' : g('fStart'), end: on('fFull') ? '' : g('fEnd'), venue: g('fVenue'),
-    client: X && !given ? (old ? old.client || '' : '') : client,
-    clientPhone: X && !given ? (old ? old.clientPhone || '' : '') : clientPhone,
-    kind,
-    ownerEmail: baseOwner,
-    ownerName: baseOwnerName,
-    assigned: given ? cname : (old && !kindChanged ? old.assigned || '' : ''),
-    assignedPhone: given ? g('fCPhone') : (old ? old.assignedPhone || '' : ''),
-    fromName: kind === 'received' ? cname : (old ? old.fromName || '' : ''),
-    fromContact: kind === 'received' ? g('fCPhone') : (old ? old.fromContact || '' : ''),
-    inviteeEmail,
-    status: old ? old.status || '' : (kind === 'received' ? 'accepted' : (inviteeEmail ? 'pending' : '')),
-    notes: g('fNotes'),
-    checks: X ? (old ? old.checks || {} : {}) : checks,
-    remind: $('#fRemind') ? $('#fRemind').checked : true,
-    total: given ? 0 : total,
-    clientTotal,
-    advance: adv,
-    crossFee: X ? total : (old ? old.crossFee || 0 : 0),
-    payments: old ? (old.payments || []).map(p => kindChanged && p && p.target && /^studio_(in|out)$/.test(p.target) ? { ...p, target: kind === 'given' ? 'studio_out' : 'studio_in' } : p) : [],
-    programs,
-    services: X ? { photo: on('xPhoto'), video: on('xVideo'), drone: on('xDrone') } : {},
-    gender: X ? { male: on('xMale'), female: on('xFemale') } : {},
-    hires,
-    hiredName: '', hiredPhone: '', hiredFee: 0, hiredPaid: false,
-    phase: hold ? 'hold' : (old && phaseOf(old) === 'cancelled' ? 'cancelled' : 'confirmed'),
-    holdUntil: hold ? g('fHoldUntil') : '',
-    watchers: old ? old.watchers || [] : [],
-    studio: old ? old.studio || (ctx.me.studio || '') : (ctx.me.studio || ''),
-    paid: given ? (old ? !!old.paid : false) : paidTick,
-    feePaid: given ? paidTick : (old ? !!old.feePaid : false),
-    paidBy: old ? old.paidBy || {} : {},
-    cancelledAt: old ? old.cancelledAt || '' : '',
-    happened: !!(old && old.date === date && old.happened),
-    deletedAt: '', deletedBy: '',
-    lastBy: ctx.me.email, lastByName: ctx.me.name,
-    createdAt: old ? old.createdAt : new Date().toISOString(),
-    updatedAt: new Date().toISOString()
-  });
-
-  ev.teamEmails = teamEmailsFor(ev, old);
-  ev.members = membersFor(ev, old);
-
-  if (kind !== 'given' && ev.date && phaseOf(ev) !== 'cancelled' && !hires.length) {
-    const clash = ctx.events.filter(o => o.id !== ev.id && o.date === ev.date && live(o) && phaseOf(o) !== 'cancelled' && o.kind !== 'given' && !hiresOf(o).length && overlap(o, ev));
-    if (clash.length) {
-      const l = clash.map(c => `&bull; ${esc(c.block ? 'Date band' + (c.notes ? ' (' + c.notes + ')' : '') : titleOf(c))}${phaseOf(c) === 'hold' ? ' [HOLD]' : ''} (${c.start ? t12(c.start) + (c.end ? ' – ' + t12(c.end) : '') : 'Poora din'})`).join('<br>');
-      await ask(`${ev.start ? 'Is waqt' : 'Is din'} aap ka pehle se event / hold hai:<br>${l}<br><br>Doosra waqt chunein ya Crew hire karke bhejein.`, 'Theek hai', 'Band');
-      return;
-    }
-  }
-
-  /* Optimistic instant save: UI turant update aur sheet band, background mein Firestore sync + Auto-Backup */
   saving = true;
-  ctx.events = old ? ctx.events.map(x => x.id === ev.id ? ev : x) : [ev, ...ctx.events];
-  ctx.allEv = old ? ctx.allEv.map(x => x.id === ev.id ? ev : x) : [ev, ...ctx.allEv];
-  haptic('heavy');
-  closeSheet(ctx);
-  render();
-  toast('Save ho gaya' + (ev.members.length > 1 ? ' · partners ko notify kar diya' : ''));
-  saving = false;
-  queueAutoBackup(ctx);
+  try {
+    const g = id => (($('#' + id) || {}).value || '').trim();
+    const on = id => !!($('#' + id) && $('#' + id).checked);
+    const kind = ctx.formKind, old = ctx.editing, X = kind !== 'personal', given = kind === 'given';
 
-  Promise.resolve(ctx.store.save(ev))
-    .then(() => { afterSave(old, ev); autoSaveContactsFromEvent(ev); })
-    .catch(er => toast('Cloud sync masla: ' + (er && er.message ? er.message : er)));
+    readProgs(); readHires();
+    const hold = on('fHold'), date = g('fDate');
+    const checks = {};
+    CHECKS.forEach((c, i) => { const el = document.querySelector(`[data-ck="${i}"]`); checks[c] = !!(el && el.checked); });
+
+    const hires = FS.hires.filter(h => h.name || h.phone || h.fee || h.advance).map((h, i) => {
+      const oldH = old ? hiresOf(old)[i] : null;
+      return {
+        name: h.name, phone: h.phone, type: h.type || '', fee: num(h.fee),
+        advance: num(h.advance),
+        paid: !!h.paid || (oldH ? !!oldH.paid : false)
+      };
+    });
+
+    const programs = X ? [] : FS.programs;
+    const cname = g('fCName');
+    const client = given ? g('fOutClient') : g('fClient');
+    const clientPhone = given ? g('fOutClientNo') : g('fClientNo');
+    const total = num(g('fTotal'));
+    const clientTotal = given ? num(g('fClientTotal')) : 0;
+    const adv = num(g('fAdvance'));
+    const paidTick = on('fPaid') && !!(old && old.date === date && payOK(old));
+    const inviteeEmail = old ? old.inviteeEmail || '' : '';
+
+    const kindChanged = !!(old && old.kind !== kind);
+    const title = X
+      ? ((kindChanged && / k[oi] crossing$/.test(g('fTitle')) ? '' : g('fTitle')) || (cname ? cname + (given ? ' ko crossing' : ' ki crossing') : 'Crossing'))
+      : (client || programs.map(p => p.name).join(' + ') || 'Event');
+
+    const baseOwner = old ? old.ownerEmail : ctx.me.email;
+    const baseOwnerName = old ? old.ownerName : ctx.me.name;
+
+    const ev = norm({
+      id: old ? old.id : 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      title,
+      type: X ? '' : (programs[0] ? programs[0].name : ''),
+      date, start: on('fFull') ? '' : g('fStart'), end: on('fFull') ? '' : g('fEnd'), venue: g('fVenue'),
+      groom: X ? (old ? old.groom || '' : '') : g('fGroom'),
+      bride: X ? (old ? old.bride || '' : '') : g('fBride'),
+      client: X && !given ? (old && old.kind === 'received' ? old.client || '' : '') : client,
+      clientPhone: X && !given ? (old && old.kind === 'received' ? old.clientPhone || '' : '') : clientPhone,
+      kind,
+      ownerEmail: baseOwner,
+      ownerName: baseOwnerName,
+      assigned: given ? cname : (old && !kindChanged ? old.assigned || '' : ''),
+      assignedPhone: given ? g('fCPhone') : (old ? old.assignedPhone || '' : ''),
+      fromName: kind === 'received' ? cname : (old ? old.fromName || '' : ''),
+      fromContact: kind === 'received' ? g('fCPhone') : (old ? old.fromContact || '' : ''),
+      inviteeEmail,
+      status: old ? old.status || '' : (kind === 'received' ? 'accepted' : (inviteeEmail ? 'pending' : '')),
+      notes: g('fNotes'),
+      checks: X ? (old ? old.checks || {} : {}) : checks,
+      remind: $('#fRemind') ? $('#fRemind').checked : true,
+      total: given ? 0 : total,
+      clientTotal,
+      advance: adv,
+      crossFee: X ? total : (old ? old.crossFee || 0 : 0),
+      payments: old ? (old.payments || []).map(p => kindChanged && p && p.target && /^studio_(in|out)$/.test(p.target) ? { ...p, target: kind === 'given' ? 'studio_out' : 'studio_in' } : p) : [],
+      programs,
+      services: X ? { photo: on('xPhoto'), video: on('xVideo'), drone: on('xDrone') } : {},
+      gender: X ? { male: on('xMale'), female: on('xFemale') } : {},
+      hires,
+      hiredName: '', hiredPhone: '', hiredFee: 0, hiredPaid: false,
+      phase: hold ? 'hold' : (old && phaseOf(old) === 'cancelled' ? 'cancelled' : 'confirmed'),
+      holdUntil: hold ? g('fHoldUntil') : '',
+      watchers: old ? old.watchers || [] : [],
+      studio: old ? old.studio || (ctx.me.studio || '') : (ctx.me.studio || ''),
+      paid: given ? (old ? !!old.paid : false) : paidTick,
+      feePaid: given ? paidTick : (old ? !!old.feePaid : false),
+      paidBy: old ? old.paidBy || {} : {},
+      cancelledAt: old ? old.cancelledAt || '' : '',
+      happened: !!(old && old.date === date && old.happened),
+      deletedAt: '', deletedBy: '',
+      lastBy: ctx.me.email, lastByName: ctx.me.name,
+      createdAt: old ? old.createdAt : new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    });
+
+    ev.teamEmails = teamEmailsFor(ev, old);
+    ev.members = membersFor(ev, old);
+
+    if (kind !== 'given' && ev.date && phaseOf(ev) !== 'cancelled' && !hires.length) {
+      const clash = ctx.events.filter(o => o.id !== ev.id && o.date === ev.date && live(o) && phaseOf(o) !== 'cancelled' && o.kind !== 'given' && !hiresOf(o).length && overlap(o, ev));
+      if (clash.length) {
+        const l = clash.map(c => `&bull; ${esc(c.block ? 'Date band' + (c.notes ? ' (' + c.notes + ')' : '') : titleOf(c))}${phaseOf(c) === 'hold' ? ' [HOLD]' : ''} (${c.start ? t12(c.start) + (c.end ? ' – ' + t12(c.end) : '') : 'Poora din'})`).join('<br>');
+        await ask(`${ev.start ? 'Is waqt' : 'Is din'} aap ka pehle se event / hold hai:<br>${l}<br><br>Doosra waqt chunein ya Crew hire karke bhejein.`, 'Theek hai', 'Band');
+        return;
+      }
+    }
+
+    /* Optimistic instant save: UI turant update aur sheet band, background mein Firestore sync + Auto-Backup */
+    const prev = commitEv(ev, !old);
+    haptic('heavy');
+    closeSheet(ctx);
+    schedRender();
+    toast('Save ho gaya' + (ev.members.length > 1 ? ' · partners ko notify kar diya' : ''));
+    queueAutoBackup(ctx);
+    queueSync(() => ctx);
+    queueCal(() => ctx);
+
+    Promise.resolve(ctx.store.save(ev))
+      .then(() => { afterSave(old, ev); autoSaveContactsFromEvent(ev); })
+      .catch(er => {
+        rollbackEv(prev);
+        toast('Cloud sync masla: ' + (er && er.message ? er.message : er));
+      });
+  } finally {
+    saving = false;
+  }
 }
 
 async function ensureSharedContact(name, phone, role) {
@@ -605,16 +649,15 @@ async function setPhase(e, ph, quiet) {
     : ph === 'hold' ? 'Is event ko HOLD par daal dun? Partners ko alert jaye ga.' : '';
   if (!quiet && text && !(await ask(text, ph === 'hold' ? 'Hold karein' : ph === 'cancelled' && was === 'hold' ? 'Reject karo' : 'Cancel / Reject', 'Nahi'))) return;
   const ev = { ...e, phase: ph, updatedAt: new Date().toISOString(), cancelledAt: ph === 'cancelled' ? new Date().toISOString() : '' };
-  try {
-    await ctx.store.save(ev);
-    haptic('light');
-    if (!quiet && sheetOpen()) closeSheet(ctx);
-    toast(ph === 'confirmed' ? (was === 'hold' ? 'Done! Date pakki ho gayi' : 'Event dobara chalu') : ph === 'hold' ? 'Date Hold par daal di' : 'Event reject/cancel, tareekh khali');
-    const ntype = ph === 'confirmed' ? (was === 'hold' ? 'done' : 'update') : ph === 'hold' ? 'hold' : (was === 'hold' ? 'reject' : 'cancel');
-    await notify(ev, ntype, others(ev));
-  } catch (er) {
-    toast('Nahi hua: ' + (er.message || er));
-  }
+  const prev = commitEv(ev);
+  haptic('light');
+  if (!quiet && sheetOpen()) closeSheet(ctx);
+  schedRender();
+  toast(ph === 'confirmed' ? (was === 'hold' ? 'Done! Date pakki ho gayi' : 'Event dobara chalu') : ph === 'hold' ? 'Date Hold par daal di' : 'Event reject/cancel, tareekh khali');
+  const ntype = ph === 'confirmed' ? (was === 'hold' ? 'done' : 'update') : ph === 'hold' ? 'hold' : (was === 'hold' ? 'reject' : 'cancel');
+  Promise.resolve(ctx.store.save(ev))
+    .then(() => notify(ev, ntype, others(ev)))
+    .catch(er => { rollbackEv(prev); toast('Nahi hua: ' + (er.message || er)); });
 }
 
 async function savePayment(eventId, target, targetIdx) {
@@ -669,19 +712,78 @@ async function savePayment(eventId, target, targetIdx) {
     if (tot > 0 && paidSum >= tot) ev.paid = true;
   }
 
-  try {
-    await ctx.store.save(ev);
-    ctx.events = ctx.events.map(x => x.id === eventId ? ev : x);
-    haptic('heavy');
-    toast(`${rs(amt)} payment save ho gayi`);
-    const teamTargets = (ev.teamEmails || []).filter(m => m !== ctx.me.email);
-    if (teamTargets.length) await notify(ev, 'payment', teamTargets, `${ctx.me.name} ne ${titleOf(ev)} mein ${rs(amt)} (${method}) payment record ki.`);
-    if (ctx.khCur) showKhata(ctx.khCur, ctx);
-    else showPayModal(eventId, target, idx, ctx);
-    render();
-  } catch (er) {
-    toast('Save nahi hua: ' + (er.message || er));
+  const prev = commitEv(ev);
+  if (ctx.editing && ctx.editing.id === eventId) ctx.editing = ev;
+  haptic('heavy');
+  toast(`${rs(amt)} payment save ho gayi`);
+  if (ctx.khCur && $('#khb')) showKhata(ctx.khCur, ctx);
+  else showPayModal(eventId, target, idx, ctx);
+  schedRender();
+  queueAutoBackup(ctx);
+
+  Promise.resolve(ctx.store.save(ev))
+    .then(() => {
+      const teamTargets = (ev.teamEmails || []).filter(m => m !== ctx.me.email);
+      if (teamTargets.length) notify(ev, 'payment', teamTargets, `${ctx.me.name} ne ${titleOf(ev)} mein ${rs(amt)} (${method}) payment record ki.`);
+    })
+    .catch(er => { rollbackEv(prev); toast('Save nahi hua: ' + (er.message || er)); });
+}
+
+/* Ek payment event par lagao (savePayment jaisa hisab) — bulk ke liye */
+function payEv(e, target, idx, pay) {
+  let payments = [...(e.payments || [])];
+  if (!payTx(e, target, target === 'hire' ? idx : null).length) {
+    const legacyAdv = target === 'hire' ? (Number((hiresOf(e)[idx] || {}).advance) || 0)
+      : (target === 'studio_out' && e.kind === 'given') ? (Number(e.advance) || 0)
+      : (target !== 'client' || e.kind !== 'given') ? (Number(e.advance) || 0) : 0;
+    if (legacyAdv > 0) payments.push({ id: 'p' + (Date.now() - 1).toString(36) + Math.random().toString(36).slice(2, 4), target, targetIdx: target === 'hire' ? idx : null, amount: legacyAdv, date: e.date || today(), method: 'Advance', note: 'Initial advance', by: e.ownerEmail, byName: e.ownerName || 'Studio' });
   }
+  payments.push(pay);
+  const sumFor = (tg, ix = null) => payments.filter(p => p.target === tg && (ix === null || Number(p.targetIdx) === Number(ix))).reduce((s, p) => s + (Number(p.amount) || 0), 0);
+  const ev = { ...e, payments, updatedAt: new Date().toISOString() };
+  if (target === 'hire') {
+    const tot = Number((hiresOf(ev)[idx] || {}).fee) || 0, ps = sumFor('hire', idx);
+    ev.hires = hiresOf(ev).map((h, i) => i === idx ? { ...h, advance: ps, paid: tot > 0 ? ps >= tot : h.paid } : h);
+  } else if (target === 'studio_out') {
+    const tot = crossOutTotal(ev), ps = sumFor('studio_out'); ev.advance = ps; if (tot > 0 && ps >= tot) ev.feePaid = true;
+  } else if (target === 'client' && ev.kind === 'given') {
+    const tot = incomeTotal(ev), ps = sumFor('client'); if (tot > 0 && ps >= tot) ev.paid = true;
+  } else {
+    const tot = incomeTotal(ev), ps = sumFor(target); ev.advance = ps; if (tot > 0 && ps >= tot) ev.paid = true;
+  }
+  return ev;
+}
+
+async function saveBulkPay() {
+  const amt = num((($('#bAmt') || {}).value || ''));
+  if (!amt) return toast('Sahi raqam likhein');
+  const sel = [...document.querySelectorAll('[data-bk]')].filter(c => c.checked).map(c => ({ key: c.dataset.bk, rem: Number(c.dataset.rem) }));
+  if (!sel.length) return toast('Kam az kam ek event chunein');
+  const tot = sel.reduce((s, x) => s + x.rem, 0);
+  if (amt > tot) return toast('Raqam zyada hai — chune hue baqi sirf ' + rs(tot));
+  const date = (($('#bDate') || {}).value || '').trim() || today();
+  const method = (($('#bMethod') || {}).value || 'Cash').trim();
+  const note = (($('#bNote') || {}).value || '').trim();
+  const batch = 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  const al = bulkAlloc(sel, amt).filter(x => x.give > 0);
+  const saved = [];
+  for (const a of al) {
+    const [id, target, tix] = a.key.split('|');
+    const e = ctx.events.find(x => x.id === id); if (!e) continue;
+    const idx = Number(tix) || 0;
+    const ev = payEv(e, target, idx, {
+      id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      target, targetIdx: target === 'hire' ? idx : null,
+      amount: a.give, date, method, note, batch, batchAmt: amt, by: ctx.me.email, byName: ctx.me.name
+    });
+    saved.push({ ev, prev: commitEv(ev) });
+  }
+  haptic('heavy');
+  toast(`${rs(amt)} ${saved.length} event par lag gaye`);
+  if (ctx.khCur) showKhata(ctx.khCur, ctx); else closeSheet(ctx);
+  schedRender();
+  queueAutoBackup(ctx);
+  for (const s of saved) Promise.resolve(ctx.store.save(s.ev)).catch(er => { rollbackEv(s.prev); toast('Nahi hua: ' + (er.message || er)); });
 }
 
 async function deletePayment(eventId, payId) {
@@ -703,13 +805,13 @@ async function deletePayment(eventId, payId) {
     const paidSum = sumFor(tx.target); ev.advance = paidSum; ev.paid = incomeTotal(ev) > 0 ? paidSum >= incomeTotal(ev) : false;
   }
 
-  try {
-    await ctx.store.save(ev);
-    ctx.events = ctx.events.map(x => x.id === eventId ? ev : x);
-    toast('Entry hata di gayi');
-    showPayModal(eventId, tx.target, tx.targetIdx || 0, ctx);
-    render();
-  } catch (er) { toast('Nahi hua: ' + (er.message || er)); }
+  const prev = commitEv(ev);
+  if (ctx.editing && ctx.editing.id === eventId) ctx.editing = ev;
+  toast('Entry hata di gayi');
+  showPayModal(eventId, tx.target, tx.targetIdx || 0, ctx);
+  schedRender();
+  queueAutoBackup(ctx);
+  Promise.resolve(ctx.store.save(ev)).catch(er => { rollbackEv(prev); toast('Nahi hua: ' + (er.message || er)); });
 }
 
 async function setPay(id, role, on, idx) {
@@ -722,71 +824,82 @@ async function setPay(id, role, on, idx) {
         ? { ...e, paid: on }
         : { ...e, paidBy: { ...(e.paidBy || {}), [ctx.me.email]: on } };
   ev.updatedAt = new Date().toISOString();
-  ctx.events = ctx.events.map(x => x.id === id ? ev : x);
+  const prev = commitEv(ev);
   const o = khataData(ctx.events, ctx.studios, ctx.me, ctx.team).find(x => x.key === ctx.khCur);
   const b = $('#khb');
   if (o && b) b.innerHTML = khBody(o, ctx);
-  render();
-  try { await ctx.store.save(ev); } catch (er) { toast('Save nahi hua: ' + (er.message || er)); }
+  schedRender();
+  Promise.resolve(ctx.store.save(ev)).catch(er => { rollbackEv(prev); toast('Save nahi hua: ' + (er.message || er)); });
 }
 
 async function softDelete(e) {
   const ev = { ...e, deletedAt: new Date().toISOString(), deletedBy: ctx.me.email, updatedAt: new Date().toISOString() };
-  try {
-    await ctx.store.save(ev);
-    closeSheet(ctx);
-    toast('Dustbin mein chala gaya (30 din tak wapas aa sakta hai)');
-    await notify(ev, 'deleted', others(ev));
-  } catch (er) {
-    toast('Delete nahi hua: ' + (er.message || er));
-  }
+  const prev = commitEv(ev);
+  closeSheet(ctx);
+  schedRender();
+  toast('Dustbin mein chala gaya (30 din tak wapas aa sakta hai)');
+  queueAutoBackup(ctx);
+  Promise.resolve(ctx.store.save(ev))
+    .then(() => notify(ev, 'deleted', others(ev)))
+    .catch(er => { rollbackEv(prev); toast('Delete nahi hua: ' + (er.message || er)); });
 }
 
 async function restoreEv(id) {
   const e = ctx.trash.find(x => x.id === id); if (!e) return;
   const ev = { ...e, deletedAt: '', deletedBy: '', updatedAt: new Date().toISOString(), teamEmails: teamEmailsFor(e), members: membersFor(e) };
-  try {
-    await ctx.store.save(ev);
-    ctx.trash = ctx.trash.filter(x => x.id !== id);
-    ctx.events = [...ctx.events, ev];
-    toast('Event wapas aa gaya');
-    await notify(ev, 'restored', others(ev));
-    showTrash(ctx); render();
-  } catch (er) { toast('Nahi hua: ' + (er.message || er)); }
+  const prev = commitEv(ev);
+  toast('Event wapas aa gaya');
+  showTrash(ctx); schedRender();
+  queueAutoBackup(ctx);
+  Promise.resolve(ctx.store.save(ev))
+    .then(() => notify(ev, 'restored', others(ev)))
+    .catch(er => { rollbackEv(prev); toast('Nahi hua: ' + (er.message || er)); });
 }
 
 async function purgeEv(id) {
   if (!(await ask('Ye event hamesha ke liye delete kar dun? Wapas nahi aaye ga.', 'Hamesha Hatao', 'Nahi'))) return;
-  try {
-    await ctx.store.remove(id);
-    ctx.trash = ctx.trash.filter(x => x.id !== id);
-    showTrash(ctx);
-  } catch (er) { toast('Nahi hua: ' + (er.message || er)); }
+  const prev = { allEv: ctx.allEv, events: ctx.events, trash: ctx.trash, sig: evSig };
+  ctx.allEv = ctx.allEv.filter(x => x.id !== id);
+  ctx.events = ctx.events.filter(x => x.id !== id);
+  ctx.trash = ctx.trash.filter(x => x.id !== id);
+  if (ctx.me) lsSet('me_ev_' + ctx.me.email, JSON.stringify(ctx.allEv));
+  showTrash(ctx);
+  Promise.resolve(ctx.store.remove(id)).catch(er => { rollbackEv(prev); toast('Nahi hua: ' + (er.message || er)); });
 }
 
 async function answerHappened(id, yes) {
   const e = ctx.events.find(x => x.id === id); if (!e) return;
-  const now = new Date().toISOString();
-  let ev = null;
-  if (yes) {
-    ev = { ...e, happened: true, updatedAt: now };
-    ctx.events = ctx.events.map(x => x.id === id ? ev : x);
-    ctx.allEv = (ctx.allEv || []).map(x => x.id === id ? ev : x);
-    toast('Confirmed! Payment ab khate mein aa gayi');
-  } else {
-    ctx.events = ctx.events.map(x => x.id === id ? { ...x, phase: 'cancelled' } : x);
+  const now = new Date().toISOString(), was = phaseOf(e);
+  const ev = yes
+    ? { ...e, happened: true, updatedAt: now }
+    : { ...e, phase: 'cancelled', cancelledAt: now, updatedAt: now };
+  const prev = commitEv(ev);
+  if (ctx.editing && ctx.editing.id === id) ctx.editing = ev;
+  haptic('light');
+  toast(yes ? 'Confirmed! Payment ab khate mein aa gayi' : 'Event reject/cancel, tareekh khali');
+
+  const pl = $('#pastList');
+  if (pl) {
+    if (ctx.pastQ().length) pl.innerHTML = pastListHtml(ctx, false);
+    else closeSheet(ctx);
+  } else if ($('#happenedBar') && ctx.editing && ctx.editing.id === id) {
+    if ($('#fNotes')) {
+      if (!yes) closeSheet(ctx);
+      else {
+        $('#happenedBar')?.remove();
+        const pd = $('#fPaid'); if (pd) pd.disabled = false;
+        $('#fPaidH')?.remove();
+      }
+    } else {
+      if (yes) showDetail(ev, ctx);
+      else closeSheet(ctx);
+    }
   }
-  /* UI pehle: turant update, cloud peeche */
-  if ($('#sheetBody .phase') && ctx.editing && ctx.editing.id === id) { closeSheet(ctx); }
-  else if (sheetOpen() && /Kya ye events hue/.test($('#sheetBody').textContent)) {
-    if (ctx.pastQ().length) showPast(ctx); else closeSheet(ctx);
-  }
-  render();
-  if (yes) {
-    Promise.resolve(ctx.store.save(ev)).catch(er => toast('Cloud sync masla: ' + (er.message || er)));
-  } else {
-    setPhase(e, 'cancelled', true);
-  }
+  schedRender();
+  queueAutoBackup(ctx);
+  Promise.resolve(ctx.store.save(ev))
+    .then(() => { if (!yes) notify(ev, was === 'hold' ? 'reject' : 'cancel', others(ev)); })
+    .catch(er => { rollbackEv(prev); toast('Cloud sync masla: ' + (er.message || er)); });
 }
 
 /* ================= Team, Studios Sync & Admin Approvals ================= */
@@ -795,6 +908,10 @@ async function setStudio(n) {
   try { await ctx.store.saveProfile({ email: ctx.me.email, name: ctx.me.name, studio: n }); } catch { /* later */ }
   setBar(); if (ctx.view === 'dash') render();
 }
+
+const rmKey = () => 'me_team_rm_' + (ctx.me ? ctx.me.email : '');
+const rmSet = () => new Set(jget(rmKey(), []));
+const rmMark = (email, on) => { const s = rmSet(); on ? s.add(email) : s.delete(email); lsSet(rmKey(), JSON.stringify([...s])); };
 
 function saveTeam() {
   lsSet('me_team_' + ctx.me.email, JSON.stringify(ctx.team));
@@ -840,10 +957,10 @@ async function showCred(email) {
   const t = ctx.team.find(x => x.email === email); if (!t) return;
   const c = await credGet(email);
   const u = t.username || (c && c.u) || '';
-  if (!c) { ask(`<b>${esc(t.name)}</b><br>Username: <b>${esc(u || '—')}</b><br>Password: <b>save nahi hai</b><br><span class="muted">Ye account purane version mein bana tha, is liye password yahan nahi hai.</span>`, 'Theek hai', 'Band karo'); return; }
+  if (!c) { ask(`<b>${esc(t.name)}</b><br>Username: <b>${esc(u || '—')}</b><br>Password: <b>save nahi hai</b>`, 'Theek hai', 'Band karo'); return; }
   const msg = `MyEvent login\nUsername: ${c.u}\nPassword: ${c.p}`;
   const go = await ask(`<b>${esc(t.name)}</b><br>Username: <b>${esc(c.u)}</b><br>Password: <b>${esc(c.p)}</b>`, 'WhatsApp par bhejo', 'Band karo');
-  if (go) window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
+  if (go) waGo('', msg);
 }
 function askName(title, val) {
   return new Promise(res => {
@@ -878,12 +995,12 @@ async function makeMember() {
       name, username: user, pass, studio: ctx.me.studio,
       admin: { email: ctx.me.email, name: ctx.me.name, username: lsGet('me_username', '') }
     });
-    ctx.team = [...ctx.team, { email: m.email, name: m.name, username: m.username }];
+    rmMark(m.email, false); ctx.team = [...ctx.team, { email: m.email, name: m.name, username: m.username }];
     credSave(m.email, user, pass);
     saveTeam();
     await sendNotif([m.email], 'team_add', `${ctx.me.name} ne aap ko ${ctx.me.studio} ki team mein add kiya.`, null);
     syncMembers(); showTeam(ctx); render();
-    ask(`<b>${esc(name)} ka account ban gaya!</b><br>Username: <b>${esc(user)}</b><br>Password: <b>${esc(pass)}</b><br><span class="muted">Ye login details partner ko dein.</span>`, 'Theek hai', 'Band karo');
+    ask(`<b>${esc(name)} ka account ban gaya!</b><br>Username: <b>${esc(user)}</b><br>Password: <b>${esc(pass)}</b>`, 'Theek hai', 'Band karo');
   } catch (er) {
     if (b) { b.disabled = false; b.textContent = 'Member Account Banao'; }
     toast((er && er.message) || 'Account nahi ban saka');
@@ -897,7 +1014,7 @@ async function addTeam() {
   if (!f) return toast('Is ka MyEvent account nahi mila');
   if (f.self) return toast('Ye aap khud hain');
   if (ctx.team.some(t => t.email === f.email)) return toast('Ye pehle se team mein hain');
-  ctx.team = [...ctx.team, { email: f.email, name: f.name || f.username || f.email, username: f.username || '' }];
+  rmMark(f.email, false); ctx.team = [...ctx.team, { email: f.email, name: f.name || f.username || f.email, username: f.username || '' }];
   saveTeam(); toast((f.name || f.username || 'Partner') + ' team mein add ho gaye');
   await sendNotif([f.email], 'team_add', `${ctx.me.name} ne aap ko ${ctx.me.studio ? ctx.me.studio + ' ki ' : 'apni '}team mein add kiya.`, null);
   syncMembers(); showTeam(ctx); render();
@@ -906,32 +1023,93 @@ async function addTeam() {
 async function rmTeam(email) {
   const t = ctx.team.find(x => x.email === email); if (!t) return;
   if (!(await ask(`${esc(t.name)} ko team se hata dun?`, 'Hatao', 'Nahi'))) return;
-  ctx.team = ctx.team.filter(x => x.email !== email); saveTeam();
-  await sendNotif([email], 'team_rm', `${ctx.me.name} ne aap ko studio team se hata diya.`, null);
-  syncMembers(); showTeam(ctx); render();
+  ctx.team = ctx.team.filter(x => x.email !== email); rmMark(email, true); saveTeam();
+  sendNotif([email], 'team_rm', `${ctx.me.name} ne aap ko studio team se hata diya.`, null);
+  /* Remove teammate access from studio events & contacts */
+  const now = new Date().toISOString();
+  const evUpdates = [];
+  ctx.allEv = ctx.allEv.map(e => {
+    if (!isStudioPartner(e, ctx.me, ctx.team) && e.ownerEmail !== ctx.me.email) return e;
+    const hadT = (e.teamEmails || []).includes(email);
+    const keepInMembers = email === e.ownerEmail || email === e.inviteeEmail || (e.watchers || []).includes(email);
+    const hadM = !keepInMembers && (e.members || []).includes(email);
+    if (!hadT && !hadM) return e;
+    const upd = {
+      ...e,
+      teamEmails: (e.teamEmails || []).filter(m => m !== email),
+      members: keepInMembers ? e.members : (e.members || []).filter(m => m !== email),
+      updatedAt: now
+    };
+    evUpdates.push(upd);
+    return upd;
+  });
+  ctx.events = ctx.allEv.filter(e => !e.deletedAt);
+  ctx.trash = ctx.allEv.filter(e => e.deletedAt);
+  ctx.studios = ctx.studios.map(s => {
+    if (s.owner !== ctx.me.email || !(s.teamEmails || []).includes(email)) return s;
+    const upd = { ...s, teamEmails: (s.teamEmails || []).filter(m => m !== email) };
+    Promise.resolve(ctx.store.saveStudio(upd)).catch(() => {});
+    return upd;
+  });
+  evUpdates.forEach(u => Promise.resolve(ctx.store.save(u)).catch(() => {}));
+  showTeam(ctx); schedRender();
 }
 
-function processTeamNotifs() {
+let teamAskBusy = false;
+async function processTeamNotifs() {
   const done = new Set(jget('me_tdone', [])); let ch = false;
+  const pendingAdds = [];
   ctx.notifs.filter(n => (n.type === 'team_add' || n.type === 'team_rm') && !done.has(n.id))
     .sort((a, b) => a.createdAt < b.createdAt ? -1 : 1)
     .forEach(n => {
-      done.add(n.id);
-      if (n.type === 'team_add' && !ctx.team.some(t => t.email === n.from)) {
-        ctx.team = [...ctx.team, { email: n.from, name: n.fromName || n.from, username: '' }]; ch = true;
-      }
-      if (n.type === 'team_rm' && ctx.team.some(t => t.email === n.from)) {
-        ctx.team = ctx.team.filter(t => t.email !== n.from); ch = true;
+      if (n.type === 'team_rm') {
+        done.add(n.id);
+        if (ctx.team.some(t => t.email === n.from)) {
+          ctx.team = ctx.team.filter(t => t.email !== n.from); ch = true;
+        }
+      } else if (n.type === 'team_add') {
+        if (ctx.team.some(t => t.email === n.from)) { done.add(n.id); return; }
+        pendingAdds.push(n);
       }
     });
   lsSet('me_tdone', JSON.stringify([...done].slice(-100)));
-  if (ch) { saveTeam(); syncMembers(); render(); }
+  if (ch) { saveTeam(); syncMembers(); schedRender(); }
+
+  if (pendingAdds.length && !teamAskBusy) {
+    teamAskBusy = true;
+    try {
+      for (const n of pendingAdds) {
+        if (done.has(n.id)) continue;
+        done.add(n.id);
+        lsSet('me_tdone', JSON.stringify([...done].slice(-100)));
+        if (ctx.team.some(t => t.email === n.from)) continue;
+        const ok = await ask(
+          `<b>${esc(n.fromName || n.from)}</b> (${esc(n.from)}) ne aap ko apni studio team mein add kiya hai.`,
+          'Team Join Karo', 'Radd Karo'
+        );
+        if (ok) {
+          rmMark(n.from, false); ctx.team = [...ctx.team, { email: n.from, name: n.fromName || n.from, username: '' }];
+          saveTeam(); syncMembers(); schedRender();
+          toast((n.fromName || 'Partner') + ' team mein shamil ho gaye');
+        }
+      }
+    } finally {
+      teamAskBusy = false;
+    }
+  }
 }
 
 async function refreshPendingUsers() {
-  if (!ctx.me || ctx.me.email !== ADMIN_EMAIL || !ctx.store.listPendingUsers) return;
+  if (!ctx.me || ctx.me.email !== ADMIN_EMAIL) return;
   try {
-    ctx.pendingUsers = await ctx.store.listPendingUsers();
+    if (ctx.store.listUsers) {
+      ctx.allUsers = await ctx.store.listUsers();
+      /* Trial par aaye jis account ko 6 mahine guzar gaye aur package nahi liya, wo khud hat jata hai */
+      const old = ctx.allUsers.filter(u => u.email !== ADMIN_EMAIL && u.role !== 'member' && u.plan === 'trial' && Number(u.trialEnd) && Number(u.trialEnd) + 182 * 86400000 < Date.now());
+      for (const u of old) { try { await ctx.store.removeUser(u.email); } catch { /* ignore */ } }
+      if (old.length) ctx.allUsers = ctx.allUsers.filter(u => !old.includes(u));
+      ctx.pendingUsers = ctx.allUsers.filter(needsAction); }
+    else ctx.pendingUsers = await ctx.store.listPendingUsers();
     schedRender();
   } catch { /* ignore */ }
 }
@@ -939,11 +1117,20 @@ async function refreshPendingUsers() {
 async function handleApproval(status, email) {
   if (!ctx.me || ctx.me.email !== ADMIN_EMAIL) return;
   try {
-    await ctx.store.setUserStatus(email, status, ctx.me.email);
-    ctx.pendingUsers = ctx.pendingUsers.filter(u => u.email !== email);
-    await sendNotif([email], status === 'approved' ? 'approved' : 'declined',
-      status === 'approved' ? 'Mubarak! Aap ka MyEvent account approve ho gaya hai.' : 'Aap ki signup request approve nahi ho saki.', null);
-    toast(status === 'approved' ? `${email} approve ho gaya` : `${email} reject ho gaya`);
+    if (status === 'grant') {
+      await ctx.store.grantPlan(email, ctx.me.email);
+      await sendNotif([email], 'approved', 'Aap ka MyEvent package 1 saal ke liye active ho gaya hai.', null);
+      toast(`${email}: 1 saal allow ho gaya`);
+    } else if (status === 'delete') {
+      if (!await ask(`${email} ka account hamesha ke liye hata dein?`, 'Hatao', 'Nahi')) return;
+      await ctx.store.removeUser(email);
+      toast('Account hata diya');
+    } else {
+      await ctx.store.setUserStatus(email, status, ctx.me.email);
+      await sendNotif([email], 'declined', 'Aap ki signup request approve nahi ho saki.', null);
+      toast(`${email} reject ho gaya`);
+    }
+    await refreshPendingUsers();
     showApprovals(ctx);
     render();
   } catch (er) {
@@ -991,28 +1178,66 @@ async function saveStudio(id) {
     phone: ($('#stPhone')?.value || '').trim(),
     createdAt: old ? old.createdAt : new Date().toISOString()
   };
-  try {
-    await ctx.store.saveStudio(x);
-    ctx.studios = [...ctx.studios.filter(y => y.id !== x.id), x];
-    let moved = 0;
-    if (old && (khKey(old.name) !== khKey(name) || (old.phone || '') !== x.phone)) moved = await renameParty(old, x);
-    closeSheet(ctx); toast(moved ? `Contact save ho gaya · ${moved} event naye naam par aa gaye` : 'Contact save ho gaya (team mein synced)');
-    if (ctx.view === 'khata') render();
-  } catch { toast('Save nahi hua'); }
+  const prevStudios = ctx.studios;
+  ctx.studios = [...ctx.studios.filter(y => y.id !== x.id), x];
+  let moved = 0;
+  if (old && (khKey(old.name) !== khKey(name) || (old.phone || '') !== x.phone)) moved = await renameParty(old, x);
+  closeSheet(ctx); toast(moved ? `Contact save ho gaya · ${moved} event naye naam par aa gaye` : 'Contact save ho gaya (team mein synced)');
+  if (ctx.view === 'khata') schedRender();
+  Promise.resolve(ctx.store.saveStudio(x)).catch(() => {
+    ctx.studios = prevStudios;
+    if (ctx.view === 'khata') schedRender();
+    toast('Save nahi hua');
+  });
 }
 
 async function shareEv(e) {
-  const text = `${titleOf(e)}${phaseOf(e) === 'hold' ? ' (HOLD)' : ''}\n${e.date ? fmtDate(e.date) : ''}${e.start ? ', ' + t12(e.start) + (e.end ? ' - ' + t12(e.end) : '') : ''}\n${e.venue ? 'Jagah: ' + e.venue + '\n' : ''}${e.client ? 'Client: ' + e.client + '\n' : ''}${e.notes ? 'Note: ' + e.notes : ''}`.trim();
+  const text = `${titleOf(e)}${phaseOf(e) === 'hold' ? ' (HOLD)' : ''}\n${e.date ? fmtDate(e.date) : ''}${e.start ? ', ' + t12(e.start) + (e.end ? ' - ' + t12(e.end) : '') : ''}\n${e.venue ? 'Jagah: ' + e.venue + '\nMap: ' + mapUrl(e.venue) + '\n' : ''}${e.client ? 'Client: ' + e.client + '\n' : ''}${e.notes ? 'Note: ' + e.notes : ''}`.trim();
   try { if (navigator.share) { await navigator.share({ text }); return; } } catch { return; }
-  location.href = 'https://wa.me/?text=' + encodeURIComponent(text);
+  waGo('', text);
 }
 
 async function shareKhata(key) {
   const o = khataData(ctx.events, ctx.studios, ctx.me, ctx.team).find(x => x.key === key);
   if (!o) return;
-  const text = formatKhataStatement(o, ctx.me, ctx.team);
-  try { if (navigator.share) { await navigator.share({ title: `${o.name} - Khata`, text }); return; } } catch { return; }
-  location.href = 'https://wa.me/?text=' + encodeURIComponent(text);
+  const fname = `Khata-${o.name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'Party'}-${today()}.pdf`;
+  let pdf;
+  try { pdf = buildStatementPdf(o, ctx.me, ctx.team); } catch { pdf = null; }
+  if (!pdf) {
+    const text = formatKhataStatement(o, ctx.me, ctx.team);
+    try { if (navigator.share) { await navigator.share({ title: `${o.name} - Khata`, text }); return; } } catch { return; }
+    waGo('', text);
+    return;
+  }
+  await sharePdfFile(pdf, fname, `${o.name} - Khata Statement`);
+}
+
+async function sharePdfFile(pdf, fname, title) {
+  const Fs = Plug('Filesystem'), Sh = Plug('Share');
+  if (Fs && Sh) {
+    try {
+      const r = await Fs.writeFile({ path: fname, data: pdf.base64(), directory: 'CACHE' });
+      await Sh.share({ title: title, url: r.uri, dialogTitle: 'PDF bhejein' });
+      return;
+    } catch (er) { if (/cancel/i.test(String((er && er.message) || er))) return; }
+  }
+  const file = new File([pdf.bytes()], fname, { type: 'application/pdf' });
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: title }); return; }
+  } catch (er) { if (er && er.name === 'AbortError') return; }
+  const url = URL.createObjectURL(file), a = document.createElement('a');
+  a.href = url; a.download = fname; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  toast('PDF download ho gayi');
+}
+
+
+async function exportReport() {
+  let pdf;
+  try { pdf = buildReportPdf(ctx, ctx.plan); } catch { pdf = null; }
+  if (!pdf) { toast('Report nahi ban saki'); return false; }
+  await sharePdfFile(pdf, `Report-${(ctx.me.studio || 'Studio').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'Studio'}-${today()}.pdf`, 'Studio Report');
+  return true;
 }
 
 /* ================= Contacts Picker ================= */
@@ -1084,12 +1309,14 @@ document.addEventListener('click', async ev => {
     document.querySelectorAll('.ac-drop').forEach(d => d.classList.add('hidden'));
   }
   if (ev.target.closest('a[href]')) return;
-  const t = ev.target.closest('[data-act],[data-ans],[data-ph],[data-open],[data-nopen],[data-day],[data-nav],[data-v],[data-kind],[data-cf],[data-th],[data-accent],[data-pick],[data-kh],[data-acpick],[data-stat],[data-hap],[data-padd],[data-vfill],[data-xk],[data-rem],[data-accp],[data-sumaccp],[data-ktab],[data-dkt],[data-payadd],[data-paysave],[data-paydel],[data-qamt],[data-sharekh],[data-adddate],[data-wa],[data-lang],[data-setlang],[data-appr]');
+  const t = ev.target.closest('[data-act],[data-ans],[data-ph],[data-open],[data-nopen],[data-day],[data-nav],[data-v],[data-kind],[data-cf],[data-th],[data-accent],[data-pick],[data-kh],[data-acpick],[data-stat],[data-hap],[data-padd],[data-vfill],[data-xk],[data-rem],[data-accp],[data-sumaccp],[data-ktab],[data-dkt],[data-payadd],[data-paysave],[data-paydel],[data-qamt],[data-sharekh],[data-adddate],[data-wa],[data-bulk],[data-bdir],[data-qbulk],[data-remadd],[data-lang],[data-setlang],[data-appr],[data-htype]');
   if (!t) return;
   const d = t.dataset;
 
   if (d.lang) { setLang(d.lang); applyLangUI(); return; }
   if (d.setlang) {
+    const sw = t.closest('.lsw');
+    if (sw) { sw.dataset.l = d.setlang; await new Promise(r => setTimeout(r, 420)); }
     setLang(d.setlang); applyLangUI(); showSettings(ctx);
     if (ctx.store && ctx.me) try { ctx.store.saveProfile({ email: ctx.me.email, lang: d.setlang }); } catch {}
     return;
@@ -1126,6 +1353,10 @@ document.addEventListener('click', async ev => {
   if (d.paysave) { const [id, tg, ix] = d.paysave.split('|'); return savePayment(id, tg, ix); }
   if (d.paydel) { const [id, pid] = d.paydel.split('|'); return deletePayment(id, pid); }
   if (d.sharekh) return shareKhata(d.sharekh);
+  if (d.bdir) { const [k, dr] = d.bdir.split('|'); return showBulkPay(k, dr, ctx); }
+  if (d.qbulk) { const p = $('#bAmt'); if (p) { p.value = d.qbulk; bulkPreview(); } return; }
+  if (d.bulk && d.act !== 'bulksave') { const [k, dr] = d.bulk.split('|'); return showBulkPay(k, dr, ctx); }
+  if (d.act === 'bulksave') return saveBulkPay();
   if (d.adddate) return showPicker(ctx, d.adddate);
 
   if (d.acpick) {
@@ -1150,6 +1381,15 @@ document.addEventListener('click', async ev => {
     return;
   }
 
+  if (d.act === 'remopen') { const bx = $('#remBox'); if (bx) bx.classList.toggle('hidden'); return; }
+  if (d.remadd !== undefined) {
+    const m = Number(d.remadd), cur = remList();
+    if (cur.length >= 8 && !cur.includes(m)) return toast('Zyada se zyada 8 reminders');
+    lsSet('me_rem', JSON.stringify([...new Set([...cur, m])].sort((a, b) => b - a)));
+    const c = $('#remChips'); if (c) c.innerHTML = remChipsHtml();
+    resetSchedSig(); queueSync(() => ctx);
+    return;
+  }
   if (d.act === 'remadd') {
     const n = parseInt(($('#remN')?.value || ''), 10), u = parseInt(($('#remU')?.value || ''), 10) || 1, m = n * u;
     if (!(n > 0) || m > 20160) return toast('Sahi waqt likhein (max 2 hafte)');
@@ -1162,16 +1402,17 @@ document.addEventListener('click', async ev => {
     resetSchedSig(); queueSync(() => ctx);
     return;
   }
+  if (d.htype) { readHires(); const h = FS.hires[+d.i]; if (h) h.type = h.type === d.htype ? '' : d.htype; return drawHires(ctx); }
   if (d.act === 'addprog') return addProg($('#fProgIn')?.value || '');
   if (d.act === 'rmprog') { readProgs(); FS.programs.splice(+d.i, 1); return drawProgs(); }
-  if (d.act === 'addhire') { readHires(); FS.hires.push({ name: '', phone: '', fee: 0, advance: 0, paid: false }); drawHires(ctx); const x = $('#hn' + (FS.hires.length - 1)); if (x) x.focus(); return; }
+  if (d.act === 'addhire') { readHires(); FS.hires.push({ name: '', phone: '', type: '', fee: 0, advance: 0, paid: false }); drawHires(ctx); const x = $('#hn' + (FS.hires.length - 1)); if (x) x.focus(); return; }
   if (d.act === 'rmhire') { readHires(); FS.hires.splice(+d.i, 1); return drawHires(ctx); }
   if (d.act === 'pastask') return showPast(ctx);
   if (d.act === 'trash') return showTrash(ctx);
   if (d.act === 'restore') return restoreEv(d.id);
   if (d.act === 'purge') return purgeEv(d.id);
   if (d.act === 'summary') return showSummary(ctx);
-  if (d.act === 'approvals') return showApprovals(ctx);
+  if (d.act === 'approvals') { await refreshPendingUsers(); return showApprovals(ctx); }
   if (d.act === 'profile') return showSettings(ctx);
   if (d.act === 'team') return showTeam(ctx);
   if (d.act === 'addteam') return addTeam();
@@ -1184,11 +1425,11 @@ document.addEventListener('click', async ev => {
   if (d.act === 'picker') return showPicker(ctx);
   if (d.act === 'save') return saveForm();
   if (d.act === 'share') return ctx.editing && shareEv(ctx.editing);
-  if (d.act === 'readall') { const ids = ctx.notifs.filter(n => !n.read).map(n => n.id); if (ids.length) { try { await ctx.store.markRead(ids); } catch { /* ignore */ } } return showNotifs(ctx); }
+  if (d.act === 'readall') { const ids = ctx.notifs.filter(n => !n.read).map(n => n.id); if (ids.length) { ctx.notifs = ctx.notifs.map(n => ({ ...n, read: true })); updateBell(); Promise.resolve(ctx.store.markRead(ids)).catch(() => {}); } return showNotifs(ctx); }
   if (d.act === 'newst') return showStudioForm(null, ctx);
   if (d.act === 'editst') return showStudioForm(d.id, ctx);
   if (d.act === 'savest') return saveStudio(d.id);
-  if (d.act === 'delst') { if (await ask('Ye party khata hata dun? Events wahin rahen ge.', 'Hatao', 'Nahi')) { try { await ctx.store.delStudio(d.id); ctx.studios = ctx.studios.filter(y => y.id !== d.id); closeSheet(ctx); render(); } catch { toast('Nahi hua'); } } return; }
+  if (d.act === 'delst') { if (await ask('Ye party khata hata dun? Events wahin rahen ge.', 'Hatao', 'Nahi')) { const prevSt = ctx.studios; ctx.studios = ctx.studios.filter(y => y.id !== d.id); closeSheet(ctx); schedRender(); Promise.resolve(ctx.store.delStudio(d.id)).catch(() => { ctx.studios = prevSt; schedRender(); toast('Nahi hua'); }); } return; }
   if (d.act === 'batt') return batteryAsk(true);
   if (d.act === 'calpick') { if (await calPick()) { toast('Calendar chun liya'); queueCal(() => ctx); } return showSettings(ctx); }
   if (d.act === 'calsync') {
@@ -1222,6 +1463,7 @@ document.addEventListener('click', async ev => {
     });
     return;
   }
+  if (d.act === 'locked' || ((d.act === 'drvconnect' || d.act === 'drvnow' || d.act === 'drvrestore') && ctx.plan && ctx.plan.state === 'trial')) return toast('Purchase ke baghair ye nahi chalega');
   if (d.act === 'drvconnect') { if (await driveConnect(ctx)) { try { ctx.store.saveProfile({ email: ctx.me.email, name: ctx.me.name, driveEmail: driveEmail(ctx.me) }).catch(() => {}); } catch { /* ignore */ } showSettings(ctx); } return; }
   if (d.act === 'drvrestore') { await driveRestoreFlow(false); return; }
   if (d.act === 'drvnow') { await driveSync(ctx, false); showSettings(ctx); return; }
@@ -1234,11 +1476,15 @@ document.addEventListener('click', async ev => {
   if (d.act === 'savegdcid') { if (setDriveClientId($('#gdCid')?.value || '')) { toast('Google Drive Client ID save ho gaya'); showSettings(ctx); } return; }
   if (d.act === 'clrgdcid') { setDriveClientId(''); toast('OAuth Client ID clear kar diya — ab Share to Drive chalega'); return showSettings(ctx); }
   if (d.act === 'openwa') return openWA('');
+  if (d.act === 'buyplan') return openWA(`Assalamualaikum, mujhe MyEvent ka 1 saal ka package lena / renew karna hai. Naam: ${ctx.me.name}, Studio: ${ctx.me.studio || ''}, Email: ${ctx.me.email}.`);
   if (d.act === 'opengh') return openGH();
   if (d.act === 'setpage') return showSettings(ctx, d.pg);
   if (d.act === 'setback') return showSettings(ctx, '');
+  if (d.act === 'exprep') return void (await exportReport());
   if (d.act === 'delacc') {
-    if (!await ask('Aap ka account hamesha ke liye delete ho jaye ga. Ye wapas nahi ho sakta. Pakka delete karna hai?', 'Delete Karo', 'Nahi')) return;
+    if (!await ask('Account hamesha ke liye delete ho jaye ga. Delete se pehle aap ka poora record (events, hisab, khata) PDF mein save hoga. Jari rakhein?', 'Aage Barho', 'Nahi')) return;
+    if (!await exportReport()) return;
+    if (!await ask('PDF mehfooz kar li? Ab account delete hoga aur wapas nahi aayega.', 'Delete Karo', 'Nahi')) return;
     try {
       const st = ctx.store;
       await st.deleteAccount();
@@ -1278,6 +1524,7 @@ document.addEventListener('click', async ev => {
 
 document.addEventListener('change', async ev => {
   const t = ev.target;
+  if (t.dataset && t.dataset.dayrem) { setDayRem(t.dataset.dayrem, t.checked); resetSchedSig(); queueSync(() => ctx); return; }
   if (t.id === 'fBeta') { lsSet('me_beta', t.checked ? '1' : '0'); toast(t.checked ? 'Beta updates ON' : 'Sirf stable updates'); return; }
   if (t.id === 'fAutoBk') { setAutoBackup(t.checked); toast(t.checked ? 'Auto-Backup har event par ON hai' : 'Auto-Backup band'); return; }
   if (t.id === 'restoreFile') {
@@ -1285,6 +1532,7 @@ document.addEventListener('change', async ev => {
     if (f) { await restoreFromFile(f, ctx); t.value = ''; render(); }
     return;
   }
+  if (t.dataset && t.dataset.bk !== undefined) { bulkPreview(); return; }
   if (t.id === 'fFull') {
     ['fStart', 'fEnd'].forEach(i => { const el = $('#' + i); if (el) { el.disabled = t.checked; if (t.checked) el.value = ''; } });
     return;
@@ -1302,8 +1550,10 @@ document.addEventListener('change', async ev => {
   if (t.dataset.pay) { const [id, role, ix] = t.dataset.pay.split('|'); return setPay(id, role, t.checked, ix); }
   if (t.dataset.paidin && ctx.editing) {
     const ev2 = { ...ctx.editing, paidBy: { ...(ctx.editing.paidBy || {}), [ctx.me.email]: t.checked }, updatedAt: new Date().toISOString() };
+    const prev = commitEv(ev2);
     ctx.editing = ev2;
-    try { await ctx.store.save(ev2); } catch { /* ignore */ }
+    schedRender();
+    Promise.resolve(ctx.store.save(ev2)).catch(er => { rollbackEv(prev); toast('Save nahi hua: ' + (er.message || er)); });
     return;
   }
   if (t.dataset.ck === undefined || !ctx.editing) return;
@@ -1318,6 +1568,7 @@ let whoT = 0;
 document.addEventListener('input', ev => {
   const t = ev.target, id = t.id;
   if (id === 'fTotal' || id === 'fAdvance' || id === 'fClientTotal') calcRem(ctx);
+  else if (id === 'bAmt') bulkPreview();
   else if (id === 'fVenue') venueSearch(t.value, ctx);
   if (t.dataset && t.dataset.acinput) showAutocomplete(t, ctx);
   if (/^(hn|hp)\d+$/.test(id)) checkAllHireClashes(ctx);
@@ -1376,7 +1627,7 @@ $('#view').addEventListener('touchend', e => {
 let shStartY = 0;
 $('#sheetBody').addEventListener('touchstart', e => {
   const body = $('#sheetBody .sh-body');
-  if ($('#fDate') || $('#bDate')) shStartY = 0;
+  if ($('#fDate') || $('#bDate') || $('#sheetBody').classList.contains('full') || document.querySelector('#sheetBody .setmenu')) shStartY = 0;
   else if (!body || body.scrollTop <= 2 || e.target.closest('.sh-head,.sh-handle')) shStartY = e.touches[0].clientY;
   else shStartY = 0;
 }, { passive: true });
@@ -1419,6 +1670,7 @@ function setAuthMode(m) {
   $('#btnAuth').textContent = m === 'in' ? tr('login') : tr('create_btn');
   $('#aPass').autocomplete = m === 'in' ? 'current-password' : 'new-password';
   $('#aErr').textContent = '';
+  try { pwFx.refresh(); } catch { /* ignore */ }
   try { $('#gLbl').textContent = m === 'in' ? 'Google se Login' : 'Google se Signup'; } catch { /* ignore */ }
 }
 $('#tabIn').onclick = () => setAuthMode('in');
@@ -1450,7 +1702,8 @@ $('#btnAuth').onclick = async () => {
   const name = $('#aName').value.trim(), email = $('#aEmail').value.trim().toLowerCase(), pass = $('#aPass').value, b = $('#btnAuth');
   $('#aErr').textContent = '';
   if (!email || pass.length < 6) return ($('#aErr').textContent = 'Email/username aur kam az kam 6 harf ka password likhein');
-  if (authMode === 'up' && (pass.length < 8 || pwScore(pass).n < 2)) return ($('#aErr').textContent = 'Password kamzor hai: 8+ harf, harf aur number mila kar likhein');
+  if (authMode === 'up' && pwCommon(pass)) return pwFx.throwOut('Bohat aam password. 3-4 lafzon ka jumla try karein.');
+  if (authMode === 'up' && (pass.length < 8 || pwScore(pass).n < 2)) return pwFx.throwOut('Kamzor password. 8+ harf, harf aur number mila kar likhein.');
   if (authMode === 'up' && !email.includes('@')) return ($('#aErr').textContent = 'Sahi email likhein');
   if (authMode === 'up' && !name) return ($('#aErr').textContent = 'Apna naam likhein');
   const studio = authMode === 'up' ? $('#aStudio').value.trim() : '';
@@ -1458,6 +1711,9 @@ $('#btnAuth').onclick = async () => {
   const uname = authMode === 'up' ? cleanUser($('#aUser').value) : '';
   if (authMode === 'up' && !uname) return ($('#aErr').textContent = 'Username 3-20 harf: a-z, 0-9, . _');
   b.disabled = true;
+  const nPass = pass.length;
+  await pwFx.success(); pwFx.reset();
+  authBusy(true, authMode === 'up' ? 'Account ban raha hai' : 'Login ho raha hai');
   try {
     if (authMode === 'up') {
       lsSet('me_username', uname);
@@ -1468,7 +1724,7 @@ $('#btnAuth').onclick = async () => {
         await ctx.store.notify({
           id: nid, to: ADMIN_EMAIL, from: email, fromName: name, type: 'signup_req',
           eventId: '', title: studio, date: today(),
-          text: `${name} (${studio}) ne naya account banaya hai — Approval chahiye.`,
+          text: `${name} (${studio}) ne naya account banaya hai.`,
           createdAt: new Date().toISOString(), read: false
         }).catch(() => {});
         pushPing(ctx.store, [nid]);
@@ -1478,6 +1734,8 @@ $('#btnAuth').onclick = async () => {
     }
   } catch (er) {
     $('#aErr').textContent = AUTH_ERR[er.code] || (er.message || 'Kuch masla hua').replace('Firebase: ', '');
+    authBusy(false);
+    if (/password|credential/i.test(er.code || '')) pwFx.fail(null, nPass);
   }
   b.disabled = false;
 };
@@ -1486,7 +1744,12 @@ $('#btnAuth').onclick = async () => {
 });
 
 /* password aankh + strength meter */
-attachPw($('#aPass'), true);
+const pwFx = attachWire($('#aPass'), () => authMode);
+function authBusy(on, txt) {
+  const c = $('#authCard'); if (!c) return;
+  if (txt) $('#busyTxt').textContent = txt;
+  c.classList.toggle('busy', !!on); if (!on) c.classList.remove('ok');
+}
 let uhT = 0;
 function userHint(inpId, hintId) {
   const inp = $('#' + inpId), box = $('#' + hintId); if (!inp || !box) return;
@@ -1509,26 +1772,93 @@ function userHint(inpId, hintId) {
   inp.addEventListener('input', () => { clearTimeout(uhT); uhT = setTimeout(run, 450); });
 }
 userHint('aUser', 'aUserHint');
-new MutationObserver(() => {
-  document.querySelectorAll('#mbPass:not([data-pw]), .gsm-p:not([data-pw])').forEach(el => attachPw(el, true));
-}).observe(document.body, { childList: true, subtree: true });
 userHint('gsUser', 'gsUserHint');
 
 $('#btnGateLogout').onclick = () => ctx.store && ctx.store.signOut();
 $('#btnGateRefresh').onclick = async () => {
   if (!ctx.me || !ctx.store) return;
-  const p = await ctx.store.getProfile(ctx.me.email);
-  if (p && (p.status || 'approved') === 'approved') {
+  const b = $('#btnGateRefresh'); b.disabled = true;
+  try {
+    const p = await ctx.store.getProfile(ctx.me.email);
+    const st = p ? await resolveStatus(ctx.me, p) : 'pending';
+    if (st === 'approved') {
+      ctx.me.status = 'approved';
+      lsSet('me_status_' + ctx.me.email, 'approved');
+      enterWorkspace(ctx.me, true);
+      connect(ctx.me);
+    } else {
+      ctx.me.status = st; showGate(st);
+      toast(st === 'rejected' ? 'Request reject ho chuki hai' : st === 'expired' ? 'Plan abhi khatam hai' : 'Abhi trial ya package shuru nahi hua');
+    }
+  } catch { toast('Check nahi ho saka, internet dekhein'); }
+  b.disabled = false;
+};
+$('#btnTrial').onclick = async () => {
+  if (!ctx.me || !ctx.store) return;
+  const b = $('#btnTrial'); b.disabled = true; b.textContent = 'Shuru ho raha hai...';
+  try {
+    await ctx.store.startTrial(ctx.me.email);
     ctx.me.status = 'approved';
     lsSet('me_status_' + ctx.me.email, 'approved');
+    const p = await ctx.store.getProfile(ctx.me.email);
+    if (p) await resolveStatus(ctx.me, p);
     enterWorkspace(ctx.me, true);
     connect(ctx.me);
-  } else {
-    toast(p && p.status === 'rejected' ? 'Request reject ho chuki hai' : 'Abhi approval pending hai');
-  }
+    toast('7 din ka free trial shuru ho gaya');
+  } catch { b.disabled = false; b.textContent = '7 Din Free Trial Shuru Karein'; toast('Trial shuru nahi hua, dobara koshish karein'); }
 };
 
 let unsubE = () => {}, unsubN = () => {}, unsubS = () => {}, unsubP = () => {}, nativeInit = false;
+
+async function resolveStatus(u, p) {
+  if (u.email === ADMIN_EMAIL) { ctx.plan = null; ctx.planBan = ''; return 'approved'; }
+  const oe = ownerEmailOf(p);
+  let src = p;
+  if (oe) {
+    src = null;
+    try { src = await ctx.store.getProfile(oe); }
+    catch (er) { if (er && er.code === 'permission-denied') { lsSet('me_plan_' + u.email, JSON.stringify({ plan: 'trial', trialEnd: 1, paidUntil: 0 })); ctx.plan = { state: 'expired', until: 0, days: 0 }; return 'expired'; } }
+    if (!src) src = jget('me_plan_' + u.email, null);
+  }
+  if (src) lsSet('me_plan_' + u.email, JSON.stringify({ plan: src.plan || '', trialEnd: src.trialEnd || 0, paidUntil: src.paidUntil || 0 }));
+  ctx.plan = src ? planInfo(src) : null;
+  setPlanBan();
+  return effStatus(p, oe ? src : null);
+}
+
+function setPlanBan() {
+  const i = ctx.plan; ctx.planBan = '';
+  if (!i || !ctx.me || ctx.me.role === 'member') return;
+  if (i.state === 'trial') ctx.planBan = `Free trial: ${i.days} din baqi. Package lene ke liye yahan dabayein`;
+  else if (i.state === 'paid' && i.days <= 7) ctx.planBan = `Aap ka package ${i.days} din mein khatam hoga. Renew karein`;
+}
+
+function planExpiredNow() {
+  if (!ctx.me || ctx.me.email === ADMIN_EMAIL || blockedSt(ctx.me.status)) return false;
+  const snap = jget('me_plan_' + ctx.me.email, null);
+  return !!(snap && planInfo(snap).state === 'expired');
+}
+
+function placeOrb(anim) {
+  const nav = document.querySelector('.nav'); if (!nav) return;
+  const on = nav.querySelector('button.on'), orb = nav.querySelector('.orb');
+  if (!on || !orb || !nav.offsetWidth) return;
+  const pill = on.querySelector('.pill');
+  if (orb.dataset.v !== on.dataset.v && pill && pill.querySelector('svg')) {
+    const first = !orb.dataset.v;
+    orb.innerHTML = pill.innerHTML; orb.dataset.v = on.dataset.v;
+    if (anim && !first) { orb.classList.remove('go'); void orb.offsetWidth; orb.classList.add('go'); }
+  }
+  nav.style.setProperty('--nx', (on.offsetLeft + on.offsetWidth / 2) + 'px');
+}
+window.addEventListener('resize', () => placeOrb(false));
+
+function showLoader(on) {
+  if (!on) { try { $('#authCard').classList.remove('busy', 'ok'); } catch { /* ignore */ } }
+  const l = $('#ldr'); if (!l) return;
+  if (on) { l.classList.remove('hidden', 'out'); clearTimeout(showLoader.t); showLoader.t = setTimeout(() => showLoader(false), 20000); }
+  else { clearTimeout(showLoader.t); if (!l.classList.contains('hidden')) { l.classList.add('out'); setTimeout(() => l.classList.add('hidden'), 260); } }
+}
 
 function showAuth() {
   ctx.me = null; ctx.events = []; ctx.allEv = []; ctx.trash = []; ctx.team = [];
@@ -1536,7 +1866,7 @@ function showAuth() {
   try { unsubE(); } catch {} try { unsubN(); } catch {} try { unsubS(); } catch {} try { unsubP(); } catch {}
   unsubE = unsubN = unsubS = unsubP = () => {};
   lsDel('me_user');
-  hideBoot();
+  hideBoot(); showLoader(false);
   $('#auth').classList.remove('hidden'); $('#gate').classList.add('hidden'); $('#app').classList.add('hidden'); $('#gsetup').classList.add('hidden');
   closeSheet(ctx);
   const LN = Plug('LocalNotifications');
@@ -1544,17 +1874,41 @@ function showAuth() {
 }
 
 function showGate(status) {
-  hideBoot();
+  hideBoot(); showLoader(false);
+  try { closeSheet(ctx); } catch { /* ignore */ }
+  try { unsubE(); } catch {} try { unsubN(); } catch {} try { unsubS(); } catch {}
+  unsubE = unsubN = unsubS = () => {};
   $('#auth').classList.add('hidden'); $('#app').classList.add('hidden'); $('#gsetup').classList.add('hidden');
   $('#gate').classList.remove('hidden');
-  $('#gateTitle').textContent = status === 'rejected' ? tr('rejected_title') : tr('pending_title');
-  $('#gateMsg').textContent = status === 'rejected' ? tr('rejected_msg') : tr('pending_msg');
-  $('#gateEmail').textContent = ctx.me ? `${ctx.me.name} · ${ctx.me.email}` : '';
-  const wa = $('#gateWa'); if (wa) { wa.textContent = getLang() === 'en' ? 'Message us on WhatsApp' : 'WhatsApp par approval maangein'; wa.href = 'https://wa.me/923222058525?text=' + encodeURIComponent(`Assalamualaikum, mene MyEvent app par account banaya hai. Naam: ${ctx.me ? ctx.me.name : ''}, Email: ${ctx.me ? ctx.me.email : ''}. Meri approval kar dein.`); wa.onclick = ev => { ev.preventDefault(); openWA(decodeURIComponent((wa.href.split('?text=')[1] || ''))); }; }
+  const member = !!(ctx.me && ctx.me.role === 'member');
+  const nm = ctx.me ? ctx.me.name : '', em = ctx.me ? ctx.me.email : '', st = ctx.me ? ctx.me.studio : '';
+  let title, msg, buy = '', text = '', trial = false;
+  if (status === 'rejected') {
+    title = tr('rejected_title'); msg = tr('rejected_msg'); buy = 'Contact Us';
+    text = `Assalamualaikum, mene MyEvent app par account banaya hai. Naam: ${nm}, Email: ${em}.`;
+  } else if (status === 'expired') {
+    title = member ? 'Studio ka plan khatam' : 'Aap ka plan khatam ho gaya';
+    msg = member ? 'Aap ki studio ke owner ka plan khatam ho gaya hai. App dobara chalane ke liye owner se rabta karein.' : 'Trial ya package ki muddat poori ho gayi hai. App dobara chalane ke liye 1 saal ka package lein. Team ke sab members ke liye ek hi package kaafi hai.';
+    buy = member ? '' : 'Purchase';
+    text = `Assalamualaikum, mera MyEvent ka plan khatam ho gaya hai, 1 saal ka package lena hai. Naam: ${nm}, Studio: ${st}, Email: ${em}.`;
+  } else {
+    title = 'Aap ka account tayar hai';
+    msg = 'Pehle 7 din ka free trial chala kar dekhein, ya seedha 1 saal ka package lein.';
+    buy = 'Purchase'; trial = true;
+    text = `Assalamualaikum, mujhe MyEvent ka 1 saal ka package lena hai. Naam: ${nm}, Studio: ${st}, Email: ${em}.`;
+  }
+  $('#gateTitle').textContent = title;
+  $('#gateMsg').textContent = msg;
+  $('#gateEmail').textContent = ctx.me ? `${nm} · ${em}` : '';
+  const tb = $('#btnTrial'); if (tb) { tb.classList.toggle('hidden', !trial); tb.disabled = false; tb.textContent = '7 Din Free Trial Shuru Karein'; }
+  const wa = $('#gateWa');
+  if (wa) { wa.classList.toggle('hidden', !buy); wa.innerHTML = WA_SVG + '<span>' + buy + '</span>'; wa.onclick = ev => { ev.preventDefault(); openWA(text); }; }
+  $('#btnGateRefresh').textContent = trial ? 'Status Check Karein' : 'Plan Check Karein';
 }
 
+const WA_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M20.5 3.5A11.8 11.8 0 0 0 .1 11.9c0 2.1.6 4.1 1.6 5.9L0 24l6.4-1.7a11.9 11.9 0 0 0 5.6 1.4h0A11.9 11.9 0 0 0 20.5 3.5zM12 21.7h0a9.8 9.8 0 0 1-5-1.4l-.4-.2-3.8 1 1-3.7-.2-.4A9.8 9.8 0 1 1 12 21.7zm5.4-7.3c-.3-.1-1.7-.9-2-1s-.5-.1-.7.1-.8 1-1 1.2-.4.2-.6.1a8 8 0 0 1-4-3.5c-.3-.5.3-.5.9-1.6.1-.2 0-.4 0-.5l-.9-2.2c-.2-.6-.5-.5-.7-.5h-.6a1.2 1.2 0 0 0-.9.4 3.7 3.7 0 0 0-1.1 2.7 6.4 6.4 0 0 0 1.4 3.4 14.7 14.7 0 0 0 5.6 4.9c2.1.9 2.9 1 4 .8a3.4 3.4 0 0 0 2.2-1.6 2.7 2.7 0 0 0 .2-1.6c-.1-.1-.3-.2-.6-.3z"/></svg>';
 function enterWorkspace(u, first = true) {
-  hideBoot();
+  hideBoot(); showLoader(false);
   $('#auth').classList.add('hidden'); $('#gate').classList.add('hidden'); $('#gsetup').classList.add('hidden'); $('#app').classList.remove('hidden');
   if (first) {
     ctx.team = jget('me_team_' + u.email, []);
@@ -1572,9 +1926,13 @@ function enterWorkspace(u, first = true) {
 function showUser(u) {
   const first = !ctx.me || ctx.me.email !== u.email;
   const isAdm = u.email === ADMIN_EMAIL;
-  const cachedStatus = isAdm ? 'approved' : lsGet('me_status_' + u.email, 'approved');
+  const fallbackSt = (isAdm || (ctx.store && ctx.store.mode === 'demo')) ? 'approved' : 'pending';
+  let cachedStatus = isAdm ? 'approved' : lsGet('me_status_' + u.email, fallbackSt);
+  const snap = isAdm ? null : jget('me_plan_' + u.email, null);
+  if (cachedStatus === 'approved' && snap && planInfo(snap).state === 'expired') cachedStatus = 'expired';
   ctx.me = { ...u, studio: lsGet('me_studio_' + u.email, ''), role: lsGet('me_role_' + u.email, isAdm ? 'admin' : 'user'), status: cachedStatus };
-  if (cachedStatus === 'pending' || cachedStatus === 'rejected') {
+  ctx.plan = snap ? planInfo(snap) : null; setPlanBan();
+  if (blockedSt(cachedStatus)) {
     showGate(cachedStatus);
   } else {
     enterWorkspace(ctx.me, first);
@@ -1586,7 +1944,7 @@ const sinceJoin = (x, u) => !u || !u.created || u.email === ADMIN_EMAIL || !x ||
 function applyEvents(l, u) {
   const prevMap = new Map(ctx.allEv.map(x => [x.id, x.updatedAt || x.createdAt || '']));
   const hadCache = prevMap.size > 0 || !!lsGet('me_ev_' + u.email);
-  const all = l.map(norm).filter(e => (e.members || []).includes(u.email) && sinceJoin(e, ctx.me));
+  const all = l.map(norm).filter(e => (e.members || []).includes(u.email));
   const sig = JSON.stringify(all);
   if (sig === evSig) return;
   evSig = sig;
@@ -1595,17 +1953,20 @@ function applyEvents(l, u) {
   ctx.trash = all.filter(e => e.deletedAt);
   lsSet('me_ev_' + u.email, sig);
 
-  /* Auto-discover studio teammates from shared events & fire fail-safe notification if partner saved an event */
+  /* Auto-discover studio teammates from studio-owned events & fire fail-safe notification if partner saved an event */
   let teamAdded = false;
   const shown = new Set(jget('me_nshown', []));
   let shownChanged = false;
   all.forEach(e => {
-    (e.teamEmails || []).forEach(em => {
-      if (em && em !== u.email && !ctx.team.some(t => t.email === em)) {
-        ctx.team = [...ctx.team, { email: em, name: em === e.ownerEmail ? (e.ownerName || em.split('@')[0]) : em.split('@')[0], username: '' }];
-        teamAdded = true;
-      }
-    });
+    const trustedStudio = e.ownerEmail === u.email || ctx.team.some(t => t.email === e.ownerEmail);
+    if (trustedStudio) {
+      (e.teamEmails || []).forEach(em => {
+        if (em && em !== u.email && !ctx.team.some(t => t.email === em) && !rmSet().has(em)) {
+          ctx.team = [...ctx.team, { email: em, name: em === e.ownerEmail ? (e.ownerName || em.split('@')[0]) : em.split('@')[0], username: '' }];
+          teamAdded = true;
+        }
+      });
+    }
     if (hadCache && !e.deletedAt) {
       const prevUpd = prevMap.get(e.id);
       const curUpd = e.updatedAt || e.createdAt || '';
@@ -1644,10 +2005,10 @@ async function loadProfile(u) {
     let p;
     try { p = await ctx.store.getProfile(u.email); } catch { await new Promise(r => setTimeout(r, 1500)); p = await ctx.store.getProfile(u.email); }
     if (p) {
-      const st = u.email === ADMIN_EMAIL ? 'approved' : (p.status || 'approved');
+      const st = await resolveStatus(u, p);
       lsSet('me_status_' + u.email, st);
-      if (ctx.me) ctx.me.status = st;
-      if (st === 'pending' || st === 'rejected') {
+      if (ctx.me) { ctx.me.status = st; if (p.role) ctx.me.role = p.role; }
+      if (blockedSt(st)) {
         showGate(st);
         return;
       }
@@ -1660,12 +2021,25 @@ async function loadProfile(u) {
       if (p.driveEmail) lsSet('me_gd_hint_' + u.email, p.driveEmail);
       if (p.phone && !lsGet('me_phone')) lsSet('me_phone', p.phone);
       if (p.lang) { setLang(p.lang); applyLangUI(); }
+      if ($('#app').classList.contains('hidden')) {
+        enterWorkspace(ctx.me, true);
+        connect(ctx.me);
+        return;
+      }
+    } else if (u.email !== ADMIN_EMAIL && ctx.store.mode !== 'demo') {
+      if (ctx.me) ctx.me.status = 'pending';
+      lsSet('me_status_' + u.email, 'pending');
+      showGate('pending');
+      return;
     }
   } catch { profFail = true; }
   if (!ctx.me || ctx.me.email !== u.email) return;
-  if (ctx.me.status === 'pending' || ctx.me.status === 'rejected') return;
+  if (blockedSt(ctx.me.status)) return;
   setBar(); render();
-  if (!ctx.me.studio && !profFail) askStudio(async n => { await setStudio(n); setTimeout(maybeAskDrive, 600); }); else setTimeout(maybeAskDrive, 1500);
+  let shown = false;
+  if (!profFail) { try { shown = await driveWelcome(); } catch { /* ignore */ } }
+  if (!ctx.me || ctx.me.email !== u.email) return;
+  if (!ctx.me.studio && !profFail) askStudio(async n => { await setStudio(n); setTimeout(maybeAskDrive, 600); }); else if (!shown) setTimeout(maybeAskDrive, 1500);
   if (u.email === ADMIN_EMAIL) refreshPendingUsers();
   if (ctx.team.length) syncMembers();
   const prof = { email: u.email, name: u.name }, ph = normPhone(lsGet('me_phone', ''));
@@ -1687,6 +2061,39 @@ async function driveRestoreFlow(auto) {
   } catch (er) { toast((er && er.message) || 'Restore nahi ho saka'); }
 }
 
+const DRIVE_LOGO = '<svg viewBox="0 0 87.3 78" width="46" height="41" aria-hidden="true"><path d="m6.6 66.85 3.85 6.65c.8 1.4 1.95 2.5 3.3 3.3l13.75-23.8h-27.5c0 1.55.4 3.1 1.2 4.5z" fill="#0066da"/><path d="m43.65 25-13.75-23.8c-1.35.8-2.5 1.9-3.3 3.3l-25.4 44a9.06 9.06 0 0 0-1.2 4.5h27.5z" fill="#00ac47"/><path d="m73.55 76.8c1.35-.8 2.5-1.9 3.3-3.3l1.6-2.75 7.65-13.25c.8-1.4 1.2-2.95 1.2-4.5h-27.502l5.852 11.5z" fill="#ea4335"/><path d="m43.65 25 13.75-23.8c-1.35-.8-2.9-1.2-4.5-1.2h-18.5c-1.6 0-3.15.45-4.5 1.2z" fill="#00832d"/><path d="m59.8 53h-32.3l-13.75 23.8c1.35.8 2.9 1.2 4.5 1.2h50.8c1.6 0 3.15-.45 4.5-1.2z" fill="#2684fc"/><path d="m73.4 26.5-12.7-22c-.8-1.4-1.95-2.5-3.3-3.3l-13.75 23.8 16.15 28h27.45c0-1.55-.4-3.1-1.2-4.5z" fill="#ffba00"/></svg>';
+
+/* Reinstall ke baad: agar Drive mein backup mile to poori screen par Restore / Skip */
+async function driveWelcome() {
+  const me = ctx.me;
+  if (!me || !driveNative() || !isOwner(me) || driveEmail(me)) return false;
+  if (lsGet('me_gd_ask_' + me.email, '') === '1' || (ctx.plan && ctx.plan.state === 'trial')) return false;
+  let f = null;
+  try { f = await driveProbe(ctx); } catch { f = null; }
+  if (!f) return false;
+  lsSet('me_gd_ask_' + me.email, '1');
+  const when = f.modifiedTime ? fmtDate(f.modifiedTime.slice(0, 10)) : '';
+  return new Promise(res => {
+    const d = document.createElement('div');
+    d.className = 'rpage';
+    d.innerHTML = `<div class="rp-card"><div class="rp-ic">${DRIVE_LOGO}</div><h2>Aap ka data maujood hai</h2><p>Google Drive mein MyEvent ka backup mila${when ? ' (' + esc(when) + ')' : ''}.<br>Kya restore kar dein?</p><button class="btn" id="rpGo">Restore Karo</button><button class="btn-tonal" id="rpSkip">Skip</button></div>`;
+    document.body.appendChild(d);
+    const done = () => { d.classList.add('out'); setTimeout(() => d.remove(), 250); res(true); };
+    $('#rpSkip').onclick = done;
+    $('#rpGo').onclick = async () => {
+      const b = $('#rpGo'); b.disabled = true; b.textContent = 'Restore ho raha hai...';
+      try {
+        const n = await driveRestoreFile(ctx, f);
+        driveMarkConnected(ctx.me, f.email);
+        try { ctx.store.saveProfile({ email: ctx.me.email, name: ctx.me.name, driveEmail: f.email }).catch(() => {}); } catch { /* ignore */ }
+        toast(`${n} events wapas aa gaye`);
+        render();
+      } catch (er) { toast((er && er.message) || 'Restore nahi ho saka'); }
+      done();
+    };
+  });
+}
+
 async function maybeAskDrive() {
   const me = ctx.me;
   if (!me || !driveNative() || !isOwner(me) || driveEmail(me)) return;
@@ -1695,7 +2102,7 @@ async function maybeAskDrive() {
   lsSet(k, '1');
   const fresh = !(ctx.allEv || []).length;
   const hint = lsGet('me_gd_hint_' + me.email, '');
-  const txt = hint ? 'Aap ne pehle <b>' + esc(hint) + '</b> se Google Drive backup connect kiya tha. Dobara connect karein?<br><span class="muted">Wahi Google account chunein.</span>' : 'Google Drive backup connect karein?<br><span class="muted">' + (fresh ? 'Pehle ka backup ho to wahi Google account chunein, data wapas aa jaye ga.' : 'Har event ke baad data aap ke Google Drive mein save hota rahe ga.') + '</span>';
+  const txt = hint ? 'Aap ne pehle <b>' + esc(hint) + '</b> se Google Drive backup connect kiya tha. Dobara connect karein?' : 'Google Drive backup connect karein?<br><span class="muted">' + (fresh ? 'Pehle ka backup ho to wahi Google account chunein, data wapas aa jaye ga.' : 'Har event ke baad data aap ke Google Drive mein save hota rahe ga.') + '</span>';
   if (!(await ask(txt, 'Connect karein', 'Baad mein'))) return;
   if (await driveConnect(ctx)) { try { ctx.store.saveProfile({ email: me.email, name: me.name, driveEmail: driveEmail(me) }).catch(() => {}); } catch { /* ignore */ } await driveRestoreFlow(true); showSettings(ctx); }
 }
@@ -1716,22 +2123,23 @@ function connect(u) {
   }
 
   if (ctx.store.onProfile) {
-    unsubP = ctx.store.onProfile(u.email, p => {
+    unsubP = ctx.store.onProfile(u.email, async p => {
       if (!ctx.me || ctx.me.email !== u.email) return;
-      const st = u.email === ADMIN_EMAIL ? 'approved' : (p.status || 'approved');
+      const st = await resolveStatus(u, p);
+      if (!ctx.me || ctx.me.email !== u.email) return;
       const prev = ctx.me.status;
       ctx.me.status = st;
       lsSet('me_status_' + u.email, st);
-      if ((prev === 'pending' || prev === 'rejected') && st === 'approved') {
+      if (blockedSt(prev) && st === 'approved') {
         enterWorkspace(ctx.me, true);
         connect(ctx.me);
-      } else if (st === 'pending' || st === 'rejected') {
+      } else if (blockedSt(st)) {
         showGate(st);
-      }
+      } else if (!blockedSt(prev)) { setPlanBan(); render(); }
     }) || (() => {});
   }
 
-  unsubE = ctx.store.onEvents(l => { lastSync = Date.now(); rotTick(); applyEvents(l, u); }, er => toast(er && er.code === 'permission-denied' ? 'Firestore Rules update karein' : 'Data load nahi hua')) || (() => {});
+  unsubE = ctx.store.onEvents(l => { lastSync = Date.now(); rotTick(); applyEvents(l, u); }, er => { if (er && er.code === 'permission-denied') { loadProfile(ctx.me).then(() => { if (ctx.me && !blockedSt(ctx.me.status)) toast('Firestore Rules update karein'); }); } else toast('Data load nahi hua'); }) || (() => {});
   try { ctx.studios = JSON.parse(lsGet('me_st_' + u.email, '[]')) || []; } catch { ctx.studios = []; }
   unsubS = (ctx.store.onStudios && ctx.store.onStudios(l => {
     ctx.studios = l; lsSet('me_st_' + u.email, JSON.stringify(l));
@@ -1745,6 +2153,12 @@ function connect(u) {
 }
 
 async function onUser(u) {
+  const ac = $('#authCard');
+  if (u && ac && ac.classList.contains('busy')) {
+    $('#busyTxt').textContent = authMode === 'up' ? 'Account ban gaya' : 'Login ho gaya';
+    ac.classList.add('ok');
+    await new Promise(r => setTimeout(r, 1200));
+  }
   if (u && u.google && ctx.store && ctx.store.getProfile && !lsGet('me_gok_' + u.email, '')) {
     try {
       const p = await ctx.store.getProfile(u.email);
@@ -1759,16 +2173,17 @@ function onUser2(u) {
   hideBoot();
   if (!u) return showAuth();
   showUser(u);
-  if (ctx.me && (ctx.me.status === 'pending' || ctx.me.status === 'rejected')) {
+  if (ctx.me && blockedSt(ctx.me.status)) {
     if (ctx.store && ctx.store.onProfile) {
-      unsubP = ctx.store.onProfile(u.email, p => {
-        const st = u.email === ADMIN_EMAIL ? 'approved' : (p.status || 'approved');
+      unsubP = ctx.store.onProfile(u.email, async p => {
+        const st = await resolveStatus(u, p);
         lsSet('me_status_' + u.email, st);
-        if (st === 'approved') {
+        if (!ctx.me) return;
+        if (st === 'approved' && (ctx.me.status !== 'approved' || $('#app').classList.contains('hidden'))) {
           ctx.me.status = 'approved';
           enterWorkspace(ctx.me, true);
           connect(ctx.me);
-        } else showGate(st);
+        } else if (st !== 'approved') { ctx.me.status = st; showGate(st); }
       }) || (() => {});
     }
     loadProfile(u);
@@ -1786,6 +2201,7 @@ function gsRow() {
   d.innerHTML = `<input class="gsm-n" placeholder="Member ka naam"><input class="gsm-u" autocapitalize="none" placeholder="username"><input class="gsm-p" type="password" placeholder="password (8+ harf)"><button type="button" class="icon-btn gsm-x" aria-label="Hatao">${ic('close')}</button>`;
   d.querySelector('.gsm-x').onclick = () => d.remove();
   $('#gsTeam').appendChild(d);
+  attachPw(d.querySelector('.gsm-p'), true);
 }
 function showGSetup(u) {
   gsU = u;
@@ -1817,8 +2233,8 @@ $('#gsGo').onclick = async () => {
   const b = $('#gsGo'); b.disabled = true; b.textContent = 'Account ban raha hai...';
   try {
     const status = u.email === ADMIN_EMAIL ? 'approved' : 'pending';
-    await ctx.store.claimUsername(u.email, uname);
     await ctx.store.saveProfile({ email: u.email, name, studio, status });
+    await ctx.store.claimUsername(u.email, uname);
     lsSet('me_username', uname); lsSet('me_studio_' + u.email, studio);
     lsSet('me_status_' + u.email, status); lsSet('me_gok_' + u.email, '1');
     ctx.me = { ...u, name, studio, role: u.email === ADMIN_EMAIL ? 'admin' : 'user', status };
@@ -1837,7 +2253,7 @@ $('#gsGo').onclick = async () => {
       const nid = 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
       await ctx.store.notify({
         id: nid, to: ADMIN_EMAIL, from: u.email, fromName: name, type: 'signup_req', eventId: '', title: studio, date: today(),
-        text: `${name} (${studio}) ne naya account banaya hai — Approval chahiye.`, createdAt: new Date().toISOString(), read: false
+        text: `${name} (${studio}) ne naya account banaya hai.`, createdAt: new Date().toISOString(), read: false
       }).catch(() => {});
       pushPing(ctx.store, [nid]);
     }
@@ -1864,8 +2280,9 @@ $('#btnGoogle').onclick = async () => {
   const b = $('#btnGoogle'); b.disabled = true;
   try {
     const r = await googlePick();
-    if (r && r.idToken) await ctx.store.signInGoogle(r.idToken);
+    if (r && r.idToken) { showLoader(true); await ctx.store.signInGoogle(r.idToken); }
   } catch (er) {
+    showLoader(false);
     $('#aErr').textContent = AUTH_ERR[er.code] || ((er && er.message) || 'Google login nahi hua').replace('Firebase: ', '');
   }
   b.disabled = false;
@@ -1887,7 +2304,7 @@ $('#btnGoogle').onclick = async () => {
   }
   ctx.store.onAuth(onUser); syncGoogleBtn();
   setTimeout(() => checkUpdate(false, () => render()), 2200);
-  setInterval(() => { webReminders(ctx.events, ctx.me, ctx.team); if (ctx.me && ctx.view === 'dash' && !sheetOpen()) render(); }, 30000);
+  setInterval(() => { if (planExpiredNow()) { ctx.me.status = 'expired'; showGate('expired'); return; } webReminders(ctx.events, ctx.me, ctx.team); if (ctx.me && ctx.view === 'dash' && !sheetOpen()) render(); }, 30000);
   const App = Plug('App');
   if (App && App.addListener) {
     App.addListener('appStateChange', st => { if (st && st.isActive) setTimeout(() => checkUpdate(false, () => render()), 1200); });

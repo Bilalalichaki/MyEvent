@@ -1,6 +1,5 @@
 /* ================= Utilities, crisp line icons & UI primitives ================= */
 export const $ = s => document.querySelector(s);
-export const $$ = s => document.querySelectorAll(s);
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
@@ -45,6 +44,7 @@ const PATHS = {
   chart: '<path d="M18 20V10M12 20V4M6 20v-6"/>',
   alert: '<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4M12 17h.01"/>',
   trash: '<path d="M3 6h18M8 6V4a1.5 1.5 0 0 1 1.5-1.5h5A1.5 1.5 0 0 1 16 4v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/>',
   edit: '<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>'
 };
 
@@ -109,3 +109,13 @@ export function haptic(type = 'light') {
     if (H && H.impact) H.impact({ style: type === 'heavy' ? 'MEDIUM' : 'LIGHT' }).catch(() => {});
   } catch { /* ignore */ }
 }
+
+export const mapUrl = v => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(v);
+
+/* Is hafte ki hadd: Monday se Sunday tak */
+export const weekRange = () => {
+  const d = new Date(); d.setHours(12, 0, 0, 0);
+  const back = (d.getDay() + 6) % 7;
+  const mon = new Date(d.getTime() - back * 864e5), sun = new Date(mon.getTime() + 6 * 864e5);
+  return [ymd(mon), ymd(sun)];
+};

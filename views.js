@@ -6,7 +6,7 @@ import {
   isPersonal, isStudioPartner, isTeam, isUp, live, nameOf, payOK, pendingIn,
   phaseOf, sortDesc, sortUp, split, studioOf, svcOf, titleOf
 } from './model.js';
-import { KTAB, khCat, khataBreakdown } from './ledger.js';
+import { KTAB, khCat, khataBreakdown, khataData } from './ledger.js';
 
 export const sec = (t, r = '') => `<div class="sec"><span>${t}</span>${r}</div>`;
 export const empty = (icon, text) => `<div class="empty">${ic(icon, 'big')}<div>${text}</div></div>`;
@@ -97,12 +97,13 @@ export function evItem(e, i = 0, acts = false, past = false, ctx = {}) {
 
   const btn = [];
   if (acts) {
-    if (incoming && st !== 'accepted') btn.push(`<button class="btn-s fill" data-ans="accepted" data-id="${e.id}">Qubool</button>`);
-    if (incoming && st !== 'declined' && !(ph === 'hold' && st === 'accepted')) btn.push(`<button class="btn-s tonal" data-ans="declined" data-id="${e.id}">Radd</button>`);
-    if (ph === 'hold' && canPhase(e, me, team)) btn.push(`<button class="btn-s fill" data-ph="confirmed" data-id="${e.id}">Done</button>`, `<button class="btn-s tonal" data-ph="cancelled" data-id="${e.id}">Reject</button>`);
+    const eid = esc(e.id);
+    if (incoming && st !== 'accepted') btn.push(`<button class="btn-s fill" data-ans="accepted" data-id="${eid}">Qubool</button>`);
+    if (incoming && st !== 'declined' && !(ph === 'hold' && st === 'accepted')) btn.push(`<button class="btn-s tonal" data-ans="declined" data-id="${eid}">Radd</button>`);
+    if (ph === 'hold' && canPhase(e, me, team)) btn.push(`<button class="btn-s fill" data-ph="confirmed" data-id="${eid}">Done</button>`, `<button class="btn-s tonal" data-ph="cancelled" data-id="${eid}">Reject</button>`);
   }
 
-  return `<div class="item k-${e.kind}${past || off ? ' past' : ''}${ph === 'hold' ? ' hold' : ''}" style="--i:${Math.min(i, 8)}" data-open="${e.id}">
+  return `<div class="item k-${esc(e.kind)}${past || off ? ' past' : ''}${ph === 'hold' ? ' hold' : ''}" style="--i:${Math.min(i, 8)}" data-open="${esc(e.id)}">
     <div class="lead">${lead}</div>
     <div class="ibody">
       ${(crew.length && !incoming) ? `<div class="t">${esc(crew.join(', '))}</div><div class="t2">${ic('camera', 's')}${esc(titleOf(e))}</div>` : `<div class="t">${esc(titleOf(e))}</div>`}
@@ -146,7 +147,7 @@ function agendaRow(e, i, ctx) {
   if (isIn(e, me) && !isMine(e, me) && !isStudioPartner(e, me, team)) {
     c.push(e.status === 'accepted' ? '<span class="chip ok">Qubool</span>' : '<span class="chip warn">Jawab ka intezar</span>');
   }
-  return `<div class="item k-${e.kind}${ph === 'hold' ? ' hold' : ''}" style="--i:${Math.min(i, 8)}" data-open="${e.id}">
+  return `<div class="item k-${esc(e.kind)}${ph === 'hold' ? ' hold' : ''}" style="--i:${Math.min(i, 8)}" data-open="${esc(e.id)}">
     <div class="lead">${e.start ? hhmm(e.start) : ic('cal')}</div>
     <div class="ibody">
       <div class="t">${esc(titleOf(e))}</div>
@@ -154,7 +155,7 @@ function agendaRow(e, i, ctx) {
       <div class="m">${roleLine(e, me, team)}</div>
       ${e.venue ? `<div class="m"><span class="mi">${ic('pin', 's')}${esc(e.venue)}</span></div>` : ''}
       ${c.length ? `<div class="chips">${c.join('')}</div>` : ''}
-      ${pendingIn(e, me) ? `<div class="acts"><button class="btn-s fill" data-ans="accepted" data-id="${e.id}">Qubool</button><button class="btn-s tonal" data-ans="declined" data-id="${e.id}">Radd</button></div>` : ''}
+      ${pendingIn(e, me) ? `<div class="acts"><button class="btn-s fill" data-ans="accepted" data-id="${esc(e.id)}">Qubool</button><button class="btn-s tonal" data-ans="declined" data-id="${esc(e.id)}">Radd</button></div>` : ''}
       ${ph1 ? `<div class="acts"><a class="btn-s tonal" href="tel:${telNum(ph1)}">${ic('call', 's')}Call</a><a class="btn-s tonal" href="https://wa.me/${intl(ph1)}">${ic('chat', 's')}WhatsApp</a></div>` : ''}
     </div>
     <span class="chev">${ic('chev')}</span>
@@ -199,16 +200,16 @@ function payDueHtml(events, me, team) {
   const tgt = e => e.kind === 'received' ? 'studio_in' : 'client';
   return `<div class="payd">
     <div class="pdh">${ic('money', 's')}<b>Baqi Payment (Due)</b><span>${rs(L.reduce((x, e) => x + incomeDue(e, me, team), 0))}</span></div>
-    ${L.slice(0, 4).map(e => `<div class="pdr" data-open="${e.id}">
+    ${L.slice(0, 4).map(e => `<div class="pdr" data-open="${esc(e.id)}">
       <div><b>${esc(titleOf(e))}</b><small>${esc(studioOf(e) || e.client || '')} · ${shortDate(e.date)}</small></div>
       <span class="pa">${rs(incomeDue(e, me, team))}</span>
-      <button class="btn-s fill" data-payadd="${e.id}|${tgt(e)}|0">Payment Mili</button>
+      <button class="btn-s fill" data-payadd="${esc(e.id)}|${tgt(e)}|0">Payment Mili</button>
     </div>`).join('')}
     ${L.length > 4 ? `<div class="pdm" data-v="khata">+${L.length - 4} aur · Khata mein dekhein</div>` : ''}
-    ${R.slice(0, 3).map(e => `<div class="pdr" data-open="${e.id}">
+    ${R.slice(0, 3).map(e => `<div class="pdr" data-open="${esc(e.id)}">
       <div><b>${esc(titleOf(e))}</b><small>${esc(studioOf(e) || e.client || '')} · ${shortDate(e.date)} · Rate likha nahi</small></div>
       <span class="pa" style="color:var(--warn,#b45309)">Rate?</span>
-      <button class="btn-s tonal" data-open="${e.id}">Rate likhein</button>
+      <button class="btn-s tonal" data-open="${esc(e.id)}">Rate likhein</button>
     </div>`).join('')}
   </div>`;
 }
@@ -242,7 +243,6 @@ export function rDash(ctx) {
   const pend = events.filter(e => pendingIn(e, me));
   const nx = sortUp(agenda.filter(e => isUp(e) && phaseOf(e) !== 'hold')).find(e => e.date);
   const past = pastQ().length;
-  const kb = khataBreakdown(events, studios, me, team);
 
   const stat = (n, l, c, i, k) =>
     `<div class="stat tap s${i}" data-stat="${k}" style="--i:${i}"><b style="color:${c}" data-n="${n}">${n}</b><span>${l}</span></div>`;
@@ -265,7 +265,7 @@ export function rDash(ctx) {
       ${stat(holds.length, tr('hold_dates'), 'var(--warn)', 3, 'hold')}
     </div>
     ${payDueHtml(events, me, team)}
-    ${nx ? `<div class="hero" data-open="${nx.id}">
+    ${nx ? `<div class="hero" data-open="${esc(nx.id)}">
       <div class="hero-top"><small>${tr('next_event')}</small><span class="h-c">${ic('clock', 's')}${countdown(nx)}</span></div>
       <div class="h-t">${esc(titleOf(nx))}</div>
       <div class="h-m">${fmtDate(nx.date)}${nx.start ? ' · ' + t12(nx.start) : ''}${nx.venue ? ' · ' + esc(nx.venue) : ''}</div>
@@ -393,10 +393,10 @@ function khRight(st) {
 
 const roleBadges = roles => [...roles].map(r => r === 'from' ? 'Crossing Mili' : r === 'to' ? 'Maine Di' : r === 'hired' ? 'Hire' : 'Client').join(' · ');
 
-export function khataList(ctx) {
+export function khataList(ctx, pre = null) {
   const { events, studios, me, team, qs, curKt } = ctx;
   const q = qs.khata.trim().toLowerCase(), kt = curKt;
-  const L = khCat(kt, events, studios, me, team).filter(o => !q || o.name.toLowerCase().includes(q) || (o.phone || '').includes(q));
+  const L = khCat(kt, events, studios, me, team, pre).filter(o => !q || o.name.toLowerCase().includes(q) || (o.phone || '').includes(q));
   if (!L.length) {
     return empty('wallet', q ? 'Koi party nahi mili'
       : kt === 'studio' ? 'Abhi koi studio khata nahi. Crossing banayen ya "+ Naya Contact" dabayen.'
@@ -416,10 +416,11 @@ export function khataList(ctx) {
 
 export function rKhata(ctx) {
   const { events, studios, me, team, curKt } = ctx;
-  const kb = khataBreakdown(events, studios, me, team);
+  const allKh = khataData(events, studios, me, team);
+  const kb = khataBreakdown(events, studios, me, team, allKh);
   const totalRecv = kb.studioRecv + kb.clientRecv;
 
-  const badgeN = k => khCat(k, events, studios, me, team).filter(o => o.st.recv > 0 || o.st.owe > 0).length;
+  const badgeN = k => khCat(k, events, studios, me, team, allKh).filter(o => o.st.recv > 0 || o.st.owe > 0).length;
   const ktabs = KTAB.map(([k, l]) => {
     const label = k === 'studio' ? tr('kh_studios') : k === 'hire' ? tr('kh_hire') : k === 'client' ? tr('kh_clients') : tr('kh_all');
     const n = badgeN(k);
@@ -445,5 +446,5 @@ export function rKhata(ctx) {
       ${searchBar(ctx.qs.khata, 'Studio, hire ya client dhoondein')}
       <button class="btn-s fill kh-add-btn" data-act="newst">${ic('add', 's')}Naya</button>
     </div>
-    <div id="lst">${khataList(ctx)}</div>`;
+    <div id="lst">${khataList(ctx, allKh)}</div>`;
 }

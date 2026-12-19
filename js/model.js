@@ -4,10 +4,16 @@ export const hiresOf = e => (e.hires && e.hires.length)
   ? e.hires
   : (e.hiredName ? [{ name: e.hiredName, phone: e.hiredPhone || '', fee: e.hiredFee || 0, advance: 0, paid: !!e.hiredPaid }] : []);
 
-export const norm = e => ({
+const VALID_KINDS = new Set(['personal', 'received', 'given']);
+const VALID_PHASES = new Set(['confirmed', 'hold', 'cancelled']);
+
+export const norm = e => {
+  const k = e.kind === 'crossing' ? 'given' : (e.kind || 'personal');
+  const ph = e.phase || 'confirmed';
+  return {
   ...e,
-  kind: e.kind === 'crossing' ? 'given' : (e.kind || 'personal'),
-  phase: e.phase || 'confirmed',
+  kind: VALID_KINDS.has(k) ? k : 'personal',
+  phase: VALID_PHASES.has(ph) ? ph : 'confirmed',
   watchers: e.watchers || [],
   teamEmails: e.teamEmails || [],
   payments: Array.isArray(e.payments) ? e.payments : [],
@@ -21,6 +27,7 @@ export const norm = e => ({
   hires: hiresOf(e).map(h => ({
     name: h.name || '',
     phone: h.phone || '',
+    type: ['photo', 'video', 'drone'].includes(h.type) ? h.type : '',
     fee: Number(h.fee) || 0,
     advance: Number(h.advance) || 0,
     paid: !!h.paid
@@ -29,9 +36,12 @@ export const norm = e => ({
   services: e.services || {},
   gender: e.gender || {},
   clientPhone: e.clientPhone || '',
+  groom: e.groom || '',
+  bride: e.bride || '',
   happened: e.happened === true || !!e.paid,
   deletedAt: e.deletedAt || ''
-});
+  };
+};
 
 export const phaseOf = e => e.phase || 'confirmed';
 export const titleOf = e => e.title || e.type || 'Event';
@@ -136,7 +146,6 @@ export function hireDue(e, idx, h) {
 
 export const got = (e, me, team = []) => incomeGot(e, me, team);
 export const due = (e, me, team = []) => incomeDue(e, me, team);
-export const isPastDue = e => !e.date || e.date < today();
 
 export const isUp = e => !e.date || e.date >= today();
 export const key = e => e.date ? e.date + ' ' + (e.start || '00:00') : '9999';
@@ -149,7 +158,7 @@ export const split = l => ({
 });
 
 export const hay = e => [
-  e.title, e.type, e.venue, e.client, e.clientPhone, e.assigned, e.assignedPhone,
+  e.title, e.type, e.venue, e.client, e.clientPhone, e.groom, e.bride, e.assigned, e.assignedPhone,
   e.fromName, e.fromContact, e.ownerName, e.studio,
   (e.programs || []).map(p => p.name).join(' '),
   hiresOf(e).map(h => h.name + ' ' + (h.phone || '')).join(' ')

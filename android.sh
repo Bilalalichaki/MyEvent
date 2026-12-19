@@ -13,6 +13,7 @@ cat > capacitor.config.json <<'EOF'
   "appName": "MyEvent",
   "webDir": "www",
   "backgroundColor": "#f6f5f0",
+  "android": { "allowMixedContent": false, "webContentsDebuggingEnabled": false },
   "plugins": {
     "LocalNotifications": { "smallIcon": "ic_stat_myevent", "iconColor": "#0f766e" }
   }
@@ -22,7 +23,8 @@ EOF
 npm init -y >/dev/null
 npm i @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 \
       @capacitor/local-notifications@7 @capacitor/app@7 @capacitor/status-bar@7 \
-      @capacitor-community/contacts@7 @ebarooni/capacitor-calendar@7.5.0
+      @capacitor-community/contacts@7 @ebarooni/capacitor-calendar@7.5.0 \
+      @capacitor/share@7 @capacitor/filesystem@7
 
 # Push (FCM): sirf tab jab google-services.json repo mein ho (warna plugin hi nahi lagta, app crash nahi hoti)
 if [ -f google-services.json ]; then npm i @capacitor/push-notifications@7; fi
@@ -37,6 +39,13 @@ export * as firestore from 'firebase/firestore';
 EOF
   npx esbuild fb-entry.js --bundle --format=esm --minify --outfile=www/fb.js
 ) || echo "Firebase bundle skip ho gaya (app internet se load kare gi)"
+
+# JS ko chhota (minify) karo aur purane WebView ke mutabiq (es2017) badlo, taake code parhna mushkil ho aur Android 8 par bhi chale
+(
+  for f in www/app.js www/js/*.js; do
+    npx esbuild "$f" --minify --target=es2017 --format=esm --allow-overwrite --outfile="$f"
+  done
+) || echo "JS minify skip ho gaya"
 
 npx cap add android
 
@@ -60,8 +69,14 @@ for p in POST_NOTIFICATIONS USE_EXACT_ALARM SCHEDULE_EXACT_ALARM VIBRATE RECEIVE
   fi
 done
 if ! grep -q "default_notification_channel_id" "$M"; then
-  sed -i "s#</application>#    <meta-data android:name=\"com.google.firebase.messaging.default_notification_channel_id\" android:value=\"events\" />\n        <meta-data android:name=\"com.google.firebase.messaging.default_notification_icon\" android:resource=\"@drawable/ic_stat_myevent\" />\n    </application>#" "$M"
+  sed -i "s#</application>#    <meta-data android:name=\"com.google.firebase.messaging.default_notification_channel_id\" android:value=\"events_v3\" />\n        <meta-data android:name=\"com.google.firebase.messaging.default_notification_icon\" android:resource=\"@drawable/ic_stat_myevent\" />\n    </application>#" "$M"
 fi
+
+# Notification awaaz (chime): agar ye step fail ho to default awaaz chalti hai
+(
+  mkdir -p android/app/src/main/res/raw
+  python3 make_tone.py android/app/src/main/res/raw/myevent_chime.wav
+) || echo "Tone step skip ho gaya"
 
 # App icon (agar ye step fail ho to bhi APK ban jaye gi)
 (
@@ -75,7 +90,7 @@ npx cap sync android
 
 # Har build ek hi key se sign ho aur versionCode barhe, taake nayi APK purani par update ho jaye
 G=android/app/build.gradle
-sed -i "s/versionCode [0-9]*/versionCode ${GITHUB_RUN_NUMBER:-1}/; s/versionName \"[^\"]*\"/versionName \"3.6.${GITHUB_RUN_NUMBER:-0}\"/" "$G"
+sed -i "s/versionCode [0-9]*/versionCode ${GITHUB_RUN_NUMBER:-1}/; s/versionName \"[^\"]*\"/versionName \"4.0.${GITHUB_RUN_NUMBER:-0}\"/" "$G"
 # Signing key: agar GitHub Secrets mein KEYSTORE_B64 + KS_PASS hon to wo use hoti hai, warna repo wali purani key
 KSP="myevent123"
 if [ -n "${KEYSTORE_B64:-}" ] && [ -n "${KS_PASS:-}" ]; then
@@ -86,6 +101,10 @@ sed -i "0,/^android {/s//android {\n    signingConfigs {\n        debug {\n     
 # Security: APK debuggable na ho (adb se data nikalna band), aur Android auto-backup band
 sed -i "0,/^android {/s//android {\n    buildTypes {\n        debug {\n            debuggable false\n        }\n    }/" "$G"
 sed -i 's/android:allowBackup="true"/android:allowBackup="false"/' "$M"
+# Security: asli signing certificate ka SHA-256 app mein daalo (badli hui APK band ho jati hai). Na mile to ye check skip.
+KT=$(keytool -list -v -keystore myevent.keystore -alias myevent -storepass "$KSP" 2>/dev/null) || KT=""
+CERT=$(printf '%s\n' "$KT" | sed -n 's/.*SHA256: *//p' | head -n1) || CERT=""
+if [ -n "$CERT" ]; then sed -i "s/__CERT_SHA256__/$CERT/" "$J/MainActivity.java"; echo "Security: certificate check lag gaya"; else echo "Security: certificate nahi mila, check skip"; fi
 grep -q "play-services-auth" "$G" || sed -i "0,/^dependencies {/s//dependencies {\n    implementation 'com.google.android.gms:play-services-auth:21.2.0'/" "$G"
 grep -n "versionCode\|storeFile" "$G"
 

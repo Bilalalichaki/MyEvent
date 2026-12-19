@@ -34,7 +34,6 @@ export function setBackupId(email) {
   return true;
 }
 
-export const isAutoBackup = () => lsGet('me_auto_bk', '1') === '1';
 export const setAutoBackup = on => lsSet('me_auto_bk', on ? '1' : '0');
 
 export function buildBackupPayload(ctx) {
@@ -62,7 +61,7 @@ let bkTimer = 0;
 export const isOwner = me => !me || me.role !== 'member';
 
 export function queueAutoBackup(ctx) {
-  if (!ctx || !ctx.me || !ctx.store || !isOwner(ctx.me)) return;
+  if (!ctx || !ctx.me || !ctx.store || !isOwner(ctx.me) || (ctx.plan && ctx.plan.state === 'trial')) return;
   clearTimeout(bkTimer);
   bkTimer = setTimeout(() => { if (driveEmail(ctx.me)) driveSync(ctx, true); }, 800);
 }
@@ -86,20 +85,42 @@ export async function runAutoBackup(ctx, quiet = false) {
 
 export function importPayload(data, ctx) {
   let count = 0;
-    for (const raw of data.events) {
-      const ev = norm(raw);
-      if (!ev.id) continue;
-      if (ctx.me && ctx.me.created && (Date.parse(ev.createdAt || '') || 0) < ctx.me.created - 600000) ev.createdAt = new Date().toISOString();
-      if (ctx.me && !(ev.members || []).includes(ctx.me.email)) ev.members = [...new Set([...(ev.members || []), ctx.me.email])];
-      if (ctx.me && !(ev.teamEmails || []).includes(ctx.me.email)) ev.teamEmails = [...new Set([...(ev.teamEmails || []), ctx.me.email])];
-      ctx.store.save(ev).catch(() => {});
-      count++;
+  const evMap = new Map((ctx.allEv || []).map(x => [x.id, x]));
+  for (const raw of data.events) {
+    const ev = norm(raw);
+    if (!ev.id) continue;
+    if (ctx.me) {
+      if (!ev.ownerEmail || (ev.ownerEmail !== ctx.me.email && !(ctx.team || []).some(t => t.email === ev.ownerEmail))) {
+        ev.ownerEmail = ctx.me.email;
+        ev.ownerName = ev.ownerName || ctx.me.name;
+      }
+      if (!(ev.members || []).includes(ctx.me.email)) ev.members = [...new Set([...(ev.members || []), ctx.me.email])];
+      if (!(ev.teamEmails || []).includes(ctx.me.email)) ev.teamEmails = [...new Set([...(ev.teamEmails || []), ctx.me.email])];
     }
-    if (Array.isArray(data.studios)) {
-      for (const s of data.studios) {
-        if (s && s.id && s.name) ctx.store.saveStudio(s).catch(() => {});
+    evMap.set(ev.id, ev);
+    ctx.store.save(ev).catch(() => {});
+    count++;
+  }
+  ctx.allEv = [...evMap.values()];
+  ctx.events = ctx.allEv.filter(e => !e.deletedAt);
+  ctx.trash = ctx.allEv.filter(e => e.deletedAt);
+  if (Array.isArray(data.studios)) {
+    const stMap = new Map((ctx.studios || []).map(s => [s.id, s]));
+    for (const rawS of data.studios) {
+      if (rawS && rawS.id && rawS.name) {
+        const s = { ...rawS };
+        if (ctx.me && (!s.owner || (s.owner !== ctx.me.email && !(ctx.team || []).some(t => t.email === s.owner)))) {
+          s.owner = ctx.me.email;
+        }
+        if (ctx.me && !(s.teamEmails || []).includes(ctx.me.email)) {
+          s.teamEmails = [...new Set([...(s.teamEmails || []), ctx.me.email])];
+        }
+        stMap.set(s.id, s);
+        ctx.store.saveStudio(s).catch(() => {});
       }
     }
+    ctx.studios = [...stMap.values()];
+  }
   return count;
 }
 
@@ -226,24 +247,7 @@ export async function restoreFromFile(file, ctx) {
     const txt = await file.text();
     const data = JSON.parse(txt);
     if (!data || !Array.isArray(data.events)) throw new Error('Backup file sahi nahi hai');
-    let count = 0;
-    for (const raw of data.events) {
-      const ev = norm(raw);
-      if (!ev.id) continue;
-      if (ctx.me && !(ev.members || []).includes(ctx.me.email)) {
-        ev.members = [...new Set([...(ev.members || []), ctx.me.email])];
-      }
-      if (ctx.me && !(ev.teamEmails || []).includes(ctx.me.email)) {
-        ev.teamEmails = [...new Set([...(ev.teamEmails || []), ctx.me.email])];
-      }
-      ctx.store.save(ev).catch(() => {});
-      count++;
-    }
-    if (Array.isArray(data.studios)) {
-      for (const s of data.studios) {
-        if (s && s.id && s.name) ctx.store.saveStudio(s).catch(() => {});
-      }
-    }
+    const count = importPayload(data, ctx);
     toast(`${count} events backup se restore ho gaye!`);
   } catch (er) {
     toast((er && er.message) || 'Restore nahi ho saka');
@@ -353,3 +357,19 @@ export async function driveRestoreFile(ctx, f) {
   if (!data || !Array.isArray(data.events)) throw new Error('Ye MyEvent ka backup nahi lagta');
   return importPayload(data, ctx);
 }
+
+/* Reinstall ke baad: bina popup ke dekho ke is account ka Drive backup maujood hai ya nahi */
+export async function driveProbe(ctx) {
+  const me = ctx.me, AU = Plug('ApkUpdater');
+  if (!me || !AU || !AU.driveAuth) return null;
+  const hint = lsGet('me_gd_hint_' + me.email, '') || me.email;
+  if (!hint || !hint.includes('@')) return null;
+  const r = await AU.driveAuth({ interactive: false, email: hint });
+  if (!r || !r.token) return null;
+  const q = encodeURIComponent("name contains 'MyEvent-Backup' and trashed=false");
+  const x = await fetch(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&orderBy=modifiedTime%20desc&pageSize=3&fields=files(id,name,modifiedTime)`, { headers: { Authorization: 'Bearer ' + r.token } });
+  if (!x.ok) return null;
+  const f = ((await x.json()).files || [])[0];
+  return f ? { ...f, token: r.token, email: r.email || hint } : null;
+}
+export const driveMarkConnected = (me, email) => lsSet(gk(me, 'email'), email || 'Google account');

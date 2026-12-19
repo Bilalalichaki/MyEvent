@@ -1,3 +1,37 @@
+## MyEvent 4.0
+- Free trial (7 din) aur 1 saal ka package, WhatsApp se Purchase / Contact Us
+- Settings ke pages ab poori screen par, Language ka seedha switch
+- Export Report (PDF) aur account delete se pehle poora record PDF mein
+- Admin ke liye Accounts & Plans: account hatana, purane trial accounts khud saaf
+- Naya login page, reminders, Dulha / Dulhan, hire ki qisam, Notch Dock
+- Likhe hue hints aur examples hata diye
+- ENG / URDU glass switch, naya 3D icon, buttons aur pages ka naya look
+- Zyada security: badli hui APK nahi chalti, code chhota aur mehfooz
+
+## MyEvent 3.9
+- Is hafte ka hisab Monday se Sunday
+- Form mein Dulha / Dulhan ka naam
+- Hire mein Photo / Video / Drone ki qisam
+- Naya Notch Dock navigation animation ke saath
+- Reminder mein sirf aaj ka event, dulha dulhan, waqt, jagah aur Google Map link
+- Bekar code aur purane features ka safaya
+
+## MyEvent 3.8
+- Naya account: 7 din free trial ya 1 saal ka package (Purchase)
+- Trial/package khatam hone par poori team ki app ruk jati hai; admin "1 Saal Allow" se dobara chalu
+- Admin: Accounts & Plans list (status, kitne din baqi)
+- WhatsApp seedha app mein khulta hai (browser nahi)
+- Reminder / share mein Google Maps link
+- Checkbox ki jagah switch; chhoti look ki behtari
+
+## MyEvent 3.7
+- Notification page naya: Google Calendar jaisay reminders (list, custom, X se hatao)
+- Naya notification tone (chime)
+- Team page saaf; hataya hua member wapas nahi aata; sirf username/password se member
+- Login par loading logo
+- Khata statement PDF (bank statement jaisa) share hota hai
+- Entry par booking / hold ki asli date
+
 ## MyEvent 3.6
 - Drive backup ab chhupe hue (hidden) app folder mein; Drive mein file nazar nahi aati
 - Khata ka naam / number badalne par purane events bhi naye naam par; naya alag khata nahi banta
