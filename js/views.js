@@ -229,7 +229,7 @@ export function rDash(ctx) {
   const inc = sortUp(events.filter(e => isIn(e, me) && live(e) && phaseOf(e) !== 'hold' && isUp(e)));
   const holds = sortUp(events.filter(e => live(e) && phaseOf(e) === 'hold' && isUp(e)));
   const pend = events.filter(e => pendingIn(e, me));
-  const nx = sortUp(agenda.filter(e => isUp(e) && phaseOf(e) !== 'hold')).find(e => e.date);
+  const nx = sortUp(agenda.filter(e => isUp(e) && e.date > t && phaseOf(e) !== 'hold')).find(e => e.date);
   const past = pastQ().length;
 
   const stat = (n, l, c, i, k) =>
