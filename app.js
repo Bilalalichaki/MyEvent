@@ -1315,6 +1315,8 @@ document.addEventListener('click', async ev => {
 
   if (d.lang) { setLang(d.lang); applyLangUI(); return; }
   if (d.setlang) {
+    const sw = t.closest('.lsw');
+    if (sw) { sw.dataset.l = d.setlang; await new Promise(r => setTimeout(r, 420)); }
     setLang(d.setlang); applyLangUI(); showSettings(ctx);
     if (ctx.store && ctx.me) try { ctx.store.saveProfile({ email: ctx.me.email, lang: d.setlang }); } catch {}
     return;
@@ -1625,7 +1627,7 @@ $('#view').addEventListener('touchend', e => {
 let shStartY = 0;
 $('#sheetBody').addEventListener('touchstart', e => {
   const body = $('#sheetBody .sh-body');
-  if ($('#fDate') || $('#bDate')) shStartY = 0;
+  if ($('#fDate') || $('#bDate') || $('#sheetBody').classList.contains('full') || document.querySelector('#sheetBody .setmenu')) shStartY = 0;
   else if (!body || body.scrollTop <= 2 || e.target.closest('.sh-head,.sh-handle')) shStartY = e.touches[0].clientY;
   else shStartY = 0;
 }, { passive: true });

@@ -945,3 +945,51 @@ button.chip{border:1px solid color-mix(in srgb,var(--primary) 25%,transparent);f
 .accsum b{display:block;font-size:18px;font-weight:800}
 .accsum span{font-size:11px;color:var(--muted)}
 .show .sheet.full{transform:none}
+
+/* v4.2: professional buttons, rows, language glass switch */
+.btn{height:50px;border-radius:14px;font-size:15px;letter-spacing:.2px;box-shadow:0 6px 16px rgba(15,118,110,.24),inset 0 1px 0 rgba(255,255,255,.18)}
+.btn:active{transform:scale(.985);box-shadow:0 2px 8px rgba(15,118,110,.2)}
+.btn-tonal{height:48px;border-radius:14px;font-size:14px;letter-spacing:.15px;box-shadow:0 1px 2px rgba(16,24,40,.05);transition:transform .12s,background .15s}
+.btn-tonal:active{transform:scale(.985);background:var(--surface2)}
+.btn-del{height:48px;border-radius:14px;font-size:14px;letter-spacing:.15px;background:transparent}
+.btn-del:active{background:rgba(190,24,54,.08)}
+.btn-s{height:36px;border-radius:11px;font-size:13px;letter-spacing:.1px}
+.btn-s.fill{box-shadow:0 3px 8px rgba(15,118,110,.2)}
+input,select,textarea{height:48px;border-radius:13px}
+input:focus,select:focus,textarea:focus{border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft)}
+.sh-body .sec{text-transform:uppercase;font-size:11px;letter-spacing:.9px;font-weight:700;margin:24px 4px 10px}
+.setmenu{display:flex;flex-direction:column;gap:9px}
+.setrow{height:58px;padding:0 14px 0 12px;border-radius:16px;box-shadow:0 1px 2px rgba(16,24,40,.05);font-size:14.5px;transition:background .15s,transform .12s}
+.setrow:active{transform:scale(.99)}
+.setrow>span{flex:1;min-width:0}
+.setrow>span>svg.i{width:36px;height:36px;padding:9px;border-radius:11px;background:var(--primary-soft);color:var(--on-soft);flex:none}
+.setrow .cnt{min-width:26px;height:24px;padding:0 8px;margin-right:8px;border-radius:99px;display:inline-grid;place-items:center;background:var(--surface2);color:var(--muted);font-size:12px;font-weight:700}
+.setrow .cnt.hot{background:var(--bad);color:#fff}
+.setrow em{font-size:22px;line-height:1}
+.setrow.lngrow{padding-right:10px}
+.fsave{display:flex;align-items:flex-end;gap:10px}
+.fsave .f{flex:1;min-width:0}
+.fsave .btn-s{height:48px;border-radius:13px;padding:0 20px;flex:none}
+.prof{padding:8px 2px 14px}
+.prof .avatar.big{box-shadow:0 4px 12px rgba(15,118,110,.18)}
+.plancard{border-radius:16px;box-shadow:0 1px 2px rgba(16,24,40,.05)}
+
+/* ENG / URDU glass switch */
+.lsw{position:relative;width:128px;height:40px;flex:none;border:0;padding:0;border-radius:99px;background:transparent;-webkit-tap-highlight-color:transparent}
+.lsw::before,.lsw::after{content:"";position:absolute;top:0;right:0;bottom:0;left:0;border-radius:99px;transition:opacity .45s}
+.lsw::before{background:linear-gradient(90deg,#f59e0b,#ffd24a);box-shadow:0 5px 14px rgba(255,185,40,.5),inset 0 -7px 10px rgba(255,255,255,.28),inset 0 1px 0 rgba(255,255,255,.35)}
+.lsw::after{background:linear-gradient(90deg,#3a1dbb,#8b16ff);box-shadow:0 5px 16px rgba(120,40,255,.55),inset 0 -7px 10px rgba(255,255,255,.12),inset 0 1px 0 rgba(255,255,255,.25);opacity:0}
+.lsw[data-l=ur]::before{opacity:0}.lsw[data-l=ur]::after{opacity:1}
+.lsw .lt{position:absolute;top:0;bottom:0;display:flex;align-items:center;z-index:1;color:#fff;font-weight:800;font-size:12.5px;letter-spacing:.8px;text-shadow:0 1px 2px rgba(0,0,0,.22);transition:opacity .3s}
+.lsw .lt-en{right:15px}.lsw .lt-ur{left:15px;opacity:0}
+.lsw[data-l=ur] .lt-en{opacity:0}.lsw[data-l=ur] .lt-ur{opacity:1}
+.lsw .lk{position:absolute;top:-2px;left:-1px;width:44px;height:44px;border-radius:50%;z-index:2;display:grid;place-items:center;
+  background:radial-gradient(circle at 30% 22%,rgba(255,255,255,.7),rgba(255,255,255,.16) 55%,rgba(255,255,255,.3));
+  border:1px solid rgba(255,255,255,.7);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);
+  box-shadow:0 4px 12px rgba(0,0,0,.22),inset 0 1px 3px rgba(255,255,255,.8),inset 0 -3px 6px rgba(255,255,255,.18);
+  transition:transform .55s cubic-bezier(.34,1.45,.5,1)}
+.lsw[data-l=ur] .lk{transform:translateX(85px)}
+.lsw .lk b{position:absolute;color:#fff;font-size:12px;font-weight:800;text-shadow:0 1px 2px rgba(0,0,0,.25);transition:opacity .3s}
+.lsw .lk-ur{opacity:0}.lsw[data-l=ur] .lk-en{opacity:0}.lsw[data-l=ur] .lk-ur{opacity:1}
+.lsw:active .lk{transform:scale(.94)}
+.lsw[data-l=ur]:active .lk{transform:translateX(85px) scale(.94)}

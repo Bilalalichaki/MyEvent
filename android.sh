@@ -13,6 +13,7 @@ cat > capacitor.config.json <<'EOF'
   "appName": "MyEvent",
   "webDir": "www",
   "backgroundColor": "#f6f5f0",
+  "android": { "allowMixedContent": false, "webContentsDebuggingEnabled": false },
   "plugins": {
     "LocalNotifications": { "smallIcon": "ic_stat_myevent", "iconColor": "#0f766e" }
   }
@@ -38,6 +39,13 @@ export * as firestore from 'firebase/firestore';
 EOF
   npx esbuild fb-entry.js --bundle --format=esm --minify --outfile=www/fb.js
 ) || echo "Firebase bundle skip ho gaya (app internet se load kare gi)"
+
+# JS ko chhota (minify) karo aur purane WebView ke mutabiq (es2017) badlo, taake code parhna mushkil ho aur Android 8 par bhi chale
+(
+  for f in www/app.js www/js/*.js; do
+    npx esbuild "$f" --minify --target=es2017 --format=esm --allow-overwrite --outfile="$f"
+  done
+) || echo "JS minify skip ho gaya"
 
 npx cap add android
 
@@ -93,6 +101,10 @@ sed -i "0,/^android {/s//android {\n    signingConfigs {\n        debug {\n     
 # Security: APK debuggable na ho (adb se data nikalna band), aur Android auto-backup band
 sed -i "0,/^android {/s//android {\n    buildTypes {\n        debug {\n            debuggable false\n        }\n    }/" "$G"
 sed -i 's/android:allowBackup="true"/android:allowBackup="false"/' "$M"
+# Security: asli signing certificate ka SHA-256 app mein daalo (badli hui APK band ho jati hai). Na mile to ye check skip.
+KT=$(keytool -list -v -keystore myevent.keystore -alias myevent -storepass "$KSP" 2>/dev/null) || KT=""
+CERT=$(printf '%s\n' "$KT" | sed -n 's/.*SHA256: *//p' | head -n1) || CERT=""
+if [ -n "$CERT" ]; then sed -i "s/__CERT_SHA256__/$CERT/" "$J/MainActivity.java"; echo "Security: certificate check lag gaya"; else echo "Security: certificate nahi mila, check skip"; fi
 grep -q "play-services-auth" "$G" || sed -i "0,/^dependencies {/s//dependencies {\n    implementation 'com.google.android.gms:play-services-auth:21.2.0'/" "$G"
 grep -n "versionCode\|storeFile" "$G"
 

@@ -947,7 +947,7 @@ export const THEMES = [
   ['mono', 'Mono Contrast', '#18181b']
 ];
 
-const LANGSW = lang => `<span class="langsw" role="group" aria-label="Language"><button type="button" data-setlang="en" class="${lang === 'en' ? 'on' : ''}">English</button><button type="button" data-setlang="ur" class="${lang === 'ur' ? 'on' : ''}">Roman Urdu</button></span>`;
+const LANGSW = lang => `<button type="button" class="lsw" data-l="${lang}" data-setlang="${lang === 'en' ? 'ur' : 'en'}" aria-label="Language"><span class="lt lt-en">ENG</span><span class="lt lt-ur">URDU</span><span class="lk"><b class="lk-en">EN</b><b class="lk-ur">UR</b></span></button>`;
 const WAI = (n = 18) => `<svg class="i s" viewBox="0 0 24 24" width="${n}" height="${n}" fill="currentColor" aria-hidden="true"><path d="M20.5 3.5A11.8 11.8 0 0 0 .1 11.9c0 2.1.6 4.1 1.6 5.9L0 24l6.4-1.7a11.9 11.9 0 0 0 5.6 1.4h0A11.9 11.9 0 0 0 20.5 3.5zM12 21.7h0a9.8 9.8 0 0 1-5-1.4l-.4-.2-3.8 1 1-3.7-.2-.4A9.8 9.8 0 1 1 12 21.7zm5.4-7.3c-.3-.1-1.7-.9-2-1s-.5-.1-.7.1-.8 1-1 1.2-.4.2-.6.1a8 8 0 0 1-4-3.5c-.3-.5.3-.5.9-1.6.1-.2 0-.4 0-.5l-.9-2.2c-.2-.6-.5-.5-.7-.5h-.6a1.2 1.2 0 0 0-.9.4 3.7 3.7 0 0 0-1.1 2.7 6.4 6.4 0 0 0 1.4 3.4 14.7 14.7 0 0 0 5.6 4.9c2.1.9 2.9 1 4 .8a3.4 3.4 0 0 0 2.2-1.6 2.7 2.7 0 0 0 .2-1.6c-.1-.1-.3-.2-.6-.3z"/></svg>`;
 const LOCKI = '<svg class="i s" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
 
@@ -998,18 +998,17 @@ export function showSettings(ctx, page) {
         </div>
       </div>
       ${planCardHtml(ctx, isAdmin)}
-      ${isAdmin ? `<button class="btn" data-act="approvals" style="margin-top:8px">${ic('users', 's')} ${tr('admin_approvals')} (${(ctx.pendingUsers || []).length})</button>` : ''}
-      <button class="btn-tonal" data-act="team">${ic('users', 's')}Partners &amp; Team (${ctx.team.length})</button>
-      <button class="btn-tonal" data-act="trash">${ic('trash', 's')}Studio Dustbin (${trashCount})</button>
-      ${sec('Studio Profile')}
-      ${fld('sStudio', 'Studio ka naam', ctx.me.studio || '', ' autocomplete="off"')}
-      <button class="btn-tonal" data-act="savestudio">Studio Naam Save Karo</button>
-      ${fld('sUser', 'Mera Username', lsGet('me_username', ''), 'autocapitalize="none"')}
-      <button class="btn-tonal" data-act="saveuser">Username Save Karo</button>
-      ${fld('sPhone', 'Mera Phone Number', lsGet('me_phone', ''), 'type="tel" inputmode="tel" placeholder="03xx xxxxxxx"')}
-      <button class="btn-tonal" data-act="savephone">Number Save Karo</button>
-      <button class="btn-tonal" data-act="exprep">${ic('download', 's')}Export Report (PDF)</button>
-      <button class="btn-del" data-act="delacc">Mera Account Delete Karo</button>`;
+      <div class="setmenu">
+        ${isAdmin ? `<button type="button" class="setrow" data-act="approvals"><span>${ic('users', 's')}${tr('admin_approvals')}</span><b class="cnt${(ctx.pendingUsers || []).length ? ' hot' : ''}">${(ctx.pendingUsers || []).length}</b><em>›</em></button>` : ''}
+        <button type="button" class="setrow" data-act="team"><span>${ic('users', 's')}Partners &amp; Team</span><b class="cnt">${ctx.team.length}</b><em>›</em></button>
+        <button type="button" class="setrow" data-act="trash"><span>${ic('trash', 's')}Studio Dustbin</span><b class="cnt">${trashCount}</b><em>›</em></button>
+        <button type="button" class="setrow" data-act="exprep"><span>${ic('download', 's')}Export Report (PDF)</span><em>›</em></button>
+      </div>
+      ${sec('Profile')}
+      <div class="fsave">${fld('sStudio', 'Studio ka naam', ctx.me.studio || '', 'autocomplete="off"')}<button class="btn-s fill" data-act="savestudio">Save</button></div>
+      <div class="fsave">${fld('sUser', 'Username', lsGet('me_username', ''), 'autocapitalize="none"')}<button class="btn-s fill" data-act="saveuser">Save</button></div>
+      <div class="fsave">${fld('sPhone', 'Phone number', lsGet('me_phone', ''), 'type="tel" inputmode="tel"')}<button class="btn-s fill" data-act="savephone">Save</button></div>
+      <button class="btn-del" data-act="delacc">Account Delete Karo</button>`;
   } else if (page === 'not') {
     body = `
       ${sec('Roz ke Reminders')}

@@ -5,6 +5,8 @@
 - Admin ke liye Accounts & Plans: account hatana, purane trial accounts khud saaf
 - Naya login page, reminders, Dulha / Dulhan, hire ki qisam, Notch Dock
 - Likhe hue hints aur examples hata diye
+- ENG / URDU glass switch, naya 3D icon, buttons aur pages ka naya look
+- Zyada security: badli hui APK nahi chalti, code chhota aur mehfooz
 
 ## MyEvent 3.9
 - Is hafte ka hisab Monday se Sunday
