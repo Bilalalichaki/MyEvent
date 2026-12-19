@@ -325,7 +325,7 @@ async function sendNotif(to, type, text, ev) {
       const id = 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
       ids.push(id);
       return ctx.store.notify({
-        id, to: x, from: ctx.me.email, fromName: ctx.me.name, type,
+        id, to: x, from: ctx.me.email, fromName: type === 'approved' ? 'MyEvent' : ctx.me.name, type,
         eventId: ev ? ev.id : '', title: ev ? titleOf(ev) : (ctx.me.studio || ''),
         date: (ev && ev.date) || '', text, createdAt: new Date().toISOString(), read: false
       });
@@ -369,7 +369,7 @@ function alertNew() {
     refreshPendingUsers();
   }
   /* Always surface unseen partner/crossing notifications as device alerts (deduped via me_nshown) */
-  fresh.slice(0, 5).forEach(n => {
+  fresh.filter(n => n.type !== 'approved').slice(0, 5).forEach(n => {
     const ev = n.type === 'invite' && ctx.events.find(x => x.id === n.eventId);
     pushLocal(n.fromName || 'MyEvent', n.text, n.id, ev && pendingIn(ev, ctx.me) ? n.eventId : '');
   });
@@ -1119,7 +1119,7 @@ async function handleApproval(status, email) {
   try {
     if (status === 'grant') {
       await ctx.store.grantPlan(email, ctx.me.email);
-      await sendNotif([email], 'approved', 'Aap ka MyEvent package 1 saal ke liye active ho gaya hai.', null);
+      await sendNotif([email], 'approved', 'Mubarak ho, aap ne 1 saal ka premium khareed liya hai.', null);
       toast(`${email}: 1 saal allow ho gaya`);
     } else if (status === 'delete') {
       if (!await ask(`${email} ka account hamesha ke liye hata dein?`, 'Hatao', 'Nahi')) return;
