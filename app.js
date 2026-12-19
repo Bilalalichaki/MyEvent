@@ -14,7 +14,7 @@ import { googleNative, googlePick } from './js/gauth.js';
 import { attachPw, pwScore, suggestUsernames } from './js/secure.js';
 import { attachWire, pwCommon } from './js/loginfx.js';
 import { applyBg, bgClear, bgLoad, bgPalette, bgReadFile, bgSave } from './js/bg.js';
-import { driveConnect, driveDisconnect, driveEmail, driveFindBackup, driveNative, driveRestoreFile, driveSync, isOwner, driveUploadDirect, queueAutoBackup, restoreFromBackupId, restoreFromFile, runAutoBackup, setAutoBackup, setBackupId, setDriveClientId, shareBackupToDrive } from './js/backup.js';
+import { driveConnect, driveDisconnect, driveEmail, driveFindBackup, driveMarkConnected, driveProbe, driveNative, driveRestoreFile, driveSync, isOwner, driveUploadDirect, queueAutoBackup, restoreFromBackupId, restoreFromFile, runAutoBackup, setAutoBackup, setBackupId, setDriveClientId, shareBackupToDrive } from './js/backup.js';
 import { formatKhataStatement, khKey, khataData } from './js/ledger.js';
 import {
   batteryAsk, calEnable, calPick, checkUpdate, initNative, latestUpdate, pushLocal,
@@ -2036,7 +2036,10 @@ async function loadProfile(u) {
   if (!ctx.me || ctx.me.email !== u.email) return;
   if (blockedSt(ctx.me.status)) return;
   setBar(); render();
-  if (!ctx.me.studio && !profFail) askStudio(async n => { await setStudio(n); setTimeout(maybeAskDrive, 600); }); else setTimeout(maybeAskDrive, 1500);
+  let shown = false;
+  if (!profFail) { try { shown = await driveWelcome(); } catch { /* ignore */ } }
+  if (!ctx.me || ctx.me.email !== u.email) return;
+  if (!ctx.me.studio && !profFail) askStudio(async n => { await setStudio(n); setTimeout(maybeAskDrive, 600); }); else if (!shown) setTimeout(maybeAskDrive, 1500);
   if (u.email === ADMIN_EMAIL) refreshPendingUsers();
   if (ctx.team.length) syncMembers();
   const prof = { email: u.email, name: u.name }, ph = normPhone(lsGet('me_phone', ''));
@@ -2056,6 +2059,39 @@ async function driveRestoreFlow(auto) {
     const n = await driveRestoreFile(ctx, f);
     toast(`${n} events Drive se wapas aa gaye`);
   } catch (er) { toast((er && er.message) || 'Restore nahi ho saka'); }
+}
+
+const DRIVE_LOGO = '<svg viewBox="0 0 87.3 78" width="46" height="41" aria-hidden="true"><path d="m6.6 66.85 3.85 6.65c.8 1.4 1.95 2.5 3.3 3.3l13.75-23.8h-27.5c0 1.55.4 3.1 1.2 4.5z" fill="#0066da"/><path d="m43.65 25-13.75-23.8c-1.35.8-2.5 1.9-3.3 3.3l-25.4 44a9.06 9.06 0 0 0-1.2 4.5h27.5z" fill="#00ac47"/><path d="m73.55 76.8c1.35-.8 2.5-1.9 3.3-3.3l1.6-2.75 7.65-13.25c.8-1.4 1.2-2.95 1.2-4.5h-27.502l5.852 11.5z" fill="#ea4335"/><path d="m43.65 25 13.75-23.8c-1.35-.8-2.9-1.2-4.5-1.2h-18.5c-1.6 0-3.15.45-4.5 1.2z" fill="#00832d"/><path d="m59.8 53h-32.3l-13.75 23.8c1.35.8 2.9 1.2 4.5 1.2h50.8c1.6 0 3.15-.45 4.5-1.2z" fill="#2684fc"/><path d="m73.4 26.5-12.7-22c-.8-1.4-1.95-2.5-3.3-3.3l-13.75 23.8 16.15 28h27.45c0-1.55-.4-3.1-1.2-4.5z" fill="#ffba00"/></svg>';
+
+/* Reinstall ke baad: agar Drive mein backup mile to poori screen par Restore / Skip */
+async function driveWelcome() {
+  const me = ctx.me;
+  if (!me || !driveNative() || !isOwner(me) || driveEmail(me)) return false;
+  if (lsGet('me_gd_ask_' + me.email, '') === '1' || (ctx.plan && ctx.plan.state === 'trial')) return false;
+  let f = null;
+  try { f = await driveProbe(ctx); } catch { f = null; }
+  if (!f) return false;
+  lsSet('me_gd_ask_' + me.email, '1');
+  const when = f.modifiedTime ? fmtDate(f.modifiedTime.slice(0, 10)) : '';
+  return new Promise(res => {
+    const d = document.createElement('div');
+    d.className = 'rpage';
+    d.innerHTML = `<div class="rp-card"><div class="rp-ic">${DRIVE_LOGO}</div><h2>Aap ka data maujood hai</h2><p>Google Drive mein MyEvent ka backup mila${when ? ' (' + esc(when) + ')' : ''}.<br>Kya restore kar dein?</p><button class="btn" id="rpGo">Restore Karo</button><button class="btn-tonal" id="rpSkip">Skip</button></div>`;
+    document.body.appendChild(d);
+    const done = () => { d.classList.add('out'); setTimeout(() => d.remove(), 250); res(true); };
+    $('#rpSkip').onclick = done;
+    $('#rpGo').onclick = async () => {
+      const b = $('#rpGo'); b.disabled = true; b.textContent = 'Restore ho raha hai...';
+      try {
+        const n = await driveRestoreFile(ctx, f);
+        driveMarkConnected(ctx.me, f.email);
+        try { ctx.store.saveProfile({ email: ctx.me.email, name: ctx.me.name, driveEmail: f.email }).catch(() => {}); } catch { /* ignore */ }
+        toast(`${n} events wapas aa gaye`);
+        render();
+      } catch (er) { toast((er && er.message) || 'Restore nahi ho saka'); }
+      done();
+    };
+  });
 }
 
 async function maybeAskDrive() {

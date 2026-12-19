@@ -357,3 +357,19 @@ export async function driveRestoreFile(ctx, f) {
   if (!data || !Array.isArray(data.events)) throw new Error('Ye MyEvent ka backup nahi lagta');
   return importPayload(data, ctx);
 }
+
+/* Reinstall ke baad: bina popup ke dekho ke is account ka Drive backup maujood hai ya nahi */
+export async function driveProbe(ctx) {
+  const me = ctx.me, AU = Plug('ApkUpdater');
+  if (!me || !AU || !AU.driveAuth) return null;
+  const hint = lsGet('me_gd_hint_' + me.email, '') || me.email;
+  if (!hint || !hint.includes('@')) return null;
+  const r = await AU.driveAuth({ interactive: false, email: hint });
+  if (!r || !r.token) return null;
+  const q = encodeURIComponent("name contains 'MyEvent-Backup' and trashed=false");
+  const x = await fetch(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&orderBy=modifiedTime%20desc&pageSize=3&fields=files(id,name,modifiedTime)`, { headers: { Authorization: 'Bearer ' + r.token } });
+  if (!x.ok) return null;
+  const f = ((await x.json()).files || [])[0];
+  return f ? { ...f, token: r.token, email: r.email || hint } : null;
+}
+export const driveMarkConnected = (me, email) => lsSet(gk(me, 'email'), email || 'Google account');
