@@ -311,7 +311,6 @@ export function mineList(ctx) {
 
 export const rMine = ctx =>
   `${searchBar(ctx.qs.mine, 'Client, program, crew ya jagah dhoondein')}
-   <div class="sub-hint">Apne studio events — client aur hired crew ke hisab ke sath.</div>
    <div id="lst">${mineList(ctx)}</div>`;
 
 export function rCal(ctx) {

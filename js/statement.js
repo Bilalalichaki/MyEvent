@@ -6,7 +6,7 @@ import {
 
 const TEAL = [14, 124, 112], INK = [28, 34, 44], MUTE = [105, 114, 128], RED = [190, 24, 54], GREEN = [21, 128, 61], BAND = [243, 247, 247];
 const n0 = v => Math.round(Number(v) || 0).toLocaleString('en-US');
-const dShort = d => { if (!d) return ''; const x = new Date(d + 'T00:00'); if (isNaN(x)) return d; return `${String(x.getDate()).padStart(2, '0')} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][x.getMonth()]} ${x.getFullYear()}`; };
+export const dShort = d => { if (!d) return ''; const x = new Date(d + 'T00:00'); if (isNaN(x)) return d; return `${String(x.getDate()).padStart(2, '0')} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][x.getMonth()]} ${x.getFullYear()}`; };
 const ymdOf = iso => { const x = new Date(iso); if (isNaN(x)) return ''; return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
 /* Entry date = jis din date book / hold hui thi (edit karne se nahi badalti) */
 export const bookedOf = e => ymdOf(e.createdAt) || e.date || '';

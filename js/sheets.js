@@ -177,7 +177,7 @@ export const progHtml = () => FS.programs.map((p, i) => `<div class="prog pop">
   <div class="ph"><b>${esc(p.name)}</b><button type="button" class="icon-btn x" data-act="rmprog" data-i="${i}" aria-label="Hatao">${ic('close')}</button></div>
   <div class="pl">Services</div><div class="pck">${SVC.map(([k, l]) => ckb(`data-pf="${i}|${k}"`, l, p[k])).join('')}</div>
   <div class="pl">Photographer</div><div class="pck">${GEN.map(([k, l]) => ckb(`data-pf="${i}|${k}"`, l, p[k])).join('')}</div>
-</div>`).join('') || '<p class="hint">Neeche se program chunein ya likh kar Add dabayen (Nikah, Barat, Walima...).</p>';
+</div>`).join('') || '';
 
 export function readProgs() {
   FS.programs = FS.programs.map((p, i) => {
@@ -204,11 +204,11 @@ export function addProg(name) {
 export const hireHtml = () => FS.hires.map((h, i) => `<div class="hire pop">
   <div class="ph"><b>Crew / Hire ${i + 1}</b><button type="button" class="icon-btn x" data-act="rmhire" data-i="${i}" aria-label="Hatao">${ic('close')}</button></div>
   <div class="ac-wrap">
-    ${fld('hn' + i, 'Naam (likhte hi search hoga)', h.name, `placeholder="Maslan: Waqas Photographer" autocomplete="off" data-acinput="hn${i}"`)}
+    ${fld('hn' + i, 'Naam', h.name, ` autocomplete="off" data-acinput="hn${i}"`)}
     <div class="ac-drop hidden" data-ac="hn${i}" data-pid="hp${i}" data-fid="hf${i}" data-role="hired"></div>
   </div>
   <div class="ac-wrap">
-    ${fld('hp' + i, 'Phone number (number likh kar bhi search karein)', h.phone, `type="tel" inputmode="tel" placeholder="03xx xxxxxxx" autocomplete="off" data-acinput="hp${i}"`)}
+    ${fld('hp' + i, 'Phone number', h.phone, `type="tel" inputmode="tel" placeholder="03xx xxxxxxx" autocomplete="off" data-acinput="hp${i}"`)}
     <div class="ac-drop hidden" data-ac="hp${i}" data-nid="hn${i}" data-pid="hp${i}" data-fid="hf${i}" data-role="hired"></div>
   </div>
   <button type="button" class="btn-tonal pick" data-pick="hn${i}|hp${i}||hh${i}">${ic('person', 's')}Phone Contacts se chunein</button>
@@ -221,7 +221,7 @@ export const hireHtml = () => FS.hires.map((h, i) => `<div class="hire pop">
     ${fld('ha' + i, 'Advance diya (Rs)', h.advance || '', 'inputmode="numeric" placeholder="0"')}
   </div>
   ${ckb(`id="hd${i}"`, 'Poori payment de di (Clear)', h.paid)}
-</div>`).join('') || '<p class="hint">Studio ne event diya aur aap busy hain? Jis ko aage bheja uska naam aur fee yahan likhein. Studio se milna aur is banday ko dena, dono khate alag alag ban jayenge.</p>';
+</div>`).join('') || '';
 
 export const HIRE_TYPES = [['photo', 'Photo'], ['video', 'Video'], ['drone', 'Drone']];
 export const hireTypeLbl = k => (HIRE_TYPES.find(x => x[0] === k) || ['', ''])[1];
@@ -287,10 +287,10 @@ export function showPicker(ctx, presetDate = '') {
   ctx.presetDate = presetDate;
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Naya Event${presetDate ? ' · ' + shortDate(presetDate) : ''}</div></div>
     <div class="sh-body"><p class="lead-q">Kis type ka event add karna hai?</p>
-      <button class="opt" data-kind="personal"><span class="oi k-personal">${ic('camera')}</span><span class="ot"><b>Apna Event (Client)</b><small>Hum khud organize kar rahe hain — Client Khata auto banega</small></span>${ic('chev')}</button>
-      <button class="opt" data-kind="received"><span class="oi k-received">${ic('inn')}</span><span class="ot"><b>Crossing Mili (Third-Party se)</b><small>Kisi studio ne humein kaam diya — Studio Khata auto banega</small></span>${ic('chev')}</button>
-      <button class="opt" data-kind="given"><span class="oi k-given">${ic('out')}</span><span class="ot"><b>Crossing (Maine Di)</b><small>Busy date par third-party studio ko event diya — Dena/Margin hisab</small></span>${ic('chev')}</button>
-      <button class="opt" data-kind="block"><span class="oi k-block">${ic('hold')}</span><span class="ot"><b>Date Band (Family / Personal)</b><small>Is din event nahi lena — calendar mein band nazar aaye ga</small></span>${ic('chev')}</button>
+      <button class="opt" data-kind="personal"><span class="oi k-personal">${ic('camera')}</span><span class="ot"><b>Apna Event (Client)</b></span>${ic('chev')}</button>
+      <button class="opt" data-kind="received"><span class="oi k-received">${ic('inn')}</span><span class="ot"><b>Crossing Mili (Third-Party se)</b></span>${ic('chev')}</button>
+      <button class="opt" data-kind="given"><span class="oi k-given">${ic('out')}</span><span class="ot"><b>Crossing (Maine Di)</b></span>${ic('chev')}</button>
+      <button class="opt" data-kind="block"><span class="oi k-block">${ic('hold')}</span><span class="ot"><b>Date Band (Family / Personal)</b></span>${ic('chev')}</button>
     </div>`);
 }
 
@@ -298,9 +298,9 @@ export function showBlock(e, ctx, presetDate = '') {
   ctx.editing = e || null; ctx.formKind = 'personal';
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${e ? 'Date Band' : 'Date Band Karo'}</div><button class="btn-text strong" data-act="saveblock">Save</button></div>
     <div class="sh-body">
-      <p class="hint" style="margin-top:0">Family plan ya zaati kaam ke liye is din event nahi lena. Is date par naya event lagane se pehle warning aaye gi.</p>
+      
       ${fld('bDate', 'Tareekh', e ? e.date : (presetDate || today()), 'type="date"')}
-      ${fld('bNote', 'Wajah (maslan: Family plan)', e ? (e.notes || '') : '', 'placeholder="Family plan, shaadi, safar..." autocomplete="off"')}
+      ${fld('bNote', 'Wajah', e ? (e.notes || '') : '', 'autocomplete="off"')}
       ${e ? `<button class="btn-del" data-act="del">Date khol do (Delete)</button>` : ''}
     </div>`, '');
 }
@@ -336,13 +336,13 @@ function quickActs(e) {
 function phaseBar(e, ctx) {
   const ph = phaseOf(e), eid = esc(e.id);
   if (!canPhase(e, ctx.me, ctx.team) && !(isStudioPartner(e, ctx.me, ctx.team) && ph === 'cancelled')) {
-    return ph === 'hold' ? `<div class="phase hold">${ic('hold')}<div><b>Ye date HOLD par hai</b><small>${e.holdUntil ? shortDate(e.holdUntil) + ' tak. ' : ''}Partners notice: is din doosri booking na lein.</small></div></div>` : '';
+    return ph === 'hold' ? `<div class="phase hold">${ic('hold')}<div><b>Ye date HOLD par hai</b><small>${e.holdUntil ? shortDate(e.holdUntil) + ' tak. ' : ''}</small></div></div>` : '';
   }
   if (ph === 'hold') {
-    return `<div class="phase hold">${ic('hold')}<div><b>Date HOLD par hai</b><small>Advance / confirmation ka intezar${e.holdUntil ? ' (' + shortDate(e.holdUntil) + ' tak)' : ''}</small><div class="acts"><button class="btn-s fill" data-ph="confirmed" data-id="${eid}">Done (Pakka)</button><button class="btn-s tonal" data-ph="cancelled" data-id="${eid}">Reject</button></div></div></div>`;
+    return `<div class="phase hold">${ic('hold')}<div><b>Date HOLD par hai</b><small>Confirmation ka intezar${e.holdUntil ? ' (' + shortDate(e.holdUntil) + ' tak)' : ''}</small><div class="acts"><button class="btn-s fill" data-ph="confirmed" data-id="${eid}">Done (Pakka)</button><button class="btn-s tonal" data-ph="cancelled" data-id="${eid}">Reject</button></div></div></div>`;
   }
   if (ph === 'cancelled') {
-    return `<div class="phase off">${ic('close')}<div><b>Ye event cancel / reject hai</b><small>Is tareekh par ab booking nahi.</small>${isStudioPartner(e, ctx.me, ctx.team) ? `<div class="acts"><button class="btn-s tonal" data-ph="confirmed" data-id="${eid}">Dobara Chalu Karo</button></div>` : ''}</div></div>`;
+    return `<div class="phase off">${ic('close')}<div><b>Ye event cancel / reject hai</b>${isStudioPartner(e, ctx.me, ctx.team) ? `<div class="acts"><button class="btn-s tonal" data-ph="confirmed" data-id="${eid}">Dobara Chalu Karo</button></div>` : ''}</div></div>`;
   }
   return `<div class="phase ok">${ic('check')}<div><b>Pakki Booking</b><div class="acts"><button class="btn-s tonal" data-ph="hold" data-id="${eid}">Hold par dalein</button><button class="btn-s tonal" data-ph="cancelled" data-id="${eid}">Cancel / Reject</button></div></div></div>`;
 }
@@ -350,7 +350,7 @@ function phaseBar(e, ctx) {
 export function happenedBar(e, ctx) {
   if (!ctx.pastQ().some(x => x.id === e.id)) return '';
   const eid = esc(e.id);
-  return `<div class="phase hold" id="happenedBar">${ic('check')}<div><b>Ye event ho gaya?</b><small>Haan chunne par payment khate mein debit hogi. Nahi to Reject ho jaye ga.</small><div class="acts"><button class="btn-s fill" data-hap="yes" data-id="${eid}">${tr('yes_happened')}</button><button class="btn-s tonal" data-hap="no" data-id="${eid}">${tr('no_reject')}</button></div></div></div>`;
+  return `<div class="phase hold" id="happenedBar">${ic('check')}<div><b>Ye event ho gaya?</b><div class="acts"><button class="btn-s fill" data-hap="yes" data-id="${eid}">${tr('yes_happened')}</button><button class="btn-s tonal" data-hap="no" data-id="${eid}">${tr('no_reject')}</button></div></div></div>`;
 }
 
 function personBlock(o, own) {
@@ -362,7 +362,7 @@ function personBlock(o, own) {
     </div>
     ${own ? `<button type="button" class="btn-tonal pick" data-pick="${o.name}|${o.phone}|${o.email || ''}|${o.hint}">${ic('person', 's')}Phone Contacts se chunein</button>` : ''}
     <div class="ac-wrap">
-      ${fld(o.phone, 'Phone number (number likh kar bhi search karein)', o.vPhone, `type="tel" inputmode="tel" placeholder="03xx xxxxxxx" autocomplete="off" ${own ? `data-acinput="${o.phone}"` : ''} ${A} ${W}`)}
+      ${fld(o.phone, 'Phone number', o.vPhone, `type="tel" inputmode="tel" placeholder="03xx xxxxxxx" autocomplete="off" ${own ? `data-acinput="${o.phone}"` : ''} ${A} ${W}`)}
       ${own && o.rolePref ? `<div class="ac-drop hidden" data-ac="${o.phone}" data-nid="${o.name}" data-pid="${o.phone}" data-role="${o.rolePref}"></div>` : ''}
     </div>
     <p class="hint" id="${o.hint}"></p>`;
@@ -441,13 +441,13 @@ export function showForm(e, kind, ctx, presetDate = '') {
 
   const top = !X
     ? `<div class="ac-wrap">
-        ${fld('fClient', 'Client ka naam (likhte hi search hoga)', v('client'), 'placeholder="Maslan: Ali & Sara" autocomplete="off" data-acinput="fClient"')}
+        ${fld('fClient', 'Client ka naam', v('client'), ' autocomplete="off" data-acinput="fClient"')}
         <div class="ac-drop hidden" data-ac="fClient" data-pid="fClientNo" data-role="client"></div>
       </div>
-      <div class="two">${fld('fGroom', 'Dulha ka naam (agar pata ho)', v('groom'), 'placeholder="Dulha" autocomplete="off"')}${fld('fBride', 'Dulhan ka naam (agar pata ho)', v('bride'), 'placeholder="Dulhan" autocomplete="off"')}</div>
+      <div class="two">${fld('fGroom', 'Dulha ka naam', v('groom'), 'placeholder="Dulha" autocomplete="off"')}${fld('fBride', 'Dulhan ka naam', v('bride'), 'placeholder="Dulhan" autocomplete="off"')}</div>
       <div class="sub">Kya kya programs hain?</div>
       <div id="progs">${progHtml()}</div>
-      <div class="progadd"><input id="fProgIn" placeholder="Program likhein: Nikah, Mehndi..." autocomplete="off"><button type="button" class="btn-s fill" data-act="addprog">Add</button></div>
+      <div class="progadd"><input id="fProgIn" placeholder="Program" autocomplete="off"><button type="button" class="btn-s fill" data-act="addprog">Add</button></div>
       <div class="stchips">${TYPES.map(t => `<button type="button" class="chip pri" data-padd="${t}">${t}</button>`).join('')}</div>`
     : `${e ? `<div class="seg" style="margin:8px 0 0"><button type="button" data-xk="received" class="${given ? '' : 'on'}">Mujhe Mili</button><button type="button" data-xk="given" class="${given ? 'on' : ''}">Maine Di</button></div>` : ''}
       ${personBlock({
@@ -461,18 +461,18 @@ export function showForm(e, kind, ctx, presetDate = '') {
         vName: cName,
         vPhone: cPhone,
         vEmail: v('inviteeEmail'),
-        ph: 'Maslan: Golden Studio'
+        ph: ''
       }, true)}
-      ${fld('fTitle', 'Event title (zaroori nahi)', e ? v('title') : '', 'placeholder="Maslan: Ali & Sara ki Barat"')}
+      ${fld('fTitle', 'Event title', e ? v('title') : '', '')}
       <div class="sub">Kya kya services hain?</div>
       <div class="pcard"><div class="pck">${SVC.map(([k, l]) => ckb(`id="x${l}"`, l, sv[k])).join('')}</div><div class="pl">Photographer</div><div class="pck">${GEN.map(([k, l]) => ckb(`id="x${l}"`, l, gn[k])).join('')}</div></div>`;
 
   const outClientBlock = X ? `<details id="outClientWrap" class="acc ${given ? '' : 'hidden'}" ${v('clientTotal') || (given && v('client')) ? 'open' : ''}>
     <summary>Client Hisab (agar apni booking cross ki) <span class="cnt">optional</span></summary>
     <div class="accb">
-      <p class="hint" style="margin-top:0">Agar aap ne client se booking li aur busy hone ki wajah se third-party ko di, to client ka package yahan likhein — net margin auto calculate hoga.</p>
+      
       <div class="ac-wrap">
-        ${fld('fOutClient', 'Client ka naam', given ? v('client') : '', 'placeholder="Client naam" autocomplete="off" data-acinput="fOutClient"')}
+        ${fld('fOutClient', 'Client ka naam', given ? v('client') : '', 'autocomplete="off" data-acinput="fOutClient"')}
         <div class="ac-drop hidden" data-ac="fOutClient" data-pid="fOutClientNo" data-role="client"></div>
       </div>
       ${fld('fOutClientNo', 'Client ka number', given ? v('clientPhone') : '', 'type="tel" inputmode="tel" placeholder="03xx xxxxxxx"')}
@@ -493,15 +493,15 @@ export function showForm(e, kind, ctx, presetDate = '') {
     ${e ? quickActs(e) : ''}
     ${top}
     ${fld('fDate', 'Tareekh', e ? v('date') : (presetDate || today()), 'type="date"')}
-    <div class="two">${fld('fStart', 'Shuru ka waqt (maslan 07:00 PM)', v('start'), `type="time" ${e && !e.start ? 'disabled' : ''}`)}${fld('fEnd', 'Khatam ka waqt (maslan 11:00 PM)', v('end'), `type="time" ${e && !e.start ? 'disabled' : ''}`)}</div>
+    <div class="two">${fld('fStart', 'Shuru ka waqt', v('start'), `type="time" ${e && !e.start ? 'disabled' : ''}`)}${fld('fEnd', 'Khatam ka waqt', v('end'), `type="time" ${e && !e.start ? 'disabled' : ''}`)}</div>
     <label class="ck fullday"><input type="checkbox" id="fFull" ${e && !e.start ? 'checked' : ''}><span>Poora din (Full day) — koi waqt nahi</span></label>
     <div class="ac-wrap">
-      ${fld('fVenue', 'Jagah / Location (likhte hi search hoga)', v('venue'), 'placeholder="Hall, marquee ya area likhein..." autocomplete="off"')}
+      ${fld('fVenue', 'Jagah / Location', v('venue'), 'autocomplete="off"')}
       <div class="ac-drop hidden" id="vSug"></div>
     </div>
     <a class="link maplink" id="mapLink" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(v('venue'))}">${ic('pin', 's')}Google Maps mein kholein</a>
     ${!X ? `<div class="ac-wrap">
-      ${fld('fClientNo', 'Client ka number (number se bhi search karein)', v('clientPhone') || findNum(v('client')), 'type="tel" inputmode="tel" placeholder="03xx xxxxxxx" autocomplete="off" data-acinput="fClientNo"')}
+      ${fld('fClientNo', 'Client ka number', v('clientPhone') || findNum(v('client')), 'type="tel" inputmode="tel" placeholder="03xx xxxxxxx" autocomplete="off" data-acinput="fClientNo"')}
       <div class="ac-drop hidden" data-ac="fClientNo" data-nid="fClient" data-pid="fClientNo" data-role="client"></div>
     </div>
     <button type="button" class="btn-tonal pick" data-pick="fClient|fClientNo||hCl">${ic('person', 's')}Client ko Contacts se chunein</button><p class="hint" id="hCl"></p>` : ''}
@@ -514,20 +514,19 @@ export function showForm(e, kind, ctx, presetDate = '') {
     <label class="f"><span>Baqi Payment (Auto Calculate)</span><input id="fRem" readonly tabindex="-1"></label>
     ${existingPayBtn}
     <label class="ck pay"><input type="checkbox" id="fPaid" ${(e && (given ? e.feePaid : isPaid(e, ctx.me, ctx.team))) ? 'checked' : ''} ${canMarkPaid ? '' : 'disabled'}><span id="fPaidT">${given ? 'Maine poori payment de di' : 'Poori payment mil gayi'}</span></label>
-    ${canMarkPaid ? '' : '<p class="hint" id="fPaidH">Full settlement event ki tareekh guzarne aur "Haan, Hua" confirm karne ke baad mark hoti hai (advance likh sakte hain).</p>'}
+    ${canMarkPaid ? '' : ''}
     <details class="acc" ${!X || FS.hires.length ? 'open' : ''}>
       <summary>Kis kis ko hire kiya (Crew Khata) <span class="cnt" id="hireCnt">${FS.hires.length ? FS.hires.length + ' hired' : 'zaroori nahi'}</span></summary>
       <div class="accb"><div id="hires">${hireHtml()}</div><button type="button" class="btn-tonal" data-act="addhire">${ic('add', 's')}Crew / Banda Add Karo</button></div>
     </details>
-    <div class="row-sw"><div class="tx"><b>Date HOLD par rakhein</b><small>Partners ko warning dikhegi ke abhi confirm nahi hui</small></div><label class="sw"><input type="checkbox" id="fHold" ${hold ? 'checked' : ''}><i></i></label></div>
+    <div class="row-sw"><div class="tx"><b>Date HOLD par rakhein</b></div><label class="sw"><input type="checkbox" id="fHold" ${hold ? 'checked' : ''}><i></i></label></div>
     <div id="holdBox" class="${hold ? '' : 'hidden'}">
       ${fld('fHoldUntil', 'Hold kab tak (aakhri tareekh)', v('holdUntil'), 'type="date"')}
-      <p class="hint">Is tareekh ki subah 9 baje reminder aaye ga ke Done ya Reject karein.</p>
+      
     </div>
-    <label class="f"><span>Note</span><textarea id="fNotes" rows="3" placeholder="Khaas hidayat, timings, album details...">${esc(v('notes'))}</textarea></label>
+    <label class="f"><span>Note</span><textarea id="fNotes" rows="3" >${esc(v('notes'))}</textarea></label>
     ${!X ? `<details class="acc"><summary>Photography Checklist <span class="cnt" id="ckCnt">${doneN}/${CHECKS.length}</span></summary><div class="cks">${CHECKS.map((c, i) => `<label class="ck"><input type="checkbox" data-ck="${i}" ${checks[c] ? 'checked' : ''}><span>${c}</span></label>`).join('')}</div></details>` : ''}
-    <div class="row-sw"><div class="tx"><b>Reminder Notification</b><small>Settings ke mutabiq phone par alert aaye ga</small></div><label class="sw"><input type="checkbox" id="fRemind" ${e && e.remind === false ? '' : 'checked'}><i></i></label></div>
-    <div class="hint" style="margin-top:14px">${ctx.team.length ? `Save karte hi ${ctx.team.length} partner(s) ko notification jaye gi aur dono edit/delete kar sakte hain.` : 'Settings / Home par Team mein partner add karein to sab contacts aur events live sync honge.'}</div>
+    <div class="row-sw"><div class="tx"><b>Reminder Notification</b></div><label class="sw"><input type="checkbox" id="fRemind" ${e && e.remind === false ? '' : 'checked'}><i></i></label></div>
     ${e && canDelete(e, ctx.me, ctx.team) ? '<button class="btn-del" data-act="del">Dustbin mein daalo (Delete)</button>' : ''}`;
 
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${e ? 'Event Edit Karo' : (X ? 'Nayi Crossing' : 'Naya Event')}</div><button class="btn-text strong" data-act="save">Save</button></div><div class="sh-body">${body}</div>`, 'tall');
@@ -574,13 +573,13 @@ export function showPayModal(eventId, target, targetIdx, ctx) {
         ${fld('pDate', 'Tareekh', today(), 'type="date"')}
       </div>
       <label class="f"><span>Zariya (Method)</span><select id="pMethod">${PAY_METHODS.map(m => `<option value="${m}">${m}</option>`).join('')}</select></label>
-      ${fld('pNote', 'Note (zaroori nahi)', '', 'placeholder="Maslan: Booking advance / Album delivery par"')}
+      ${fld('pNote', 'Note', '', '')}
       <button type="button" class="btn" style="margin-top:14px" data-paysave="${esc(e.id)}|${esc(target)}|${idx}">Payment Save Karo</button>
       ${sec(`Payment History (${txs.length})`)}
       ${txs.length ? txs.map(t => `<div class="txrow">
         <div class="txi"><b>${rs(t.amount)}</b><small>${shortDate(t.date || '')} · ${esc(t.method || 'Cash')}${t.note ? ' · ' + esc(t.note) : ''}${t.byName ? ' (' + esc(t.byName) + ')' : ''}</small></div>
         <button type="button" class="icon-btn x" data-paydel="${esc(e.id)}|${esc(t.id)}" aria-label="Entry hatao">${ic('close')}</button>
-      </div>`).join('') : `<p class="hint">${paid > 0 ? `Initial advance ${rs(paid)} recorded hai. Mazeed installments yahan add karein.` : 'Abhi koi payment history nahi.'}</p>`}
+      </div>`).join('') : `<p class="hint">Abhi koi payment history nahi.</p>`}
     </div>`, 'tall');
 }
 
@@ -708,7 +707,6 @@ export function showBulkPay(key, dir, ctx) {
   const total = items.reduce((s, x) => s + x.rem, 0);
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Ek Sath Payment</div></div>
     <div class="sh-body">
-      <p class="hint" style="margin-top:0">${esc(o.name)} — ek raqam sab chune hue events par purani tareekh se pehle lagti hai.</p>
       <div class="seg" style="margin:8px 0 10px"><button type="button" data-bdir="${esc(key)}|in" class="${dir === 'in' ? 'on' : ''}">Mujhe Mili</button><button type="button" data-bdir="${esc(key)}|out" class="${dir === 'out' ? 'on' : ''}">Maine Di</button></div>
       ${items.length ? `
       <div class="bchain-list">${items.map((it, i) => `<label class="brow">
@@ -719,10 +717,10 @@ export function showBulkPay(key, dir, ctx) {
       <div class="stchips" style="margin-top:8px"><button type="button" class="chip pri" data-qbulk="${total}">Sab baqi (${rs(total)})</button></div>
       <div class="two">${fld('bAmt', dir === 'in' ? 'Total raqam jo mili (Rs)' : 'Total raqam jo di (Rs)', total, 'inputmode="numeric" placeholder="0"')}${fld('bDate', 'Tareekh', today(), 'type="date"')}</div>
       <label class="f"><span>Zariya (Method)</span><select id="bMethod">${PAY_METHODS.map(m => `<option value="${m}">${m}</option>`).join('')}</select></label>
-      ${fld('bNote', 'Note (zaroori nahi)', '', 'placeholder="Maslan: Ek sath transfer"')}
+      ${fld('bNote', 'Note', '', '')}
       <p class="hint" id="bSum"></p>
       <button type="button" class="btn" data-act="bulksave" data-bulk="${esc(key)}|${dir}">Payment Save Karo</button>`
-      : `<p class="hint">Is taraf koi baqi event nahi.</p>`}
+      : ``}
       ${hasOther && !items.length ? '' : ''}
     </div>`, 'tall');
   bulkPreview();
@@ -738,8 +736,8 @@ export function showStudioForm(id, ctx) {
         <option value="hired" ${roleVal === 'hired' ? 'selected' : ''}>Hire / Crew (Photographer/Videographer)</option>
         <option value="client" ${roleVal === 'client' ? 'selected' : ''}>Client</option>
       </select></label>
-      ${personBlock({ name: 'stName', nameLabel: 'Studio / Party ka naam', phone: 'stPhone', hint: 'hSt', vName: x ? x.name : '', vPhone: x ? x.phone : '', ph: 'Maslan: Golden Studio' }, true)}
-      ${x ? `<button class="btn-tonal bad" data-act="delst" data-id="${esc(x.id)}">Ye Contact Hatao</button><p class="hint">Sirf contact card hatta hai, events mehfooz rehte hain.</p>` : '<p class="hint">Save karte hi ye contact aap aur aap ke partner dono ke phone mein sync ho jaye ga aur event banate waqt autocomplete mein aaye ga.</p>'}
+      ${personBlock({ name: 'stName', nameLabel: 'Studio / Party ka naam', phone: 'stPhone', hint: 'hSt', vName: x ? x.name : '', vPhone: x ? x.phone : '', ph: '' }, true)}
+      ${x ? `<button class="btn-tonal bad" data-act="delst" data-id="${esc(x.id)}">Ye Contact Hatao</button>` : ''}
     </div>`, 'tall');
 }
 
@@ -825,7 +823,7 @@ export function pastListHtml(ctx, anim = false) {
 export function showPast(ctx) {
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Kya ye events hue?</div></div>
     <div class="sh-body">
-      <p class="hint" style="margin-top:0">Jab tak event confirm ("Haan, Hua") nahi hota, khate mein debit nahi hoga. Agar event nahi hua to Reject kar dein.</p>
+      
       <div id="pastList">${pastListHtml(ctx, true)}</div>
     </div>`, 'tall');
 }
@@ -855,7 +853,7 @@ export function showTrash(ctx) {
   const daysLeft = e => Math.max(0, Math.ceil((new Date(e.deletedAt).getTime() + DAY30 - Date.now()) / 864e5));
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Studio Dustbin (${L.length})</div></div>
     <div class="sh-body">
-      <p class="hint" style="margin-top:0">Dono partners ke delete kiye hue events 30 din tak yahan rehte hain, phir khud hat jate hain.</p>
+      
       ${L.length ? L.map((e, i) => `<div class="item past pop" style="--i:${Math.min(i, 8)}">
         <div class="lead">${e.date ? `<b>${new Date(e.date + 'T00:00').getDate()}</b><small>${MS[new Date(e.date + 'T00:00').getMonth()]}</small>` : ic('cal')}</div>
         <div class="ibody"><div class="t">${esc(titleOf(e))}</div>
@@ -869,7 +867,7 @@ export function showTrash(ctx) {
 export function showTeam(ctx) {
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Studio Team (${esc(ctx.me.studio || 'Studio')})</div></div>
     <div class="sh-body">
-      <p class="hint" style="margin-top:0">Member ko har event, crossing, hold aur payment ki notification milti hai. Member sirf username aur password se login karta hai.</p>
+      
       ${ctx.team.length ? `<div class="tmlist">${ctx.team.map(t => {
         const mem = /@member\.myevent\.app$/.test(t.email);
         return `<div class="tmcard">${avatarOf(t.name)}<div class="tmi"><b>${esc(t.name)}</b><small>${mem ? '@' + esc(t.username || t.email.split('@')[0]) + ' · Member' : esc(t.email)}</small></div><div class="tmb">
@@ -880,7 +878,7 @@ export function showTeam(ctx) {
       ${sec('Naya Member')}
       <div class="tmform">
         ${fld('mbName', 'Naam', '', 'autocapitalize="words" autocomplete="off"')}
-        ${fld('mbUser', 'Username (a-z, 0-9, . _)', '', 'autocapitalize="none" autocomplete="off" placeholder="maslan: hamza"')}
+        ${fld('mbUser', 'Username', '', 'autocapitalize="none" autocomplete="off"')}
         ${fld('mbPass', 'Password (8+ harf, harf aur number)', '', 'type="password" autocapitalize="none" autocomplete="new-password"')}
         <button class="btn" data-act="mkmember" style="margin-top:12px">Member Account Banao</button>
       </div>
@@ -911,6 +909,7 @@ function userCard(u, need) {
     <div class="acts" style="margin-top:10px">
       <button class="btn-s fill" data-appr="grant|${esc(u.email)}">${i.state === 'paid' ? '1 Saal Barhao' : '1 Saal Allow'}</button>
       ${st === 'pending' ? `<button class="btn-s tonal" data-appr="rejected|${esc(u.email)}">${tr('reject')}</button>` : ''}
+      <button class="btn-s tonal bad" data-appr="delete|${esc(u.email)}">Account Hatao</button>
     </div>
   </div>`;
 }
@@ -919,15 +918,16 @@ export function showApprovals(ctx) {
   const need = all.filter(needsAction), rest = all.filter(u => !needsAction(u) && (u.status || 'approved') !== 'rejected');
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${tr('admin_approvals')} (${need.length})</div></div>
     <div class="sh-body">
+      <div class="accsum">${[['Total', all.length], ['Trial', all.filter(u => planInfo(u).state === 'trial').length], ['Paid', all.filter(u => planInfo(u).state === 'paid').length], ['Expired', all.filter(u => planInfo(u).state === 'expired').length]].map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join('')}</div>
       ${sec('Action chahiye (' + need.length + ')')}
       ${need.length ? need.map(u => userCard(u, true)).join('') : empty('check', 'Koi account intezar mein nahi')}
       ${rest.length ? sec('Baaqi accounts (' + rest.length + ')') + rest.map(u => userCard(u, false)).join('') : ''}
-    </div>`, 'tall');
+    </div>`, 'full');
 }
 
 export const remChipsHtml = () => {
   const cur = remList();
-  if (!cur.length) return '<p class="hint" style="margin:6px 2px">Koi reminder nahi laga.</p>';
+  if (!cur.length) return '';
   return cur.map(m => `<div class="rrow"><span class="ri">${ic('bell', 's')}</span><span class="rl">${remLbl(m)}</span><button type="button" class="rx" data-rem="${m}" aria-label="Hatao">${ic('close', 's')}</button></div>`).join('');
 };
 
@@ -947,6 +947,7 @@ export const THEMES = [
   ['mono', 'Mono Contrast', '#18181b']
 ];
 
+const LANGSW = lang => `<span class="langsw" role="group" aria-label="Language"><button type="button" data-setlang="en" class="${lang === 'en' ? 'on' : ''}">English</button><button type="button" data-setlang="ur" class="${lang === 'ur' ? 'on' : ''}">Roman Urdu</button></span>`;
 const WAI = (n = 18) => `<svg class="i s" viewBox="0 0 24 24" width="${n}" height="${n}" fill="currentColor" aria-hidden="true"><path d="M20.5 3.5A11.8 11.8 0 0 0 .1 11.9c0 2.1.6 4.1 1.6 5.9L0 24l6.4-1.7a11.9 11.9 0 0 0 5.6 1.4h0A11.9 11.9 0 0 0 20.5 3.5zM12 21.7h0a9.8 9.8 0 0 1-5-1.4l-.4-.2-3.8 1 1-3.7-.2-.4A9.8 9.8 0 1 1 12 21.7zm5.4-7.3c-.3-.1-1.7-.9-2-1s-.5-.1-.7.1-.8 1-1 1.2-.4.2-.6.1a8 8 0 0 1-4-3.5c-.3-.5.3-.5.9-1.6.1-.2 0-.4 0-.5l-.9-2.2c-.2-.6-.5-.5-.7-.5h-.6a1.2 1.2 0 0 0-.9.4 3.7 3.7 0 0 0-1.1 2.7 6.4 6.4 0 0 0 1.4 3.4 14.7 14.7 0 0 0 5.6 4.9c2.1.9 2.9 1 4 .8a3.4 3.4 0 0 0 2.2-1.6 2.7 2.7 0 0 0 .2-1.6c-.1-.1-.3-.2-.6-.3z"/></svg>`;
 const LOCKI = '<svg class="i s" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
 
@@ -965,13 +966,13 @@ export function showSettings(ctx, page) {
     ['thm', 'Themes', 'camera'],
     ...(own ? [['drv', 'Google Drive Backup', 'download']] : []),
     ['lng', 'Language', 'chat'],
-    ['abt', 'About aur GitHub', 'aperture'],
+    ['abt', 'About', 'aperture'],
     ['cnt', 'Contact Us', 'wa']
   ];
   const PT = Object.fromEntries(PAGES.map(x => [x[0], x[1]]));
   const head = page
     ? `<div class="sh-head"><button class="icon-btn" data-act="setback" aria-label="Wapas">${ic('left')}</button><div class="sh-title">${PT[page] || tr('settings_title')}</div>${closeBtn}</div>`
-    : `<div class="sh-head">${closeBtn}<div class="sh-title">${tr('settings_title')}</div><div class="sh-soc"><button type="button" class="icon-btn" data-act="opengh" aria-label="GitHub"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M12 .5A11.5 11.5 0 0 0 .5 12c0 5.1 3.3 9.4 7.9 10.9.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.4-3.9-1.4-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.2c0 .3.2.7.8.6A11.5 11.5 0 0 0 23.5 12 11.5 11.5 0 0 0 12 .5z"/></svg></button><button type="button" class="icon-btn" data-act="openwa" aria-label="WhatsApp"><svg viewBox="0 0 24 24" width="22" height="22" fill="#25D366" aria-hidden="true"><path d="M20.5 3.5A11.8 11.8 0 0 0 .1 11.9c0 2.1.6 4.1 1.6 5.9L0 24l6.4-1.7a11.9 11.9 0 0 0 5.6 1.4h0A11.9 11.9 0 0 0 20.5 3.5zM12 21.7h0a9.8 9.8 0 0 1-5-1.4l-.4-.2-3.8 1 1-3.7-.2-.4A9.8 9.8 0 1 1 12 21.7zm5.4-7.3c-.3-.1-1.7-.9-2-1s-.5-.1-.7.1-.8 1-1 1.2-.4.2-.6.1a8 8 0 0 1-4-3.5c-.3-.5.3-.5.9-1.6.1-.2 0-.4 0-.5l-.9-2.2c-.2-.6-.5-.5-.7-.5h-.6a1.2 1.2 0 0 0-.9.4 3.7 3.7 0 0 0-1.1 2.7 6.4 6.4 0 0 0 1.4 3.4 14.7 14.7 0 0 0 5.6 4.9c2.1.9 2.9 1 4 .8a3.4 3.4 0 0 0 2.2-1.6 2.7 2.7 0 0 0 .2-1.6c-.1-.1-.3-.2-.6-.3z"/></svg></button></div></div>`;
+    : `<div class="sh-head">${closeBtn}<div class="sh-title">${tr('settings_title')}</div></div>`;
   let body = '';
   if (!page) {
     body = `
@@ -981,10 +982,12 @@ export function showSettings(ctx, page) {
           <b>${esc(ctx.me.name)} ${isAdmin ? `<span class="admin-badge">${tr('admin_badge')}</span>` : ''}</b>
           <div class="muted">${esc(ctx.me.email)}</div>
         </div>
+        <button type="button" class="lo-btn" data-act="logout">${tr('logout')}</button>
       </div>
-      <div class="setmenu">${PAGES.map(([k, l, i]) => `<button type="button" class="setrow" data-act="${k === 'cnt' ? 'openwa' : 'setpage'}" data-pg="${k}"><span>${i === 'wa' ? WAI() : ic(i, 's')}${l}${k === 'drv' && trialLock ? '<b class="lockt">' + LOCKI + 'Purchase</b>' : ''}</span><em>›</em></button>`).join('')}</div>
-      <button class="btn-del" data-act="logout">${tr('logout')}</button>
-      <div class="brandft"><div class="bf-mark">${ic('aperture')}</div><b>BilDevTech</b><small>Bilal Developer Tech</small><small>&copy; 2026 BilDevTech&reg; &middot; Sab haqooq mehfooz</small><small class="bf-v">MyEvent Studio Pro 3.8 &middot; Build ${window.APP_BUILD || 0}${ctx.store && ctx.store.mode === 'demo' ? ' &middot; Demo' : ''}</small></div>`;
+      <div class="setmenu">${PAGES.map(([k, l, i]) => k === 'lng'
+        ? `<div class="setrow lngrow"><span>${ic(i, 's')}${l}</span>${LANGSW(lang)}</div>`
+        : `<button type="button" class="setrow" data-act="${k === 'cnt' ? 'openwa' : 'setpage'}" data-pg="${k}"><span>${i === 'wa' ? WAI() : ic(i, 's')}${l}${k === 'drv' && trialLock ? '<b class="lockt">' + LOCKI + 'Purchase</b>' : ''}</span><em>›</em></button>`).join('')}</div>
+      <div class="brandft"><div class="bf-mark">${ic('aperture')}</div><b>BilDevTech</b><small>Bilal Developer Tech</small><small>&copy; 2026 BilDevTech&reg; &middot; All rights reserved</small><small class="bf-v">MyEvent Studio Pro 4.0 &middot; Build ${window.APP_BUILD || 0}${ctx.store && ctx.store.mode === 'demo' ? ' &middot; Demo' : ''}</small></div>`;
   } else if (page === 'acc') {
     body = `
       <div class="prof">
@@ -999,14 +1002,14 @@ export function showSettings(ctx, page) {
       <button class="btn-tonal" data-act="team">${ic('users', 's')}Partners &amp; Team (${ctx.team.length})</button>
       <button class="btn-tonal" data-act="trash">${ic('trash', 's')}Studio Dustbin (${trashCount})</button>
       ${sec('Studio Profile')}
-      ${fld('sStudio', 'Studio ka naam', ctx.me.studio || '', 'placeholder="Maslan: Star Studio" autocomplete="off"')}
+      ${fld('sStudio', 'Studio ka naam', ctx.me.studio || '', ' autocomplete="off"')}
       <button class="btn-tonal" data-act="savestudio">Studio Naam Save Karo</button>
-      ${fld('sUser', 'Mera Username', lsGet('me_username', ''), 'autocapitalize="none" placeholder="maslan: bilal.ali"')}
+      ${fld('sUser', 'Mera Username', lsGet('me_username', ''), 'autocapitalize="none"')}
       <button class="btn-tonal" data-act="saveuser">Username Save Karo</button>
       ${fld('sPhone', 'Mera Phone Number', lsGet('me_phone', ''), 'type="tel" inputmode="tel" placeholder="03xx xxxxxxx"')}
       <button class="btn-tonal" data-act="savephone">Number Save Karo</button>
-      <button class="btn-del" data-act="delacc">Mera Account Delete Karo</button>
-      <p class="hint">Account delete karne se aap ka login hamesha ke liye khatam ho jata hai.</p>`;
+      <button class="btn-tonal" data-act="exprep">${ic('download', 's')}Export Report (PDF)</button>
+      <button class="btn-del" data-act="delacc">Mera Account Delete Karo</button>`;
   } else if (page === 'not') {
     body = `
       ${sec('Roz ke Reminders')}
@@ -1046,7 +1049,7 @@ export function showSettings(ctx, page) {
       <button class="btn wabtn" data-act="buyplan" style="display:flex;align-items:center;justify-content:center;gap:8px;height:50px;margin-top:12px">${WAI(20)}Purchase</button>` : `
       ${isOwner(ctx.me) ? `${sec('Google Drive Backup')}
       ${(() => { const ds = driveStatus(ctx.me); return `<div class="dcard" style="margin-top:4px"><div class="drow"><span>Google Drive</span><b style="color:${ds.email ? 'var(--ok)' : 'var(--warn)'}">${ds.email ? 'Connected' : 'Connect nahi'}</b></div>${ds.email ? `<div class="drow"><span>Account</span><b>${esc(ds.email)}</b></div>` : ''}${ds.last ? `<div class="drow"><span>Aakhri Drive Backup</span><b>${fmtStamp(ds.last)}</b></div>` : ''}${ds.err ? `<div class="drow"><span>Masla</span><b style="color:var(--bad)">${esc(ds.err)}</b></div>` : ''}<div class="drow"><span>Records</span><b>${(ctx.allEv || []).length} events · ${(ctx.studios || []).length} contacts</b></div></div>
-      <p class="hint">Event, crossing ya date add/edit karte hi backup aap ke chune hue Google account ke Drive mein khud save ho jata hai. Sirf studio owner ko ye dikhta hai.</p>
+      
       <div class="drvgrp"><button class="gbtn" data-act="drvconnect" ${driveNative() ? '' : 'disabled'}><svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.2 5.5-4.7 7.2l7.6 5.9c4.4-4.1 6.9-10.2 6.9-17.6z"/><path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 010-9.4l-7.9-6.1a24 24 0 000 21.6l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.6-5.9c-2.1 1.4-4.9 2.3-8.3 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg> ${ds.email ? 'Dosra Google Account' : 'Google Account Connect Karo'}</button>
       ${ds.email ? '<div class="two"><button class="btn-tonal" data-act="drvnow">Abhi Backup Karo</button><button class="btn-tonal bad" data-act="drvoff">Disconnect</button></div>' : ''}
       <button class="btn-tonal" data-act="drvrestore" ${driveNative() ? '' : 'disabled'}>Drive Se Purana Data Restore Karo</button></div>`; })()}` : ''}
@@ -1061,32 +1064,29 @@ export function showSettings(ctx, page) {
 `;
   } else if (page === 'abt') {
     body = `
-      ${sec(tr('about_title'))}
+      ${sec('About')}
       <div class="about-card">
         <div class="about-brand">
           <div class="mark sm">${ic('aperture')}</div>
-          <div>
-            <b>BilDevTech</b>
-            <small>Bilal Developer Tech · Commercial Studio Systems</small>
-          </div>
+          <div><b>MyEvent Studio Pro</b><small>by BilDevTech</small></div>
         </div>
-      </div>
-      <div class="about-links">
-        <button type="button" class="btn-tonal" data-act="opengh" style="display:flex;align-items:center;justify-content:center;gap:8px"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M12 .5A11.5 11.5 0 0 0 .5 12c0 5.1 3.3 9.4 7.9 10.9.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.4-3.9-1.4-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.2c0 .3.2.7.8.6A11.5 11.5 0 0 0 23.5 12 11.5 11.5 0 0 0 12 .5z"/></svg> GitHub</button>
-        <button type="button" class="btn wabtn" data-act="openwa" style="display:flex;align-items:center;justify-content:center;gap:8px;height:50px;margin-top:8px"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M20.5 3.5A11.8 11.8 0 0 0 .1 11.9c0 2.1.6 4.1 1.6 5.9L0 24l6.4-1.7a11.9 11.9 0 0 0 5.6 1.4h0A11.9 11.9 0 0 0 20.5 3.5zM12 21.7h0a9.8 9.8 0 0 1-5-1.4l-.4-.2-3.8 1 1-3.7-.2-.4A9.8 9.8 0 1 1 12 21.7zm5.4-7.3c-.3-.1-1.7-.9-2-1s-.5-.1-.7.1-.8 1-1 1.2-.4.2-.6.1a8 8 0 0 1-4-3.5c-.3-.5.3-.5.9-1.6.1-.2 0-.4 0-.5l-.9-2.2c-.2-.6-.5-.5-.7-.5h-.6a1.2 1.2 0 0 0-.9.4 3.7 3.7 0 0 0-1.1 2.7 6.4 6.4 0 0 0 1.4 3.4 14.7 14.7 0 0 0 5.6 4.9c2.1.9 2.9 1 4 .8a3.4 3.4 0 0 0 2.2-1.6 2.7 2.7 0 0 0 .2-1.6c-.1-.1-.3-.2-.6-.3z"/></svg> WhatsApp par rabta karein</button>
+        <p class="abt">MyEvent is a studio management app for wedding and event photographers. Keep events and the calendar, third-party crossing, crew hiring, client and studio ledgers, PDF statements, reminders and cloud backup in one place. Your data stays private to your studio account.</p>
+        <p class="abt ur">MyEvent shaadi aur events ke photographers ke liye studio manager hai. Events aur calendar, crossing, crew hire, client aur studio khata, PDF statement, reminders aur cloud backup ek jagah milte hain. Aap ka data sirf aap ke studio account mein mehfooz rehta hai.</p>
+        <div class="drow"><span>Developer</span><b>BilDevTech</b></div>
+        <div class="drow"><span>Version</span><b>4.0 &middot; Build ${window.APP_BUILD || 0}</b></div>
       </div>
       <div id="updHead">${sec('App Updates')}</div>
       ${latestUpdate ? `<button class="btn" data-act="updshow" style="margin-bottom:8px">Update Download Karo (Build ${latestUpdate.n})</button>` : ''}
       <button class="btn-tonal" data-act="upd">${ic('download', 's')}Naya Update Check Karo</button>
-      ${(isAdmin || lsGet('me_beta_ok', '') === '1') ? `<div class="row-sw" style="margin-top:10px"><div class="tx"><b>Beta Tester</b><small>Naye features pehle milein (beta version). Band karne par sirf stable updates aayengi</small></div><label class="sw"><input type="checkbox" id="fBeta" ${lsGet('me_beta', '') === '1' ? 'checked' : ''}><i></i></label></div>` : ''}
-      <div class="ver muted">MyEvent Studio Pro 4.0 (Build ${window.APP_BUILD || 0}) ${ctx.store && ctx.store.mode === 'demo' ? '· Demo Mode' : ''}</div>`;
+      ${(isAdmin || lsGet('me_beta_ok', '') === '1') ? `<div class="row-sw" style="margin-top:10px"><div class="tx"><b>Beta Tester</b></div><label class="sw"><input type="checkbox" id="fBeta" ${lsGet('me_beta', '') === '1' ? 'checked' : ''}><i></i></label></div>` : ''}
+      `;
   }
-  openSheet(`${head}<div class="sh-body">${body}</div>`, 'tall');
+  openSheet(`${head}<div class="sh-body">${body}</div>`, page ? 'full' : 'tall');
 }
 
 export function askStudio(onSave) {
   const d = $('#dlg');
-  d.innerHTML = `<div class="dlg pop"><p><b>Apne Studio ka naam likhein</b><br><span class="muted">Ye aap aur aap ke partner dono ke dashboard par nazar aaye ga.</span></p><input id="stIn" placeholder="Maslan: Star Studio" autocapitalize="words" autocomplete="off"><div class="dlg-b" style="margin-top:12px"><button class="btn-text strong" data-sn="1">Save</button></div></div>`;
+  d.innerHTML = `<div class="dlg pop"><p><b>Apne Studio ka naam likhein</b></p><input id="stIn" autocapitalize="words" autocomplete="off"><div class="dlg-b" style="margin-top:12px"><button class="btn-text strong" data-sn="1">Save</button></div></div>`;
   d.classList.remove('hidden');
   d.onclick = async ev => {
     if (!ev.target.closest('[data-sn]')) return;

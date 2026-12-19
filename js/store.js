@@ -104,6 +104,7 @@ export function localStore() {
       set('me_users', u);
       if (pCb) pCb({ email, ...u[email] });
     },
+    async removeUser(email) { const u = get('me_users', {}); delete u[email]; set('me_users', u); },
     async listUsers() {
       const u = get('me_users', {});
       return Object.entries(u).map(([email, x]) => ({ email, ...x }));
@@ -293,6 +294,12 @@ export async function firebaseStore() {
       const d = x.exists() ? x.data() : {};
       const base = Math.max(Date.now(), d.plan === 'paid' ? Number(d.paidUntil) || 0 : 0);
       await F.setDoc(F.doc(db, 'users', email), { status: 'approved', plan: 'paid', paidUntil: base + 365 * 86400000, approvedBy: adminEmail, approvedAt: new Date().toISOString() }, { merge: true });
+    },
+    async removeUser(email) {
+      let un = '';
+      try { const d = await F.getDoc(F.doc(db, 'users', email)); if (d.exists()) un = d.data().username || ''; } catch { /* ignore */ }
+      await F.deleteDoc(F.doc(db, 'users', email));
+      if (un) { try { await F.deleteDoc(F.doc(db, 'usernames', un)); } catch { /* ignore */ } }
     },
     async listUsers() {
       const s = await F.getDocs(F.collection(db, 'users'));

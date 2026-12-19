@@ -22,6 +22,7 @@ import {
   showUpdate, testNote, webReminders
 } from './js/native.js';
 import { buildStatementPdf } from './js/statement.js';
+import { buildReportPdf } from './js/report.js';
 import { WA_NUM, effStatus, needsAction, ownerEmailOf, planInfo } from './js/plan.js';
 import {
   crossList, khataList, mineList, rCal, rCross, rDash, rKhata, rMine, statItems
@@ -150,7 +151,7 @@ function showBgPicker(startFile) {
         <button class="btn-tonal" id="bgRemove" style="margin-top:0">Background hatao</button>
         <button class="btn" id="bgApply" style="margin-top:0">Apply karo</button>
       </div>
-      <div class="muted" style="font-size:12px;margin-top:8px">Pehle yahan preview dekhein, Apply dabane par hi lagega.</div>
+      
     </div>`, 'tall');
   paint();
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
@@ -956,7 +957,7 @@ async function showCred(email) {
   const t = ctx.team.find(x => x.email === email); if (!t) return;
   const c = await credGet(email);
   const u = t.username || (c && c.u) || '';
-  if (!c) { ask(`<b>${esc(t.name)}</b><br>Username: <b>${esc(u || '—')}</b><br>Password: <b>save nahi hai</b><br><span class="muted">Ye account purane version mein bana tha, is liye password yahan nahi hai.</span>`, 'Theek hai', 'Band karo'); return; }
+  if (!c) { ask(`<b>${esc(t.name)}</b><br>Username: <b>${esc(u || '—')}</b><br>Password: <b>save nahi hai</b>`, 'Theek hai', 'Band karo'); return; }
   const msg = `MyEvent login\nUsername: ${c.u}\nPassword: ${c.p}`;
   const go = await ask(`<b>${esc(t.name)}</b><br>Username: <b>${esc(c.u)}</b><br>Password: <b>${esc(c.p)}</b>`, 'WhatsApp par bhejo', 'Band karo');
   if (go) waGo('', msg);
@@ -999,7 +1000,7 @@ async function makeMember() {
     saveTeam();
     await sendNotif([m.email], 'team_add', `${ctx.me.name} ne aap ko ${ctx.me.studio} ki team mein add kiya.`, null);
     syncMembers(); showTeam(ctx); render();
-    ask(`<b>${esc(name)} ka account ban gaya!</b><br>Username: <b>${esc(user)}</b><br>Password: <b>${esc(pass)}</b><br><span class="muted">Ye login details partner ko dein.</span>`, 'Theek hai', 'Band karo');
+    ask(`<b>${esc(name)} ka account ban gaya!</b><br>Username: <b>${esc(user)}</b><br>Password: <b>${esc(pass)}</b>`, 'Theek hai', 'Band karo');
   } catch (er) {
     if (b) { b.disabled = false; b.textContent = 'Member Account Banao'; }
     toast((er && er.message) || 'Account nahi ban saka');
@@ -1083,7 +1084,7 @@ async function processTeamNotifs() {
         lsSet('me_tdone', JSON.stringify([...done].slice(-100)));
         if (ctx.team.some(t => t.email === n.from)) continue;
         const ok = await ask(
-          `<b>${esc(n.fromName || n.from)}</b> (${esc(n.from)}) ne aap ko apni studio team mein add kiya hai.<br><span class="muted">Qubool karne par aap dono ke events aur contacts live sync honge.</span>`,
+          `<b>${esc(n.fromName || n.from)}</b> (${esc(n.from)}) ne aap ko apni studio team mein add kiya hai.`,
           'Team Join Karo', 'Radd Karo'
         );
         if (ok) {
@@ -1101,7 +1102,13 @@ async function processTeamNotifs() {
 async function refreshPendingUsers() {
   if (!ctx.me || ctx.me.email !== ADMIN_EMAIL) return;
   try {
-    if (ctx.store.listUsers) { ctx.allUsers = await ctx.store.listUsers(); ctx.pendingUsers = ctx.allUsers.filter(needsAction); }
+    if (ctx.store.listUsers) {
+      ctx.allUsers = await ctx.store.listUsers();
+      /* Trial par aaye jis account ko 6 mahine guzar gaye aur package nahi liya, wo khud hat jata hai */
+      const old = ctx.allUsers.filter(u => u.email !== ADMIN_EMAIL && u.role !== 'member' && u.plan === 'trial' && Number(u.trialEnd) && Number(u.trialEnd) + 182 * 86400000 < Date.now());
+      for (const u of old) { try { await ctx.store.removeUser(u.email); } catch { /* ignore */ } }
+      if (old.length) ctx.allUsers = ctx.allUsers.filter(u => !old.includes(u));
+      ctx.pendingUsers = ctx.allUsers.filter(needsAction); }
     else ctx.pendingUsers = await ctx.store.listPendingUsers();
     schedRender();
   } catch { /* ignore */ }
@@ -1114,6 +1121,10 @@ async function handleApproval(status, email) {
       await ctx.store.grantPlan(email, ctx.me.email);
       await sendNotif([email], 'approved', 'Aap ka MyEvent package 1 saal ke liye active ho gaya hai.', null);
       toast(`${email}: 1 saal allow ho gaya`);
+    } else if (status === 'delete') {
+      if (!await ask(`${email} ka account hamesha ke liye hata dein?`, 'Hatao', 'Nahi')) return;
+      await ctx.store.removeUser(email);
+      toast('Account hata diya');
     } else {
       await ctx.store.setUserStatus(email, status, ctx.me.email);
       await sendNotif([email], 'declined', 'Aap ki signup request approve nahi ho saki.', null);
@@ -1198,22 +1209,35 @@ async function shareKhata(key) {
     waGo('', text);
     return;
   }
+  await sharePdfFile(pdf, fname, `${o.name} - Khata Statement`);
+}
+
+async function sharePdfFile(pdf, fname, title) {
   const Fs = Plug('Filesystem'), Sh = Plug('Share');
   if (Fs && Sh) {
     try {
       const r = await Fs.writeFile({ path: fname, data: pdf.base64(), directory: 'CACHE' });
-      await Sh.share({ title: `${o.name} - Khata Statement`, url: r.uri, dialogTitle: 'Statement bhejein' });
+      await Sh.share({ title: title, url: r.uri, dialogTitle: 'PDF bhejein' });
       return;
     } catch (er) { if (/cancel/i.test(String((er && er.message) || er))) return; }
   }
   const file = new File([pdf.bytes()], fname, { type: 'application/pdf' });
   try {
-    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: `${o.name} - Khata Statement` }); return; }
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: title }); return; }
   } catch (er) { if (er && er.name === 'AbortError') return; }
   const url = URL.createObjectURL(file), a = document.createElement('a');
   a.href = url; a.download = fname; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
   toast('PDF download ho gayi');
+}
+
+
+async function exportReport() {
+  let pdf;
+  try { pdf = buildReportPdf(ctx, ctx.plan); } catch { pdf = null; }
+  if (!pdf) { toast('Report nahi ban saki'); return false; }
+  await sharePdfFile(pdf, `Report-${(ctx.me.studio || 'Studio').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'Studio'}-${today()}.pdf`, 'Studio Report');
+  return true;
 }
 
 /* ================= Contacts Picker ================= */
@@ -1454,8 +1478,11 @@ document.addEventListener('click', async ev => {
   if (d.act === 'opengh') return openGH();
   if (d.act === 'setpage') return showSettings(ctx, d.pg);
   if (d.act === 'setback') return showSettings(ctx, '');
+  if (d.act === 'exprep') return void (await exportReport());
   if (d.act === 'delacc') {
-    if (!await ask('Aap ka account hamesha ke liye delete ho jaye ga. Ye wapas nahi ho sakta. Pakka delete karna hai?', 'Delete Karo', 'Nahi')) return;
+    if (!await ask('Account hamesha ke liye delete ho jaye ga. Delete se pehle aap ka poora record (events, hisab, khata) PDF mein save hoga. Jari rakhein?', 'Aage Barho', 'Nahi')) return;
+    if (!await exportReport()) return;
+    if (!await ask('PDF mehfooz kar li? Ab account delete hoga aur wapas nahi aayega.', 'Delete Karo', 'Nahi')) return;
     try {
       const st = ctx.store;
       await st.deleteAccount();
@@ -2037,7 +2064,7 @@ async function maybeAskDrive() {
   lsSet(k, '1');
   const fresh = !(ctx.allEv || []).length;
   const hint = lsGet('me_gd_hint_' + me.email, '');
-  const txt = hint ? 'Aap ne pehle <b>' + esc(hint) + '</b> se Google Drive backup connect kiya tha. Dobara connect karein?<br><span class="muted">Wahi Google account chunein.</span>' : 'Google Drive backup connect karein?<br><span class="muted">' + (fresh ? 'Pehle ka backup ho to wahi Google account chunein, data wapas aa jaye ga.' : 'Har event ke baad data aap ke Google Drive mein save hota rahe ga.') + '</span>';
+  const txt = hint ? 'Aap ne pehle <b>' + esc(hint) + '</b> se Google Drive backup connect kiya tha. Dobara connect karein?' : 'Google Drive backup connect karein?<br><span class="muted">' + (fresh ? 'Pehle ka backup ho to wahi Google account chunein, data wapas aa jaye ga.' : 'Har event ke baad data aap ke Google Drive mein save hota rahe ga.') + '</span>';
   if (!(await ask(txt, 'Connect karein', 'Baad mein'))) return;
   if (await driveConnect(ctx)) { try { ctx.store.saveProfile({ email: me.email, name: me.name, driveEmail: driveEmail(me) }).catch(() => {}); } catch { /* ignore */ } await driveRestoreFlow(true); showSettings(ctx); }
 }

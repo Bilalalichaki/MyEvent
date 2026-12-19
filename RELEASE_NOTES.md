@@ -1,7 +1,10 @@
 ## MyEvent 4.0
-- Naya login page: glass card, password ke dots tar par, kamzor password reject
-- Reminders: 2 din pehle 10 AM, event ke din 12 AM / 10 AM / 3 PM, aur event ke waqt ke hisab se (Settings mein on/off)
-- Likhe hue hints, emoji aur khali icons saaf kiye
+- Free trial (7 din) aur 1 saal ka package, WhatsApp se Purchase / Contact Us
+- Settings ke pages ab poori screen par, Language ka seedha switch
+- Export Report (PDF) aur account delete se pehle poora record PDF mein
+- Admin ke liye Accounts & Plans: account hatana, purane trial accounts khud saaf
+- Naya login page, reminders, Dulha / Dulhan, hire ki qisam, Notch Dock
+- Likhe hue hints aur examples hata diye
 
 ## MyEvent 3.9
 - Is hafte ka hisab Monday se Sunday
