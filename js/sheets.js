@@ -916,12 +916,19 @@ function userCard(u, need) {
 export function showApprovals(ctx) {
   const all = (ctx.allUsers || []).filter(u => u.email !== ADMIN_EMAIL && u.role !== 'member');
   const need = all.filter(needsAction), rest = all.filter(u => !needsAction(u) && (u.status || 'approved') !== 'rejected');
+  const minB = (ctx.appConfig && Number(ctx.appConfig.minBuild)) || 0;
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${tr('admin_approvals')} (${need.length})</div></div>
     <div class="sh-body">
       <div class="accsum">${[['Total', all.length], ['Trial', all.filter(u => planInfo(u).state === 'trial').length], ['Paid', all.filter(u => planInfo(u).state === 'paid').length], ['Expired', all.filter(u => planInfo(u).state === 'expired').length]].map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join('')}</div>
       ${sec('Action chahiye (' + need.length + ')')}
       ${need.length ? need.map(u => userCard(u, true)).join('') : empty('check', 'Koi account intezar mein nahi')}
       ${rest.length ? sec('Baaqi accounts (' + rest.length + ')') + rest.map(u => userCard(u, false)).join('') : ''}
+      ${sec('APK Security (Minimum Build Lock)')}
+      <p class="hint" style="margin-top:0">Purani ya modded APK band karne ke liye Min Build set karein (mojooda build: ${window.APP_BUILD || 0}).</p>
+      <div class="remadd">
+        <input id="admMinBuild" type="number" inputmode="numeric" min="0" value="${minB}" placeholder="0">
+        <button type="button" class="btn-s fill" data-act="saveminbuild">Save Min Build</button>
+      </div>
     </div>`, 'full');
 }
 

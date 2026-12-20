@@ -1,4 +1,7 @@
-## MyEvent 4.0
+## MyEvent 4.0 (Beta)
+- Naye phone / reinstall par auto-restore: login par Studio naam, Language, Theme, Reminders aur Google Calendar setting khud wapas aati hai
+- Paid users ke liye silent Google Drive auto-restore (bina naye Firestore data ko overwrite kiye)
+- Security: JS bundle obfuscation, debuggable tamper block, Admin Min-Build lock aur hardened Firestore config rules
 - Free trial (7 din) aur 1 saal ka package, WhatsApp se Purchase / Contact Us
 - Settings ke pages ab poori screen par, Language ka seedha switch
 - Export Report (PDF) aur account delete se pehle poora record PDF mein

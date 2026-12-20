@@ -40,8 +40,22 @@ EOF
   npx esbuild fb-entry.js --bundle --format=esm --minify --outfile=www/fb.js
 ) || echo "Firebase bundle skip ho gaya (app internet se load kare gi)"
 
-# JS ko chhota (minify) karo aur purane WebView ke mutabiq (es2017) badlo, taake code parhna mushkil ho aur Android 8 par bhi chale
+# JS ko bundle + minify + obfuscate karo (source code APK mein plain-text na rahe, Android 8+ par bhi tez chale)
 (
+  npm i javascript-obfuscator
+  npx esbuild app.js --bundle --minify --drop:console --target=es2017 --format=esm --external:./fb.js --external:../fb.js --outfile=www/app.raw.js
+  npx javascript-obfuscator www/app.raw.js --output www/app.bundle.js \
+    --compact true \
+    --identifier-names-generator hexadecimal \
+    --string-array true \
+    --string-array-encoding base64 \
+    --disable-console-output true \
+    --control-flow-flattening false \
+    --dead-code-injection false
+  rm -f www/app.raw.js www/app.js
+  rm -rf www/js
+  sed -i 's#<script type="module" src="app.js"></script>#<script type="module" src="app.bundle.js"></script>#' www/index.html
+) || (
   for f in www/app.js www/js/*.js; do
     npx esbuild "$f" --minify --target=es2017 --format=esm --allow-overwrite --outfile="$f"
   done

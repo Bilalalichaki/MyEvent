@@ -337,7 +337,11 @@ export async function calEnable(ask1) {
   if (ask1) {
     lsSet('me_cal_ask', '1');
     const { ask } = await import('./utils.js');
-    if (!(await ask('Events ko phone ke Google Calendar mein bhi auto-save kar dun?', 'Haan, save karo', 'Nahi'))) return false;
+    if (!(await ask('Events ko phone ke Google Calendar mein bhi auto-save kar dun?', 'Haan, save karo', 'Nahi'))) {
+      lsSet('me_cal', '0');
+      try { window.dispatchEvent(new Event('me-settings-dirty')); } catch { /* ignore */ }
+      return false;
+    }
   }
   try {
     await CAL.requestFullCalendarAccess();
