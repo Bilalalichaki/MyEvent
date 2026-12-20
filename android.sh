@@ -68,6 +68,9 @@ for p in POST_NOTIFICATIONS USE_EXACT_ALARM SCHEDULE_EXACT_ALARM VIBRATE RECEIVE
     sed -i "s#<application#<uses-permission android:name=\"android.permission.$p\" />\n    <application#" "$M"
   fi
 done
+if ! grep -q "com.whatsapp" "$M"; then
+  sed -i "s#<application#<queries><package android:name=\"com.whatsapp\" /><package android:name=\"com.whatsapp.w4b\" /></queries>\n    <application#" "$M"
+fi
 if ! grep -q "default_notification_channel_id" "$M"; then
   sed -i "s#</application>#    <meta-data android:name=\"com.google.firebase.messaging.default_notification_channel_id\" android:value=\"events_v3\" />\n        <meta-data android:name=\"com.google.firebase.messaging.default_notification_icon\" android:resource=\"@drawable/ic_stat_myevent\" />\n    </application>#" "$M"
 fi

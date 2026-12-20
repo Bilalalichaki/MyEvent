@@ -22,6 +22,7 @@ import {
   showUpdate, testNote, webReminders
 } from './js/native.js';
 import { buildStatementPdf } from './js/statement.js';
+import { callEvent, sendMsgFlow } from './js/msg.js';
 import { buildReportPdf } from './js/report.js';
 import { WA_NUM, effStatus, needsAction, ownerEmailOf, planInfo } from './js/plan.js';
 import {
@@ -30,7 +31,7 @@ import {
 import {
   FS, addProg, askStudio, calcRem, checkAllHireClashes, closeBtn, closeSheet, drawHires, openSheet,
   drawProgs, khBody, pastListHtml, readHires, readProgs, remChipsHtml, setXK,
-  sheetOpen, showApprovals, showAutocomplete, showBlock, showDetail, waReminder, showForm, showKhata,
+  sheetOpen, showApprovals, showAutocomplete, showBlock, showDetail, showForm, showKhata,
   bulkAlloc, bulkPreview, showBulkPay, showNotifs, showPast, showPayModal, showPicker, showSettings, showStat,
   showStudioForm, showSummary, showTeam, showTrash, venueSearch, whoAll,
   whoFind, whoRefresh
@@ -418,10 +419,10 @@ function waMenu(num, nm) {
   d.innerHTML = `<div class="dlg pop wamenu"><p><b>${esc(nm || 'Contact')}</b></p>
     <a class="btn-tonal" href="tel:${n}">Call karo</a>
     <a class="btn-tonal" href="https://wa.me/${intl}">WhatsApp message</a>
-    <a class="btn-tonal" href="https://wa.me/${intl}?text=${encodeURIComponent(waReminder(e, nm))}">Reminder bhejo</a>
+    <button class="btn-tonal" data-rem="1">Reminder bhejo</button>
     <button class="btn-text" data-d="0">Band karo</button></div>`;
   d.classList.remove('hidden');
-  d.onclick = ev => { if (ev.target.closest('a,[data-d]') || ev.target === d) { d.classList.add('hidden'); d.onclick = null; } };
+  d.onclick = ev => { if (ev.target.closest('[data-rem]')) { d.classList.add('hidden'); d.onclick = null; sendMsgFlow(e, n); return; } if (ev.target.closest('a,[data-d]') || ev.target === d) { d.classList.add('hidden'); d.onclick = null; } };
 }
 
 async function saveBlock() {
@@ -1495,7 +1496,7 @@ document.addEventListener('click', async ev => {
   }
   if (d.act === 'bgpick') return showBgPicker();
   if (d.act === 'resyncpush') { await pushSetup(ctx.store, () => ctx.me, () => showNotifs(ctx)); toast('Push token re-sync ho gaya'); return showSettings(ctx); }
-  if (d.act === 'testnote') return testNote(ctx.store, () => ctx.me, { onInviteAction: answerInvite, onOpenNotifs: () => showNotifs(ctx), getEvents: () => ctx.events });
+  if (d.act === 'testnote') return testNote(ctx.store, () => ctx.me, { onInviteAction: answerInvite, onOpenNotifs: () => showNotifs(ctx), getEvents: () => ctx.events, onRemAction: (id, a) => { const ev = ctx.events.find(x => x.id === id); if (ev) (a === 'call' ? callEvent : sendMsgFlow)(ev); } });
   if (d.pick) return pickContact(d.pick);
   if (d.kind === 'block') return showBlock(null, ctx, ctx.presetDate);
   if (d.kind) return showForm(null, d.kind, ctx, ctx.presetDate);
