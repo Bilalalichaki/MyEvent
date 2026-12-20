@@ -384,4 +384,16 @@ export async function driveReconnect(ctx, email) {
   }
   return false;
 }
+/* Naye phone par: user Google account chune, phir dekho us mein backup hai ya nahi (upload nahi karta) */
+export async function driveInteractiveProbe(ctx) {
+  const AU = Plug('ApkUpdater');
+  if (!AU || !AU.driveAuth) return null;
+  const r = await AU.driveAuth({ interactive: true, email: '' });
+  if (!r || !r.token) return null;
+  const q = encodeURIComponent("name contains 'MyEvent-Backup' and trashed=false");
+  const x = await fetch(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&orderBy=modifiedTime%20desc&pageSize=3&fields=files(id,name,modifiedTime)`, { headers: { Authorization: 'Bearer ' + r.token } });
+  if (!x.ok) throw new Error('Drive check nahi ho saka (' + x.status + ')');
+  const f = ((await x.json()).files || [])[0] || null;
+  return { token: r.token, email: r.email || '', file: f };
+}
 export const driveMarkConnected = (me, email) => lsSet(gk(me, 'email'), email || 'Google account');
