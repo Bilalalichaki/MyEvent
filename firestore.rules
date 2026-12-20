@@ -171,5 +171,11 @@ service cloud.firestore {
                         || me() == id)
                     && request.resource.data.get('owner', '') == resource.data.get('owner', '');
     }
+
+    // Remote app config (minBuild kill-switch)
+    match /config/{docId} {
+      allow read: if request.auth != null;
+      allow write: if isAdmin();
+    }
   }
 }

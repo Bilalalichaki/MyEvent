@@ -18,12 +18,12 @@ export function localStore() {
       const s = get('me_session', null), u = s && get('me_users', {})[s];
       cb(u ? { email: s, name: u.name, created: Date.parse(u.createdAt || '') || 0 } : null);
     },
-    async signUp(name, email, pass, username, studio) {
+    async signUp(name, email, pass, username, studio, lang = 'ur') {
       const u = get('me_users', {});
       if (u[email]) throw new Error('Ye email pehle se mojood hai');
       if (username && Object.keys(u).some(k => u[k].username === username)) throw new Error('Ye username kisi aur ne le liya hai');
       const status = email === ADMIN_EMAIL ? 'approved' : 'pending';
-      u[email] = { name, pass, username: username || '', studio: studio || '', status, createdAt: new Date().toISOString() };
+      u[email] = { name, pass, username: username || '', studio: studio || '', lang, status, createdAt: new Date().toISOString() };
       set('me_users', u); set('me_session', email);
       authCb({ email, name });
     },
@@ -79,13 +79,13 @@ export function localStore() {
     async saveProfile(p) {
       const u = get('me_users', {});
       if (u[p.email]) {
-        ['phone', 'studio', 'team', 'lang', 'status', 'driveEmail'].forEach(k => { if (p[k] !== undefined) u[p.email][k] = p[k]; });
+        ['phone', 'studio', 'team', 'lang', 'status', 'driveEmail', 'settings'].forEach(k => { if (p[k] !== undefined) u[p.email][k] = p[k]; });
         set('me_users', u);
       }
     },
     async getProfile(email) {
       const x = get('me_users', {})[email];
-      return x ? { email, name: x.name, phone: x.phone || '', studio: x.studio || '', team: x.team || [], username: x.username || '', role: x.role || '', status: x.status || 'approved', lang: x.lang || '', plan: x.plan || '', trialEnd: x.trialEnd || 0, paidUntil: x.paidUntil || 0, createdAt: x.createdAt || '' } : null;
+      return x ? { email, name: x.name, phone: x.phone || '', studio: x.studio || '', team: x.team || [], username: x.username || '', role: x.role || '', status: x.status || 'approved', lang: x.lang || '', plan: x.plan || '', trialEnd: x.trialEnd || 0, paidUntil: x.paidUntil || 0, createdAt: x.createdAt || '', driveEmail: x.driveEmail || '', settings: x.settings || null } : null;
     },
     onProfile(email, cb) {
       pCb = cb;
@@ -135,14 +135,17 @@ export function localStore() {
       return null;
     },
     async saveBackup(id, data) { set('me_backup_' + id, data); },
-    async loadBackup(id) { return get('me_backup_' + id, null); }
+    async loadBackup(id) { return get('me_backup_' + id, null); },
+    async getAppConfig() { return get('me_app_config', { minBuild: 0 }); },
+    async saveAppConfig(cfg) { set('me_app_config', cfg); }
   };
 }
 
 export async function firebaseStore() {
   let app, A, F;
   try {
-    const m = await import('../fb.js');
+    let m;
+    try { m = await import('./fb.js'); } catch { m = await import('../fb.js'); }
     app = m.app; A = m.auth; F = m.firestore;
   } catch {
     const base = 'https://www.gstatic.com/firebasejs/10.12.2/';
@@ -164,7 +167,7 @@ export async function firebaseStore() {
     onAuth(cb) {
       A.onAuthStateChanged(auth, u => cb(u ? { email: u.email.toLowerCase(), name: u.displayName || pendingName || u.email.split('@')[0], created: Date.parse((u.metadata && u.metadata.creationTime) || '') || 0, google: (u.providerData || []).some(p => p.providerId === 'google.com') } : null));
     },
-    async signUp(name, email, pass, username, studio) {
+    async signUp(name, email, pass, username, studio, lang = 'ur') {
       if (username) {
         let t = null;
         try { t = await F.getDoc(F.doc(db, 'usernames', username)); } catch { /* rules */ }
@@ -176,7 +179,7 @@ export async function firebaseStore() {
       const status = email === ADMIN_EMAIL ? 'approved' : 'pending';
       try {
         await F.setDoc(F.doc(db, 'users', email), {
-          email, name, studio: studio || '', status,
+          email, name, studio: studio || '', lang, status,
           createdAt: new Date().toISOString()
         }, { merge: true });
       } catch { /* retry later */ }
@@ -272,7 +275,7 @@ export async function firebaseStore() {
     async markRead(ids) { await Promise.all(ids.map(id => F.updateDoc(F.doc(db, 'notifs', id), { read: true }))); },
     async saveProfile(p) {
       const d = { email: p.email };
-      ['name', 'phone', 'studio', 'team', 'lang', 'status', 'driveEmail'].forEach(k => { if (p[k] !== undefined) d[k] = p[k]; });
+      ['name', 'phone', 'studio', 'team', 'lang', 'status', 'driveEmail', 'settings'].forEach(k => { if (p[k] !== undefined) d[k] = p[k]; });
       await F.setDoc(F.doc(db, 'users', p.email), d, { merge: true });
     },
     async idToken() { return auth.currentUser ? auth.currentUser.getIdToken() : null; },
@@ -326,6 +329,13 @@ export async function firebaseStore() {
       return null;
     },
     async saveBackup(id, data) { await F.setDoc(F.doc(db, 'backups', id), data); },
-    async loadBackup(id) { const x = await F.getDoc(F.doc(db, 'backups', id)); return x.exists() ? x.data() : null; }
+    async loadBackup(id) { const x = await F.getDoc(F.doc(db, 'backups', id)); return x.exists() ? x.data() : null; },
+    async getAppConfig() {
+      const x = await F.getDoc(F.doc(db, 'config', 'app'));
+      return x.exists() ? x.data() : { minBuild: 0 };
+    },
+    async saveAppConfig(cfg, adminEmail) {
+      await F.setDoc(F.doc(db, 'config', 'app'), { ...cfg, updatedBy: adminEmail, updatedAt: new Date().toISOString() }, { merge: true });
+    }
   };
 }

@@ -83,10 +83,12 @@ export async function runAutoBackup(ctx, quiet = false) {
   }
 }
 
-export function importPayload(data, ctx) {
+export function importPayload(data, ctx, onlyNewer = true) {
   let count = 0;
+  let added = 0;
   const evMap = new Map((ctx.allEv || []).map(x => [x.id, x]));
-  for (const raw of data.events) {
+  const tsOf = o => Date.parse((o && (o.updatedAt || o.createdAt)) || '') || 0;
+  for (const raw of (data.events || [])) {
     const ev = norm(raw);
     if (!ev.id) continue;
     if (ctx.me) {
@@ -97,9 +99,12 @@ export function importPayload(data, ctx) {
       if (!(ev.members || []).includes(ctx.me.email)) ev.members = [...new Set([...(ev.members || []), ctx.me.email])];
       if (!(ev.teamEmails || []).includes(ctx.me.email)) ev.teamEmails = [...new Set([...(ev.teamEmails || []), ctx.me.email])];
     }
+    count++;
+    const cur = evMap.get(ev.id);
+    if (onlyNewer && cur && tsOf(cur) >= tsOf(ev)) continue;
     evMap.set(ev.id, ev);
     ctx.store.save(ev).catch(() => {});
-    count++;
+    added++;
   }
   ctx.allEv = [...evMap.values()];
   ctx.events = ctx.allEv.filter(e => !e.deletedAt);
@@ -108,6 +113,8 @@ export function importPayload(data, ctx) {
     const stMap = new Map((ctx.studios || []).map(s => [s.id, s]));
     for (const rawS of data.studios) {
       if (rawS && rawS.id && rawS.name) {
+        const curS = stMap.get(rawS.id);
+        if (onlyNewer && curS) continue;
         const s = { ...rawS };
         if (ctx.me && (!s.owner || (s.owner !== ctx.me.email && !(ctx.team || []).some(t => t.email === s.owner)))) {
           s.owner = ctx.me.email;
@@ -121,7 +128,7 @@ export function importPayload(data, ctx) {
     }
     ctx.studios = [...stMap.values()];
   }
-  return count;
+  return { count, added, studio: String(data.studio || '').trim() };
 }
 
 export async function restoreFromBackupId(id, ctx) {
@@ -136,8 +143,9 @@ export async function restoreFromBackupId(id, ctx) {
       } catch { /* ignore */ }
     }
     if (!data || !Array.isArray(data.events)) return toast('Is ID par koi backup nahi mila');
-    const count = importPayload(data, ctx);
-    toast(`${count} events (${key}) se restore ho gaye!`);
+    const res = importPayload(data, ctx, true);
+    toast(`${res.added || res.count} events (${key}) se restore ho gaye!`);
+    return res;
   } catch (er) {
     toast((er && er.message) || 'Restore nahi ho saka');
   }
@@ -247,8 +255,8 @@ export async function restoreFromFile(file, ctx) {
     const txt = await file.text();
     const data = JSON.parse(txt);
     if (!data || !Array.isArray(data.events)) throw new Error('Backup file sahi nahi hai');
-    const count = importPayload(data, ctx);
-    toast(`${count} events backup se restore ho gaye!`);
+    const res = importPayload(data, ctx, false);
+    toast(`${res.count} events backup se restore ho gaye!`);
   } catch (er) {
     toast((er && er.message) || 'Restore nahi ho saka');
   }
@@ -350,12 +358,12 @@ export async function driveFindBackup(ctx) {
   return f ? { ...f, token } : null;
 }
 
-export async function driveRestoreFile(ctx, f) {
+export async function driveRestoreFile(ctx, f, onlyNewer = true) {
   const r = await fetch(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`, { headers: { Authorization: 'Bearer ' + f.token } });
   if (!r.ok) throw new Error('Backup file download nahi hui (' + r.status + ')');
   const data = await r.json();
   if (!data || !Array.isArray(data.events)) throw new Error('Ye MyEvent ka backup nahi lagta');
-  return importPayload(data, ctx);
+  return importPayload(data, ctx, onlyNewer);
 }
 
 /* Reinstall ke baad: bina popup ke dekho ke is account ka Drive backup maujood hai ya nahi */
@@ -371,5 +379,29 @@ export async function driveProbe(ctx) {
   if (!x.ok) return null;
   const f = ((await x.json()).files || [])[0];
   return f ? { ...f, token: r.token, email: r.email || hint } : null;
+}
+/* Login par profile mein jo Drive account likha hai usay bina poochay dobara jorna (sync/upload nahi karta) */
+export async function driveReconnect(ctx, email) {
+  const me = ctx && ctx.me, AU = Plug('ApkUpdater');
+  if (!me || !AU || !AU.driveAuth || !email) return false;
+  for (const interactive of [false, true]) {
+    try {
+      const r = await AU.driveAuth({ interactive, email });
+      if (r && r.token) { lsSet(gk(me, 'email'), r.email || email); lsDel(gk(me, 'err')); lsDel(gk(me, 'file')); return true; }
+    } catch { /* agla tareeqa */ }
+  }
+  return false;
+}
+/* Naye phone par: user Google account chune, phir dekho us mein backup hai ya nahi (upload nahi karta) */
+export async function driveInteractiveProbe(ctx) {
+  const AU = Plug('ApkUpdater');
+  if (!AU || !AU.driveAuth) return null;
+  const r = await AU.driveAuth({ interactive: true, email: '' });
+  if (!r || !r.token) return null;
+  const q = encodeURIComponent("name contains 'MyEvent-Backup' and trashed=false");
+  const x = await fetch(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&orderBy=modifiedTime%20desc&pageSize=3&fields=files(id,name,modifiedTime)`, { headers: { Authorization: 'Bearer ' + r.token } });
+  if (!x.ok) throw new Error('Drive check nahi ho saka (' + x.status + ')');
+  const f = ((await x.json()).files || [])[0] || null;
+  return { token: r.token, email: r.email || '', file: f };
 }
 export const driveMarkConnected = (me, email) => lsSet(gk(me, 'email'), email || 'Google account');

@@ -1,4 +1,5 @@
 import { NATIVE, Plug, hash, ic, jget, lsGet, lsSet, t12, toast } from './utils.js';
+import { contactFor } from './msg.js';
 import { attending, live, phaseOf, studioOf, titleOf, isStudioPartner } from './model.js';
 
 export const REPO = 'Bilalalichaki/MyEvent';
@@ -142,6 +143,7 @@ export async function syncNotifications({ events, me, team }) {
           body: s.body,
           schedule: { at: s.at, allowWhileIdle: true },
           channelId: 'events_v3',
+          ...(contactFor(e).num && e.kind !== 'block' ? { actionTypeId: 'REM' } : {}),
           extra: { id: e.id }
         });
       }
@@ -245,13 +247,19 @@ export async function pushSetup(store, getMe, onOpenNotifs) {
   } catch { lsSet('me_push_ok', '0'); }
 }
 
-export async function initNative(store, getMe, { onInviteAction, onOpenNotifs, getEvents }) {
+export async function initNative(store, getMe, { onInviteAction, onOpenNotifs, getEvents, onRemAction }) {
   const LN = await ensureChannel();
   if (LN) {
     try {
-      await LN.registerActionTypes({ types: [{ id: 'INVITE', actions: [{ id: 'accept', title: 'Qubool' }, { id: 'decline', title: 'Radd' }] }] });
+      await LN.registerActionTypes({ types: [{ id: 'INVITE', actions: [{ id: 'accept', title: 'Qubool' }, { id: 'decline', title: 'Radd' }] }, { id: 'REM', actions: [{ id: 'call', title: 'Call' }, { id: 'msg', title: 'Message' }] }] });
       LN.addListener('localNotificationActionPerformed', async ev => {
-        const id = ev && ev.notification && ev.notification.extra && ev.notification.extra.eventId;
+        const ex = (ev && ev.notification && ev.notification.extra) || {};
+        if (ex.id && (ev.actionId === 'call' || ev.actionId === 'msg')) {
+          for (let i = 0; i < 30 && !getEvents().some(x => x.id === ex.id); i++) await new Promise(r => setTimeout(r, 500));
+          if (onRemAction) onRemAction(ex.id, ev.actionId);
+          return;
+        }
+        const id = ex.eventId;
         if (!id || (ev.actionId !== 'accept' && ev.actionId !== 'decline')) return;
         for (let i = 0; i < 30 && !getEvents().some(x => x.id === id); i++) await new Promise(r => setTimeout(r, 500));
         await onInviteAction(id, ev.actionId === 'accept' ? 'accepted' : 'declined');
@@ -283,7 +291,7 @@ export function queueCal(getCtx) {
   calT = setTimeout(() => syncDeviceCalendar(getCtx()), 2500);
 }
 
-const calSig = e => ['v3', e.date, e.start, e.end, e.title, e.venue, studioOf(e), phaseOf(e)].join('|');
+const calSig = e => ['v4', e.date, e.start, e.end, e.title, e.venue, studioOf(e), phaseOf(e)].join('|');
 
 /* Konsa calendar (Google account) mein save karna hai: list se chunein */
 function calPickDlg(list, curId) {
@@ -329,7 +337,11 @@ export async function calEnable(ask1) {
   if (ask1) {
     lsSet('me_cal_ask', '1');
     const { ask } = await import('./utils.js');
-    if (!(await ask('Events ko phone ke Google Calendar mein bhi auto-save kar dun?', 'Haan, save karo', 'Nahi'))) return false;
+    if (!(await ask('Events ko phone ke Google Calendar mein bhi auto-save kar dun?', 'Haan, save karo', 'Nahi'))) {
+      lsSet('me_cal', '0');
+      try { window.dispatchEvent(new Event('me-settings-dirty')); } catch { /* ignore */ }
+      return false;
+    }
   }
   try {
     await CAL.requestFullCalendarAccess();
@@ -356,26 +368,60 @@ export async function syncDeviceCalendar({ events, me, team }) {
   }
   calBusy = true;
   try {
-    const keep = new Set(want.map(e => e.id));
-    const rm = Object.keys(map).filter(k => !keep.has(k) || map[k].sig !== calSig(events.find(x => x.id === k) || {}));
-    for (const k of rm) { try { await CAL.deleteEventsById({ ids: [map[k].id] }); } catch { /* ignore */ } delete map[k]; }
-    for (const e of want) {
-      if (map[e.id]) continue;
+    const calId = lsGet('me_cal_id', '') || undefined;
+    const MK = 'MyEvent#';
+    const wantMap = new Map();
+    want.forEach(e => {
       const d0 = new Date(e.date + 'T' + (e.start || '00:00'));
       const d1 = e.start ? new Date(e.date + 'T' + (e.end || e.start)) : new Date(d0.getTime() + 12 * 3600e3);
       if (e.start && d1 <= d0) d1.setTime(d0.getTime() + 2 * 3600e3);
-      const r = await CAL.createEvent({
-        title: (phaseOf(e) === 'hold' ? 'HOLD: ' : '') + (studioOf(e) ? studioOf(e) + ' - ' : '') + titleOf(e),
-        location: e.venue || '',
-        description: `MyEvent${isStudioPartner(e, me, team) ? '' : ' · ' + (e.ownerName || '')}${e.client ? '\nClient: ' + e.client + (e.clientPhone ? ' ' + e.clientPhone : '') : ''}${e.notes ? '\n' + e.notes : ''}`,
-        startDate: d0.getTime(),
-        endDate: d1.getTime(),
-        isAllDay: !e.start,
-        calendarId: lsGet('me_cal_id', '') || undefined
+      wantMap.set(e.id, {
+        e,
+        data: {
+          title: (phaseOf(e) === 'hold' ? 'HOLD: ' : '') + (studioOf(e) ? studioOf(e) + ' - ' : '') + titleOf(e),
+          location: e.venue || '',
+          description: `${MK}${e.id}\nMyEvent${isStudioPartner(e, me, team) ? '' : ' · ' + (e.ownerName || '')}${e.client ? '\nClient: ' + e.client + (e.clientPhone ? ' ' + e.clientPhone : '') : ''}${e.notes ? '\n' + e.notes : ''}`,
+          startDate: d0.getTime(),
+          endDate: d1.getTime(),
+          isAllDay: !e.start,
+          calendarId: calId
+        }
       });
-      if (r && r.id) map[e.id] = { id: r.id, sig: calSig(e) };
+    });
+    /* Calendar mein jo MyEvent ki entries hain unhein padho (reinstall ke baad bhi pehchaan rehti hai) */
+    const ds = want.map(e => e.date).sort();
+    const now = Date.now();
+    const from = Math.min(now - 400 * 864e5, ds.length ? new Date(ds[0] + 'T00:00').getTime() - 864e5 : now);
+    const to = Math.max(now + 800 * 864e5, ds.length ? new Date(ds[ds.length - 1] + 'T23:59').getTime() + 864e5 : now);
+    const r = await CAL.listEventsInRange({ from, to });
+    const all = ((r && (r.result || r.events)) || []).filter(x => x && x.id != null && (!calId || String(x.calendarId) === String(calId)) && /^MyEvent/.test(String(x.description || '')));
+    const found = new Map(), del = [];
+    all.forEach(x => {
+      const m = /^MyEvent#(\S+)/.exec(String(x.description || ''));
+      if (!m) { del.push(String(x.id)); return; }          // purani bina-nishan wali copy
+      const id = m[1];
+      if (!wantMap.has(id)) { del.push(String(x.id)); return; }   // event delete / cancel ho gaya
+      if (found.has(id)) { del.push(String(x.id)); return; }      // faltu duplicate
+      found.set(id, x);
+    });
+    const map = jget('me_calmap', {});
+    Object.keys(map).forEach(k => { if (!wantMap.has(k) && map[k] && map[k].id != null) del.push(String(map[k].id)); });
+    const dd = [...new Set(del)];
+    if (dd.length) { try { await CAL.deleteEventsById({ ids: dd }); } catch { /* ignore */ } }
+    const nmap = {};
+    for (const [id, w] of wantMap) {
+      const x = found.get(id), sig = calSig(w.e);
+      if (x) {
+        const same = map[id] && String(map[id].id) === String(x.id) && map[id].sig === sig;
+        const diff = !same && (x.title !== w.data.title || (x.location || '') !== w.data.location || !!x.isAllDay !== w.data.isAllDay || (!w.data.isAllDay && Math.abs(Number(x.startDate) - w.data.startDate) > 60000) || (!w.data.isAllDay && Math.abs(Number(x.endDate) - w.data.endDate) > 60000));
+        if (diff || (map[id] && map[id].sig !== sig)) { try { await CAL.modifyEvent({ id: String(x.id), ...w.data }); } catch { /* ignore */ } }
+        nmap[id] = { id: String(x.id), sig };
+      } else {
+        const c = await CAL.createEvent(w.data);
+        if (c && c.id) nmap[id] = { id: String(c.id), sig };
+      }
     }
-    lsSet('me_calmap', JSON.stringify(map));
+    lsSet('me_calmap', JSON.stringify(nmap));
   } catch (er) {
     if (/permission|denied/i.test(String((er && er.message) || er))) lsSet('me_cal_ok', '0');
   }

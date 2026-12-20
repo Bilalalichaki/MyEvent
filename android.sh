@@ -40,8 +40,22 @@ EOF
   npx esbuild fb-entry.js --bundle --format=esm --minify --outfile=www/fb.js
 ) || echo "Firebase bundle skip ho gaya (app internet se load kare gi)"
 
-# JS ko chhota (minify) karo aur purane WebView ke mutabiq (es2017) badlo, taake code parhna mushkil ho aur Android 8 par bhi chale
+# JS ko bundle + minify + obfuscate karo (source code APK mein plain-text na rahe, Android 8+ par bhi tez chale)
 (
+  npm i javascript-obfuscator
+  npx esbuild app.js --bundle --minify --drop:console --target=es2017 --format=esm --external:./fb.js --external:../fb.js --outfile=www/app.raw.js
+  npx javascript-obfuscator www/app.raw.js --output www/app.bundle.js \
+    --compact true \
+    --identifier-names-generator hexadecimal \
+    --string-array true \
+    --string-array-encoding base64 \
+    --disable-console-output true \
+    --control-flow-flattening false \
+    --dead-code-injection false
+  rm -f www/app.raw.js www/app.js
+  rm -rf www/js
+  sed -i 's#<script type="module" src="app.js"></script>#<script type="module" src="app.bundle.js"></script>#' www/index.html
+) || (
   for f in www/app.js www/js/*.js; do
     npx esbuild "$f" --minify --target=es2017 --format=esm --allow-overwrite --outfile="$f"
   done
@@ -68,6 +82,9 @@ for p in POST_NOTIFICATIONS USE_EXACT_ALARM SCHEDULE_EXACT_ALARM VIBRATE RECEIVE
     sed -i "s#<application#<uses-permission android:name=\"android.permission.$p\" />\n    <application#" "$M"
   fi
 done
+if ! grep -q "com.whatsapp" "$M"; then
+  sed -i "s#<application#<queries><package android:name=\"com.whatsapp\" /><package android:name=\"com.whatsapp.w4b\" /></queries>\n    <application#" "$M"
+fi
 if ! grep -q "default_notification_channel_id" "$M"; then
   sed -i "s#</application>#    <meta-data android:name=\"com.google.firebase.messaging.default_notification_channel_id\" android:value=\"events_v3\" />\n        <meta-data android:name=\"com.google.firebase.messaging.default_notification_icon\" android:resource=\"@drawable/ic_stat_myevent\" />\n    </application>#" "$M"
 fi
@@ -108,6 +125,9 @@ if [ -n "$CERT" ]; then sed -i "s/__CERT_SHA256__/$CERT/" "$J/MainActivity.java"
 grep -q "play-services-auth" "$G" || sed -i "0,/^dependencies {/s//dependencies {\n    implementation 'com.google.android.gms:play-services-auth:21.2.0'/" "$G"
 grep -n "versionCode\|storeFile" "$G"
 
+# Maven Central 429 rate-limit se bachne ke liye Google Maven mirror pehle lagao
+sed -i 's#mavenCentral()#maven { url "https://maven-central.storage-download.googleapis.com/maven2" }\n        mavenCentral()#g' android/build.gradle
+
 cd android
 chmod +x gradlew
-./gradlew assembleDebug
+./gradlew assembleDebug --max-workers=2 || (sleep 10 && ./gradlew assembleDebug --max-workers=2)
