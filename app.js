@@ -1422,6 +1422,8 @@ document.addEventListener('click', async ev => {
       QBUF.clientPhone = ($('#qfPhone')?.value || '').trim();
       QBUF.days = Math.max(1, Number($('#qfDays')?.value) || QBUF.days || 1);
       QBUF.eventTitle = ($('#qfTitle')?.value || '').trim();
+      QBUF.pkgSubtitle = ($('#qfSub')?.value || '').trim();
+      QBUF.dailyHours = ($('#qfHours')?.value || '').trim();
       QBUF.eventDate = ($('#qfDate')?.value || '').trim();
       QBUF.venue = ($('#qfVenue')?.value || '').trim();
       QBUF.discount = num($('#qfDisc')?.value || 0);
@@ -1451,6 +1453,7 @@ document.addEventListener('click', async ev => {
       cfg.terms = ($('#qsTerms')?.value || '').trim();
       cfg.customShowHeader = $('#qsCustHdr') ? $('#qsCustHdr').checked : true;
       cfg.customTopPad = Number($('#qsTopPad')?.value) || 125;
+      cfg.showItemPrices = !!($('#qsShowItemPrices') && $('#qsShowItemPrices').checked);
       cfg.commType = ($('#qsCommType')?.value === 'rs') ? 'rs' : 'pct';
       cfg.commVal = Math.max(0, Number($('#qsCommVal')?.value) || 0);
       Object.keys(DEFAULT_PRICES).forEach(k => {

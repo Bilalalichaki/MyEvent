@@ -3,8 +3,10 @@ const W = [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,5
 const clean = s => String(s == null ? '' : s)
   .replace(/[\u2013\u2014\u2212]/g, '-').replace(/[\u00b7\u2022]/g, '|').replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"')
   .replace(/[^\x20-\x7e]/g, '');
-export const textW = (s, size, bold = false) => {
-  let w = 0; for (const ch of clean(s)) w += (W[ch.charCodeAt(0) - 32] || 556); return w * size / 1000 * (bold ? 1.06 : 1);
+export const textW = (s, size, bold = false, serif = false) => {
+  let w = 0; for (const ch of clean(s)) w += (W[ch.charCodeAt(0) - 32] || 556);
+  const scale = bold ? (serif ? 1.04 : 1.06) : (serif ? 0.96 : 1);
+  return w * size / 1000 * scale;
 };
 const esc = s => clean(s).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
 const col = c => c.map(v => (v / 255).toFixed(3)).join(' ');
@@ -81,18 +83,19 @@ export class Pdf {
     this.images.push({ name, bytes: prep.bytes, w: prep.w, h: prep.h });
     this.ops.push(`q ${w.toFixed(2)} 0 0 ${h.toFixed(2)} ${x.toFixed(2)} ${(this.h - y - h).toFixed(2)} cm /${name} Do Q`);
   }
-  text(s, x, y, { size = 9, bold = false, color = [30, 36, 46], align = 'l' } = {}) {
+  text(s, x, y, { size = 9, bold = false, italic = false, serif = false, color = [30, 36, 46], align = 'l' } = {}) {
     const t = clean(s); if (!t) return;
-    const w = textW(t, size, bold);
+    const w = textW(t, size, bold, serif);
     const px = align === 'r' ? x - w : align === 'c' ? x - w / 2 : x;
-    this.ops.push(`BT ${col(color)} rg /${bold ? 'F2' : 'F1'} ${size} Tf ${px.toFixed(2)} ${(this.h - y).toFixed(2)} Td (${esc(t)}) Tj ET`);
+    const font = serif ? (italic ? 'F4' : 'F3') : (bold ? 'F2' : 'F1');
+    this.ops.push(`BT ${col(color)} rg /${font} ${size} Tf ${px.toFixed(2)} ${(this.h - y).toFixed(2)} Td (${esc(t)}) Tj ET`);
   }
   /* Lambe text ko width mein tod do */
-  wrap(s, maxW, size, bold = false) {
+  wrap(s, maxW, size, bold = false, serif = false) {
     const words = clean(s).split(/\s+/).filter(Boolean), out = []; let cur = '';
     for (const w of words) {
       const t = cur ? cur + ' ' + w : w;
-      if (textW(t, size, bold) <= maxW) cur = t; else { if (cur) out.push(cur); cur = w; }
+      if (textW(t, size, bold, serif) <= maxW) cur = t; else { if (cur) out.push(cur); cur = w; }
     }
     if (cur) out.push(cur);
     return out.length ? out : [''];
@@ -100,7 +103,11 @@ export class Pdf {
   build() {
     const objs = [];
     const add = s => { objs.push(s); return objs.length; };
-    const cat = add(''), pages = add(''), f1 = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'), f2 = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+    const cat = add(''), pages = add('');
+    const f1 = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+    const f2 = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+    const f3 = add('<< /Type /Font /Subtype /Type1 /BaseFont /Times-Bold /Encoding /WinAnsiEncoding >>');
+    const f4 = add('<< /Type /Font /Subtype /Type1 /BaseFont /Times-Italic /Encoding /WinAnsiEncoding >>');
     const imRefs = this.images.map(im => {
       const raw = bytesToLatin1(im.bytes);
       const id = add(`<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${raw.length} >>\nstream\n${raw}\nendstream`);
@@ -118,7 +125,7 @@ export class Pdf {
     this.pages.forEach(ops => {
       const body = ops.join('\n');
       const c = add(`<< /Length ${body.length} >>\nstream\n${body}\nendstream`);
-      kids.push(add(`<< /Type /Page /Parent ${pages} 0 R /MediaBox [0 0 ${this.w} ${this.h}] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >> ${resExtra} >> /Contents ${c} 0 R >>`));
+      kids.push(add(`<< /Type /Page /Parent ${pages} 0 R /MediaBox [0 0 ${this.w} ${this.h}] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R /F3 ${f3} 0 R /F4 ${f4} 0 R >> ${resExtra} >> /Contents ${c} 0 R >>`));
     });
     objs[cat - 1] = `<< /Type /Catalog /Pages ${pages} 0 R >>`;
     objs[pages - 1] = `<< /Type /Pages /Kids [${kids.map(k => k + ' 0 R').join(' ')}] /Count ${kids.length} >>`;

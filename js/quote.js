@@ -1,5 +1,5 @@
 import { $, ask, esc, fmtDate, ic, jget, lsGet, lsSet, num, rs, today, toast } from './utils.js';
-import { Pdf, prepPdfImage, textW } from './pdf.js';
+import { Pdf, prepPdfImage } from './pdf.js';
 
 /* ================= Defaults & Storage ================= */
 export const DEFAULT_PRICES = {
@@ -45,10 +45,10 @@ export const ADDON_DEFS = [
 ];
 
 export const DEFAULT_TERMS = [
-  '50% advance booking deposit required to lock event dates.',
+  '50% advance booking deposit required to reserve event dates.',
   'Remaining 50% balance is payable on or before the event day.',
-  'Final edited photos, albums, and videos are delivered within 25-35 working days.',
-  'Outstation travel, accommodation, and drone permission charges (if applicable) are extra.',
+  'Final edited photographs, albums, and films are delivered within 25-35 working days.',
+  'Drone coverage is subject to venue permissions, weather, and safe flying conditions.',
   'Quotation is valid for 15 days from the date of issue.'
 ].join('\n');
 
@@ -60,7 +60,7 @@ export function getQuoteCfg(me) {
   const fallbackPhone = lsGet('me_phone', '') || '';
   return {
     studioName: (saved.studioName || (me && me.studio) || '').trim(),
-    tagline: saved.tagline !== undefined ? saved.tagline : 'Wedding & Commercial Production',
+    tagline: saved.tagline !== undefined ? saved.tagline : 'Capturing the moments that make your event memorable.',
     address: saved.address || '',
     phone: saved.phone !== undefined ? saved.phone : fallbackPhone,
     email: saved.email !== undefined ? saved.email : ((me && me.email) || ''),
@@ -71,9 +71,10 @@ export function getQuoteCfg(me) {
     logo: saved.logo || '',
     templateImg: saved.templateImg || '',
     templateMode: saved.templateMode || (saved.templateImg ? 'custom' : 'builtin'),
-    templateTheme: saved.templateTheme || 'emerald',
+    templateTheme: saved.templateTheme || 'maroon',
     customShowHeader: saved.customShowHeader !== false,
     customTopPad: Number(saved.customTopPad) || 125,
+    showItemPrices: !!saved.showItemPrices,
     commType: saved.commType === 'rs' ? 'rs' : 'pct',
     commVal: Math.max(0, Number(saved.commVal) || 0),
     prices: { ...DEFAULT_PRICES, ...(saved.prices || {}) }
@@ -122,6 +123,8 @@ export function defaultQuote(me, cfg) {
     clientName: '',
     clientPhone: '',
     eventTitle: '',
+    pkgSubtitle: '',
+    dailyHours: '',
     eventDate: today(),
     days: 1,
     venue: '',
@@ -146,11 +149,136 @@ export function defaultQuote(me, cfg) {
   };
 }
 
-/* ================= Pricing & Hidden Commission Math ================= */
-const gearLabel = g => {
-  const base = (GEAR_TYPES.find(t => t.key === g.type) || {}).label || g.type || 'Camera';
-  const gen = g.gender === 'female' ? 'Female Operator' : g.gender === 'male' ? 'Male Operator' : 'Operator';
-  return `${base} (${gen})`;
+/* ================= Persuasive Deliverables Copy & Pricing Math ================= */
+const plur = (n, one, many) => n > 1 ? many : one;
+
+function buildGearCopy(g) {
+  const qty = Math.max(1, Number(g.qty) || 1);
+  const days = Math.max(1, Number(g.days) || 1);
+  const gen = g.gender === 'female' ? 'Female ' : g.gender === 'male' ? 'Male ' : '';
+  const genLow = gen.toLowerCase();
+  const genTag = gen ? gen.toUpperCase() : '';
+  const dTxt = `${days} ${plur(days, 'day', 'days')}`;
+  const dCap = `${days} ${plur(days, 'Day', 'Days')}`;
+  const dUp = `${days} ${plur(days, 'DAY', 'DAYS')}`;
+
+  switch (g.type) {
+    case 'photo':
+      return {
+        title: 'Event Photography',
+        desc: `Professional high-resolution still photography coverage by ${qty} dedicated ${genLow}${plur(qty, 'photographer', 'photographers')} across ${days > 1 ? 'all ' : ''}${dTxt}, capturing candid emotions, portraits, and key highlights with full color grading.`,
+        tag: `${qty} ${genTag}${plur(qty, 'PHOTOGRAPHER', 'PHOTOGRAPHERS')} | ${dUp} | COLOR-GRADED PHOTOS`,
+        sum: `${qty} ${gen}${plur(qty, 'Photographer', 'Photographers')} for ${dCap}`,
+        qtyLabel: `${qty} x ${days}d`
+      };
+    case 'video':
+      return {
+        title: 'Event Video Coverage',
+        desc: `On-site 4K cinematic videography by ${qty} experienced ${genLow}${plur(qty, 'videographer', 'videographers')} across ${dTxt}. Coverage timings and key stage/ritual priorities will be coordinated and mutually decided with the client.`,
+        tag: `${qty} ${genTag}4K VIDEO ${plur(qty, 'UNIT', 'UNITS')} | ${dUp} | CINEMA COVERAGE`,
+        sum: `${qty} Video ${plur(qty, 'Unit', 'Units')} for ${dCap}`,
+        qtyLabel: `${qty} x ${days}d`
+      };
+    case 'drone':
+      return {
+        title: 'Aerial Drone Coverage',
+        desc: `Cinematic 4K aerial video coverage and sweeping venue establishing shots for ${dTxt} by ${qty} certified ${genLow}${plur(qty, 'pilot', 'pilots')}, subject to venue permissions, weather, and safe flying conditions.`,
+        tag: `${dUp} OF DRONE COVERAGE | 4K AERIAL VISUALS`,
+        sum: `${dCap} Drone Coverage`,
+        qtyLabel: `${qty} x ${days}d`
+      };
+    case 'gimbal':
+      return {
+        title: 'Stabilized Gimbal Motion Unit',
+        desc: `Motorized gimbal stabilizer coverage by ${qty} trained ${genLow}${plur(qty, 'operator', 'operators')} for smooth, cinematic tracking shots, dynamic entries, and theatrical stage movement across ${dTxt}.`,
+        tag: `${qty} GIMBAL ${plur(qty, 'UNIT', 'UNITS')} | ${dUp} | SMOOTH MOTION SHOTS`,
+        sum: `Gimbal Motion Unit (${dCap})`,
+        qtyLabel: `${qty} x ${days}d`
+      };
+    case 'lights':
+      return {
+        title: 'Pro Studio & Stage Lighting',
+        desc: `High-CRI professional LED and strobe lighting setup arranged over ${dTxt} for crisp, studio-balanced portraits, natural skin tones, and clean indoor/night visuals.`,
+        tag: `${qty} LIGHTING ${plur(qty, 'SETUP', 'SETUPS')} | ${dUp} | PRO ILLUMINATION`,
+        sum: `Pro Studio Lighting (${dCap})`,
+        qtyLabel: `${qty} x ${days}d`
+      };
+    case 'liveStream':
+      return {
+        title: 'Live Multi-Cam / LED Screen Feed',
+        desc: `Real-time multi-camera switcher feed configured for venue LED screens or live broadcast streaming across ${dTxt}, giving guests a crystal-clear view of every stage moment.`,
+        tag: `${qty} LIVE ${plur(qty, 'SWITCHER', 'SWITCHERS')} | ${dUp} | REAL-TIME FEED`,
+        sum: `Live Multi-Cam Feed (${dCap})`,
+        qtyLabel: `${qty} x ${days}d`
+      };
+    case 'commercialShoot':
+      return {
+        title: 'Commercial Production Crew',
+        desc: `End-to-end commercial photography & film unit for ${dTxt} with lighting direction, clean product/brand framing, and polished campaign-ready visual output.`,
+        tag: `${qty} COMMERCIAL ${plur(qty, 'CREW', 'CREWS')} | ${dUp} | BRAND PRODUCTION`,
+        sum: `Commercial Crew (${dCap})`,
+        qtyLabel: `${qty} x ${days}d`
+      };
+    default:
+      return {
+        title: `${g.type || 'Camera'} Coverage`,
+        desc: `Dedicated ${genLow}studio equipment coverage across ${dTxt}, coordinated to capture every key moment cleanly.`,
+        tag: `${qty} ${plur(qty, 'UNIT', 'UNITS')} | ${dUp}`,
+        sum: `${qty}x ${g.type || 'Unit'} (${dCap})`,
+        qtyLabel: `${qty} x ${days}d`
+      };
+  }
+}
+
+const ADDON_COPY = {
+  highlight: {
+    title: 'Final Event Highlights Film',
+    desc: 'One professionally edited cinematic highlights film weaving together the finest emotions, music, and signature moments from your coverage.',
+    tag: '1 FINAL EVENT HIGHLIGHTS FILM | 4K MASTER',
+    sum: '1 Final Highlights Film'
+  },
+  fullEdit: {
+    title: 'Full Event 4K Video Edit',
+    desc: 'Complete chronological full-length 4K video edit covering ceremonies, speeches, and key moments with clean audio balancing and color grading.',
+    tag: 'FULL-LENGTH 4K FEATURE EDIT | COLOR GRADED',
+    sum: 'Full Event 4K Video Edit'
+  },
+  socialReels: {
+    title: 'Social Media Reels & Teasers',
+    desc: 'Engaging vertical teaser reels crafted specifically for Instagram, TikTok, and WhatsApp sharing with modern pacing and music sync.',
+    tag: 'VERTICAL SOCIAL TEASERS & REELS | HD READY',
+    sum: 'Social Media Reels Pack'
+  },
+  sameDayEdit: {
+    title: 'Same-Day Edit (SDE)',
+    desc: 'Express on-site editing of key event highlights ready for same-evening screening or immediate social sharing.',
+    tag: 'ON-SITE SAME-DAY EDIT | EXPRESS DELIVERY',
+    sum: 'Same-Day Edit (SDE)'
+  },
+  cloudGallery: {
+    title: 'Online Cloud Photo Gallery',
+    desc: 'Private, high-speed online gallery link so you and your guests or team can easily view, select, and download full-resolution edited photos.',
+    tag: 'ONLINE HD PHOTO GALLERY | EASY DOWNLOAD',
+    sum: 'Online Cloud Photo Gallery'
+  },
+  rawFootage: {
+    title: 'Complete Unedited Raw Archive',
+    desc: 'Full transfer of original unedited camera photo and video files in native resolution upon final balance settlement.',
+    tag: '100% RAW PHOTO & VIDEO ARCHIVE',
+    sum: 'Complete Raw Footage Archive'
+  },
+  frames: {
+    title: 'Framed Portraits Package',
+    desc: 'Museum-grade portrait enlargements finished in ready-to-hang luxury frames crafted for display.',
+    tag: 'READY-TO-HANG FRAMED PRINTS',
+    sum: 'Framed Prints Package'
+  },
+  commercialShoot: {
+    title: 'Commercial Licensing & Creative Direction',
+    desc: 'Complete commercial usage rights, moodboard planning, lighting direction, and brand-consistent color finishing for campaigns and ads.',
+    tag: 'COMMERCIAL USAGE RIGHTS | CREATIVE DIRECTION',
+    sum: 'Commercial Usage & Direction'
+  }
 };
 
 export function rawLineItems(q) {
@@ -159,56 +287,83 @@ export function rawLineItems(q) {
     const qty = Math.max(1, Number(g.qty) || 1);
     const days = Math.max(1, Number(g.days) || 1);
     const unit = Math.max(0, Number(g.unitPrice) || 0);
-    const amt = qty * days * unit;
+    const copy = buildGearCopy(g);
     items.push({
-      title: gearLabel(g),
-      meta: `${qty} ${qty > 1 ? 'Units' : 'Unit'} x ${days} ${days > 1 ? 'Days' : 'Day'}`,
-      qtyLabel: `${qty} x ${days}d`,
-      baseAmt: amt
+      title: copy.title,
+      desc: copy.desc,
+      tag: copy.tag,
+      sum: copy.sum,
+      meta: `${qty} ${plur(qty, 'Unit', 'Units')} x ${days} ${plur(days, 'Day', 'Days')}`,
+      qtyLabel: copy.qtyLabel,
+      baseAmt: qty * days * unit
     });
   });
+
   if (q.usb && q.usb.on) {
     const qty = Math.max(1, Number(q.usb.qty) || 1);
     const amt = qty * Math.max(0, Number(q.usb.unitPrice) || 0);
+    const lbl = q.usb.label || 'Custom Wooden/Crystal USB Drive';
     items.push({
-      title: q.usb.label || 'Custom USB Flash Drive',
-      meta: 'High-Speed USB Storage with Edited Media',
+      title: 'Custom USB Presentation Delivery',
+      desc: `All finalized color-graded photographs and edited 4K films safely delivered on ${qty} ${lbl} in a protective presentation box.`,
+      tag: `${qty} ${plur(qty, 'CUSTOM USB DRIVE', 'CUSTOM USB DRIVES')} | COMPLETE DIGITAL ARCHIVE`,
+      sum: `${qty} Custom USB ${plur(qty, 'Drive', 'Drives')}`,
+      meta: lbl,
       qtyLabel: `${qty} Pc`,
       baseAmt: amt
     });
   }
+
   if (q.album && q.album.on) {
     const qty = Math.max(1, Number(q.album.qty) || 1);
-    const kind = q.album.type === 'simple' ? 'Simple Photo Album' : 'Fancy Luxury Photo Album';
-    const sheets = Number(q.album.sheets) || 0;
+    const sheets = Number(q.album.sheets) || 40;
+    const isSimple = q.album.type === 'simple';
     const amt = qty * Math.max(0, Number(q.album.unitPrice) || 0);
     items.push({
-      title: kind,
-      meta: sheets ? `${sheets} Sheets (${sheets * 2} Pages) · Premium Print & Binding` : 'Premium Print & Binding',
-      qtyLabel: `${qty} ${qty > 1 ? 'Albums' : 'Album'}`,
+      title: isSimple ? 'Classic Hardcover Photo Album' : 'Signature Luxury Photobook Album',
+      desc: `Custom curated & designed ${sheets}-sheet (${sheets * 2}-page) ${isSimple ? 'classic lay-flat' : 'luxury velvet/metallic acrylic'} photo album printed on archival-grade paper with durable binding.`,
+      tag: `${qty} ${isSimple ? 'CLASSIC' : 'FANCY LUXURY'} ${plur(qty, 'ALBUM', 'ALBUMS')} | ${sheets} SHEETS (${sheets * 2} PAGES)`,
+      sum: `${qty} ${isSimple ? 'Classic' : 'Fancy Luxury'} ${plur(qty, 'Album', 'Albums')} (${sheets} Sheets)`,
+      meta: `${sheets} Sheets (${sheets * 2} Pages)`,
+      qtyLabel: `${qty} ${plur(qty, 'Album', 'Albums')}`,
       baseAmt: amt
     });
   }
+
   (q.addons || []).filter(a => a.on).forEach(a => {
     const qty = Math.max(1, Number(a.qty) || 1);
     const amt = qty * Math.max(0, Number(a.unitPrice) || 0);
-    items.push({
+    const c = ADDON_COPY[a.key] || {
       title: a.label,
-      meta: 'Deliverable / Production Add-on',
+      desc: 'Professionally produced studio deliverable edited, color-graded, and quality-checked before final handover.',
+      tag: `${String(a.label || '').toUpperCase()} | INCLUDED`,
+      sum: a.label
+    };
+    items.push({
+      title: c.title,
+      desc: c.desc,
+      tag: c.tag,
+      sum: c.sum,
+      meta: 'Included Deliverable',
       qtyLabel: `${qty}`,
       baseAmt: amt
     });
   });
+
   (q.customItems || []).filter(c => c.label && (Number(c.unitPrice) || 0) >= 0).forEach(c => {
     const qty = Math.max(1, Number(c.qty) || 1);
     const amt = qty * Math.max(0, Number(c.unitPrice) || 0);
     items.push({
       title: c.label,
-      meta: c.meta || 'Custom Package Item',
+      desc: c.meta || 'Tailored studio deliverable included as part of your complete event coverage package.',
+      tag: `${String(c.label).toUpperCase()} | ${qty} ${plur(qty, 'UNIT', 'UNITS')}`,
+      sum: qty > 1 ? `${qty}x ${c.label}` : c.label,
+      meta: c.meta || 'Custom Package Deliverable',
       qtyLabel: `${qty}`,
       baseAmt: amt
     });
   });
+
   return items;
 }
 
@@ -221,7 +376,7 @@ export function calcQuoteTotals(q, cfg) {
   const discount = Math.max(0, Number(q.discount) || 0);
   const netClient = Math.max(0, grossClient - discount);
 
-  /* Bake hidden commission proportionally across line items so client PDF math adds up cleanly with zero mention of commission */
+  /* Bake hidden commission proportionally across line items; never shown to client unless showItemPrices is explicitly enabled */
   const items = raw.map(it => ({ ...it, clientAmt: it.baseAmt }));
   if (commAmt > 0 && items.length) {
     if (baseTotal > 0) {
@@ -291,7 +446,7 @@ export function rQuote(ctx) {
         ${cfg.logo ? `<img class="qt-logo-sm" src="${esc(cfg.logo)}" alt="Logo">` : `<div class="avatar sm">${esc((cfg.studioName || 'S').charAt(0).toUpperCase())}</div>`}
         <div>
           <b>${esc(cfg.studioName || 'Set Studio Branding')}</b>
-          <small>${cfg.templateMode === 'custom' && cfg.templateImg ? 'Custom Template Picture Active' : `Template: ${cfg.templateTheme.toUpperCase()}`} · Hidden Comm: ${cfg.commVal ? (cfg.commType === 'pct' ? cfg.commVal + '%' : rs(cfg.commVal)) : 'None'}</small>
+          <small>${cfg.templateMode === 'custom' && cfg.templateImg ? 'Custom Picture Active' : `Style: ${cfg.templateTheme.toUpperCase()}`} · Comm: ${cfg.commVal ? (cfg.commType === 'pct' ? cfg.commVal + '%' : rs(cfg.commVal)) : 'None'} · ${cfg.showItemPrices ? 'Item Prices ON' : 'Single Package Price'}</small>
         </div>
       </div>
       <button class="btn-s tonal" data-qact="settings">Configure</button>
@@ -315,14 +470,14 @@ export function rQuote(ctx) {
             <div class="t">${esc(it.clientName || 'Unnamed Client')} <span class="muted" style="font-weight:500">· ${esc(it.quoteNo || '')}</span></div>
             <span class="chip ${it.category === 'commercial' ? 'pri' : 'ok'}">${it.category === 'commercial' ? 'Commercial' : 'Wedding'}</span>
           </div>
-          <div class="muted" style="font-size:12.5px;margin-top:3px">${esc(it.eventTitle || 'Photography & Video Coverage')} · ${it.days || 1} ${(it.days || 1) > 1 ? 'Days' : 'Day'}${it.eventDate ? ' · ' + esc(it.eventDate) : ''}</div>
+          <div class="muted" style="font-size:12.5px;margin-top:3px">${esc(it.eventTitle || 'Event Coverage')} · ${it.days || 1} ${(it.days || 1) > 1 ? 'Days' : 'Day'}${it.eventDate ? ' · ' + esc(it.eventDate) : ''}</div>
           <div class="chips" style="margin-top:7px">
             <span class="chip">${esc(gearTxt)}</span>
             ${extras ? `<span class="chip">${esc(extras)}</span>` : ''}
             ${tot.commAmt > 0 ? `<span class="chip warn">Private Comm: ${rs(tot.commAmt)}</span>` : ''}
           </div>
           <div class="qt-tot-row">
-            <span>Client Package Total</span>
+            <span>Total Package Quotation</span>
             <b>${rs(tot.netClient)}</b>
           </div>
           <div class="acts" style="margin-top:8px">
@@ -334,7 +489,7 @@ export function rQuote(ctx) {
         </div>`;
       }).join('') : `<div class="empty" style="padding:36px 16px">
         <div style="font-weight:700;font-size:15px;margin-bottom:6px">No Quotations Yet</div>
-        <div class="muted" style="margin-bottom:14px">Build professional English wedding &amp; commercial quotations with your studio logo, fixed prices, and hidden commission.</div>
+        <div class="muted" style="margin-bottom:14px">Create client-ready English wedding &amp; commercial quotations with detailed scope of work, studio logo, and single package pricing.</div>
         <button class="btn" style="max-width:240px;margin:0 auto" data-qact="new">+ Create Quotation</button>
       </div>`}
     </div>`;
@@ -377,7 +532,7 @@ function customRowsHtml(q) {
   const list = q.customItems || [];
   if (!list.length) return '';
   return list.map((c, i) => `<div class="qt-cust-row">
-    <input type="text" placeholder="Custom item title" data-qcust="${i}|label" value="${esc(c.label || '')}">
+    <input type="text" placeholder="Custom deliverable title" data-qcust="${i}|label" value="${esc(c.label || '')}">
     <input type="number" min="1" style="width:62px" placeholder="Qty" data-qcust="${i}|qty" value="${c.qty || 1}">
     <input type="number" min="0" style="width:96px" placeholder="Price" data-qcust="${i}|unitPrice" value="${c.unitPrice || 0}">
     <button type="button" class="icon-btn x" data-qact="rmcust" data-i="${i}" aria-label="Remove">${ic('close')}</button>
@@ -392,10 +547,10 @@ export function refreshQuoteBuilderTotals(ctx) {
   if (box) {
     box.innerHTML = `
       <div class="drow"><span>Base Equipment &amp; Deliverables</span><b>${rs(tot.baseTotal)}</b></div>
-      <div class="drow"><span>My Commission (Hidden from PDF)</span><b style="color:var(--warn)">${rs(tot.commAmt)}</b></div>
+      <div class="drow"><span>My Commission (Hidden from Client PDF)</span><b style="color:var(--warn)">${rs(tot.commAmt)}</b></div>
       ${tot.discount > 0 ? `<div class="drow"><span>Discount</span><b style="color:var(--bad)">-${rs(tot.discount)}</b></div>` : ''}
       <div class="drow" style="border-top:1px solid var(--line);padding-top:8px;margin-top:4px">
-        <b>Client Package Total</b>
+        <b>Total Package Quotation (Client View)</b>
         <b style="color:var(--primary);font-size:16px">${rs(tot.netClient)}</b>
       </div>`;
   }
@@ -420,7 +575,7 @@ export function showQuoteForm(existing, ctx, openSheetFn, closeBtnHtml) {
       </div>
 
       <div class="sec"><span>Client &amp; Event Details</span></div>
-      <label class="f"><span>Client Name</span><input id="qfClient" value="${esc(q.clientName || '')}" placeholder="e.g. Mr. Usman / ABC Brand"></label>
+      <label class="f"><span>Client Name</span><input id="qfClient" value="${esc(q.clientName || '')}" placeholder="e.g. Mr. Usman / Fasana Expo"></label>
       <div class="two">
         <label class="f"><span>Client Phone</span><input id="qfPhone" type="tel" value="${esc(q.clientPhone || '')}" placeholder="03xx xxxxxxx"></label>
         <label class="f"><span>Event Days</span>
@@ -431,10 +586,14 @@ export function showQuoteForm(existing, ctx, openSheetFn, closeBtnHtml) {
           </div>
         </label>
       </div>
-      <label class="f"><span>Event / Project Title</span><input id="qfTitle" value="${esc(q.eventTitle || '')}" placeholder="${cat === 'commercial' ? 'e.g. Product Launch Shoot' : 'e.g. Mehndi, Barat & Walima Coverage'}"></label>
+      <label class="f"><span>Event / Project Title</span><input id="qfTitle" value="${esc(q.eventTitle || '')}" placeholder="${cat === 'commercial' ? 'e.g. 4-Day Expo Brand Coverage' : 'e.g. Mehndi, Barat & Walima Coverage'}"></label>
+      <div class="two">
+        <label class="f"><span>Package Subtitle (Optional)</span><input id="qfSub" value="${esc(q.pkgSubtitle || '')}" placeholder="Auto: e.g. 2-Day Event Package"></label>
+        <label class="f"><span>Daily Coverage Hours (Optional)</span><input id="qfHours" value="${esc(q.dailyHours || '')}" placeholder="e.g. Full Event / 6 Hours per day"></label>
+      </div>
       <div class="two">
         <label class="f"><span>Event Date</span><input id="qfDate" type="date" value="${esc(q.eventDate || '')}"></label>
-        <label class="f"><span>Venue / City</span><input id="qfVenue" value="${esc(q.venue || '')}" placeholder="Hall, Studio or City"></label>
+        <label class="f"><span>Venue / City</span><input id="qfVenue" value="${esc(q.venue || '')}" placeholder="Hall, Expo Centre or City"></label>
       </div>
 
       <div class="sec"><span>Cameras, Drone &amp; Crew</span><button type="button" class="btn-s fill" data-qact="addgear">+ Add Camera / Gear</button></div>
@@ -475,15 +634,15 @@ export function showQuoteForm(existing, ctx, openSheetFn, closeBtnHtml) {
         </div>`).join('')}
       </div>
 
-      <div class="sec"><span>Custom Line Items</span><button type="button" class="btn-s tonal" data-qact="addcust">+ Add Custom</button></div>
+      <div class="sec"><span>Custom Deliverables</span><button type="button" class="btn-s tonal" data-qact="addcust">+ Add Custom</button></div>
       <div id="qtCustBox">${customRowsHtml(q)}</div>
 
-      <div class="sec"><span>Discount &amp; Notes</span></div>
+      <div class="sec"><span>Discount &amp; Client Note</span></div>
       <div class="two">
-        <label class="f"><span>Discount (Rs)</span><input id="qfDisc" type="number" min="0" value="${q.discount || 0}"></label>
+        <label class="f"><span>Courtesy Discount (Rs)</span><input id="qfDisc" type="number" min="0" value="${q.discount || 0}"></label>
         <label class="f"><span>Quote Number</span><input id="qfNo" value="${esc(q.quoteNo || '')}"></label>
       </div>
-      <label class="f"><span>Additional Package Notes</span><textarea id="qfNotes" rows="2" placeholder="Optional note for client...">${esc(q.notes || '')}</textarea></label>
+      <label class="f"><span>Package Note (Printed Below Total)</span><textarea id="qfNotes" rows="2" placeholder="Optional: timings coordination, travel or special instructions...">${esc(q.notes || '')}</textarea></label>
 
       <div class="sec"><span>Private Calculation (Hidden from Client PDF)</span></div>
       <div class="dcard" id="qtPrivateBox"></div>
@@ -545,7 +704,7 @@ export function openAddGearModal(ctx) {
         </div>
       </div>
       <div class="drow" style="margin-top:12px;padding-top:8px;border-top:1px solid var(--line)">
-        <span class="muted">Unit: ${rs(unit)}/day</span>
+        <span class="muted">Internal Unit: ${rs(unit)}/day</span>
         <b style="color:var(--primary)">${rs(tot)}</b>
       </div>
       <div class="dlg-b" style="margin-top:10px">
@@ -599,7 +758,7 @@ export function showQuoteSettings(ctx, openSheetFn, closeBtnHtml) {
         <input type="file" id="qsLogoFile" accept="image/*" class="hidden">
       </div>
       ${fld('qsName', 'Studio Name', cfg.studioName, 'placeholder="e.g. JK Photographers"')}
-      ${fld('qsTag', 'Tagline', cfg.tagline, 'placeholder="e.g. Wedding & Commercial Studio"')}
+      ${fld('qsTag', 'Footer Tagline (Italic)', cfg.tagline, 'placeholder="Capturing the moments that make your event memorable."')}
       ${fld('qsAddr', 'Studio Address', cfg.address, 'placeholder="Shop/Office address, City"')}
       <div class="two">
         ${fld('qsPhone', 'Contact Number', cfg.phone, 'type="tel" placeholder="03xx xxxxxxx"')}
@@ -613,19 +772,20 @@ export function showQuoteSettings(ctx, openSheetFn, closeBtnHtml) {
 
       <div class="sec"><span>Template &amp; Custom Letterhead Picture</span></div>
       <div class="seg" id="qsTplMode" style="margin-top:0">
-        <button type="button" data-qtplm="builtin" class="${cfg.templateMode !== 'custom' ? 'on' : ''}">Built-in Luxury</button>
+        <button type="button" data-qtplm="builtin" class="${cfg.templateMode !== 'custom' ? 'on' : ''}">Built-in Editorial</button>
         <button type="button" data-qtplm="custom" class="${cfg.templateMode === 'custom' ? 'on' : ''}">Custom Picture</button>
       </div>
       <div id="qsBuiltinBox" class="${cfg.templateMode === 'custom' ? 'hidden' : ''}" style="margin-top:8px">
-        <div class="seg" style="margin-top:0">
-          <button type="button" data-qtplt="emerald" class="${cfg.templateTheme === 'emerald' ? 'on' : ''}">Emerald Gold</button>
-          <button type="button" data-qtplt="obsidian" class="${cfg.templateTheme === 'obsidian' ? 'on' : ''}">Obsidian Gold</button>
-          <button type="button" data-qtplt="ivory" class="${cfg.templateTheme === 'ivory' ? 'on' : ''}">Ivory Teal</button>
+        <div class="qt-type-grid">
+          <button type="button" data-qtplt="maroon" class="qt-pill ${cfg.templateTheme === 'maroon' ? 'on' : ''}">Royal Maroon</button>
+          <button type="button" data-qtplt="emerald" class="qt-pill ${cfg.templateTheme === 'emerald' ? 'on' : ''}">Emerald Gold</button>
+          <button type="button" data-qtplt="obsidian" class="qt-pill ${cfg.templateTheme === 'obsidian' ? 'on' : ''}">Obsidian Gold</button>
+          <button type="button" data-qtplt="ivory" class="qt-pill ${cfg.templateTheme === 'ivory' ? 'on' : ''}">Ivory Teal</button>
         </div>
       </div>
       <div id="qsCustomBox" class="${cfg.templateMode === 'custom' ? '' : 'hidden'}" style="margin-top:8px">
         <div class="dcard">
-          ${cfg.templateImg ? `<img src="${esc(cfg.templateImg)}" class="qt-tpl-prev" alt="Template Preview">` : '<p class="hint" style="margin:0">Upload your studio letterhead / quotation template picture (A4 portrait works best). All quotation items will be written neatly on top of it.</p>'}
+          ${cfg.templateImg ? `<img src="${esc(cfg.templateImg)}" class="qt-tpl-prev" alt="Template Preview">` : '<p class="hint" style="margin:0">Upload your studio letterhead / quotation template picture (A4 portrait works best). All quotation deliverables &amp; package total will be written neatly on top of it.</p>'}
           <div class="acts" style="margin-top:10px">
             <button type="button" class="btn-s fill" data-qact="picktpl">${ic('img', 's')} ${cfg.templateImg ? 'Change Picture' : 'Upload Picture'}</button>
             ${cfg.templateImg ? `<button type="button" class="btn-s tonal bad" data-qact="clrtpl">Remove</button>` : ''}
@@ -642,9 +802,20 @@ export function showQuoteSettings(ctx, openSheetFn, closeBtnHtml) {
         </div>
       </div>
 
+      <div class="sec"><span>Client Price Display</span></div>
+      <div class="dcard">
+        <div class="row-sw">
+          <div class="tx">
+            <b>Show Individual Item Prices on PDF</b>
+            <small>Keep OFF (Recommended): shows only ONE Total Package Price so client focuses on deliverables &amp; value</small>
+          </div>
+          <label class="sw"><input type="checkbox" id="qsShowItemPrices" ${cfg.showItemPrices ? 'checked' : ''}><i></i></label>
+        </div>
+      </div>
+
       <div class="sec"><span>Hidden Commission (Private)</span></div>
       <div class="dcard">
-        <p class="hint" style="margin-top:0">Automatically baked into the client package total. Never shown or mentioned on the PDF.</p>
+        <p class="hint" style="margin-top:0">Automatically baked into the Total Package Price. Never shown or mentioned on the client PDF.</p>
         <div class="two">
           <label class="f"><span>Commission Type</span>
             <select id="qsCommType">
@@ -678,63 +849,111 @@ export function showQuoteSettings(ctx, openSheetFn, closeBtnHtml) {
         ${pf('frames', 'Photo Frames')}
       </div>
 
-      <div class="sec"><span>Terms &amp; Conditions (Printed on PDF)</span></div>
+      <div class="sec"><span>Terms &amp; Conditions (Optional on PDF)</span></div>
       <label class="f"><textarea id="qsTerms" rows="4">${esc(cfg.terms)}</textarea></label>
 
       <button type="button" class="btn" data-qact="saveset" style="margin-top:12px">Save Quotation Settings</button>
     </div>`, 'full');
 }
 
+/* ================= Editorial Package Helpers ================= */
+const n0 = v => Math.round(Number(v) || 0).toLocaleString('en-US');
+
+function packageSubtitle(q) {
+  if (q.pkgSubtitle && q.pkgSubtitle.trim()) return q.pkgSubtitle.trim();
+  const d = Math.max(1, Number(q.days) || 1);
+  if (q.eventTitle && q.eventTitle.trim()) return `${d}-Day ${q.eventTitle.trim()} Package`;
+  return q.category === 'commercial' ? `${d}-Day Commercial Event Coverage Package` : `${d}-Day Event Coverage Package`;
+}
+
+function defaultClientNote(q) {
+  if (q.notes && q.notes.trim()) return q.notes.trim();
+  const hasDrone = (q.gear || []).some(g => g.type === 'drone');
+  return 'Note: Coverage timings and sequence will be finalized in coordination with the client.' +
+    (hasDrone ? ' Drone coverage is subject to venue permissions, weather, and suitable flying conditions.' : '');
+}
+
 /* ================= Visual Preview Sheet & PDF Export ================= */
 export function showQuotePreview(q, ctx, openSheetFn, closeBtnHtml) {
   const cfg = getQuoteCfg(ctx.me);
   const tot = calcQuoteTotals(q, cfg);
-  const studio = cfg.studioName || (ctx.me && ctx.me.studio) || 'Studio';
+  const studio = (cfg.studioName || (ctx.me && ctx.me.studio) || 'Studio').trim();
+  const d = Math.max(1, Number(q.days) || 1);
+  const subTitle = packageSubtitle(q);
+  const hoursTxt = (q.dailyHours && q.dailyHours.trim()) || 'Full Event Coverage';
+  const venueTxt = (q.venue && q.venue.trim()) || 'To be finalized with client';
+  const dateTxt = q.eventDate ? fmtDate(q.eventDate) : 'Date Flexible';
   const socials = [
+    cfg.phone || '',
     cfg.facebook ? `FB: ${cfg.facebook}` : '',
     cfg.instagram ? `IG: ${cfg.instagram}` : '',
     cfg.tiktok ? `TikTok: ${cfg.tiktok}` : ''
   ].filter(Boolean).join(' · ');
+  const sumItems = tot.items.map(it => it.sum || it.title);
+  if (!sumItems.some(s => /event coverage/i.test(s))) sumItems.push(`${d} ${plur(d, 'Day', 'Days')} Event Coverage`);
+  const thCls = cfg.templateMode === 'custom' && cfg.templateImg ? `has-bg th-${cfg.templateTheme}` : `th-${cfg.templateTheme}`;
 
   openSheetFn(`<div class="sh-head">${closeBtnHtml}<div class="sh-title">Quotation Preview · ${esc(q.quoteNo)}</div></div>
     <div class="sh-body">
       ${tot.commAmt > 0 ? `<div class="note" style="margin-top:0">Private Check: Base ${rs(tot.baseTotal)} + Hidden Commission ${rs(tot.commAmt)} = Client Total ${rs(tot.netClient)}</div>` : ''}
-      <div class="qt-paper ${cfg.templateMode === 'custom' && cfg.templateImg ? 'has-bg' : 'th-' + cfg.templateTheme}" ${cfg.templateMode === 'custom' && cfg.templateImg ? `style="background-image:url('${esc(cfg.templateImg)}')"` : ''}>
-        <div class="qt-paper-in">
-          <div class="qt-p-head">
-            <div class="qt-p-brand">
-              ${cfg.logo ? `<img src="${esc(cfg.logo)}" class="qt-p-logo" alt="Logo">` : ''}
+      <div class="qt-paper ${thCls}" ${cfg.templateMode === 'custom' && cfg.templateImg ? `style="background-image:url('${esc(cfg.templateImg)}')"` : ''}>
+        <div class="qt-paper-in qt-ed">
+          <div class="qt-ed-top">
+            <div class="qt-ed-brand">
+              ${cfg.logo ? `<img src="${esc(cfg.logo)}" class="qt-ed-logo" alt="Logo">` : ''}
               <div>
-                <h3>${esc(studio)}</h3>
-                ${cfg.tagline ? `<small>${esc(cfg.tagline)}</small>` : ''}
-                ${cfg.address ? `<div class="qt-p-meta">${esc(cfg.address)}</div>` : ''}
-                ${cfg.phone || cfg.email ? `<div class="qt-p-meta">${[cfg.phone, cfg.email].filter(Boolean).map(esc).join(' · ')}</div>` : ''}
-                ${socials ? `<div class="qt-p-meta">${esc(socials)}</div>` : ''}
+                <div class="qt-ed-studio">${esc(studio.toUpperCase())}</div>
+                ${socials ? `<div class="qt-ed-soc">${esc(socials)}</div>` : ''}
               </div>
             </div>
-            <div class="qt-p-badge">
-              <b>QUOTATION</b>
-              <span>${esc(q.quoteNo)}</span>
+            <div class="qt-ed-ref">
+              <b>${esc(q.quoteNo || 'QT-001')}</b>
               <small>${esc(fmtDate(today()))}</small>
             </div>
           </div>
-          <div class="qt-p-client">
+
+          <h2 class="qt-ed-title">${q.category === 'commercial' ? 'Commercial Coverage' : 'Event Coverage'}<br>Quotation</h2>
+          <div class="qt-ed-sub">${esc(subTitle)}</div>
+
+          <div class="qt-ed-grid">
             <div><small>PREPARED FOR</small><b>${esc(q.clientName || 'Valued Client')}</b>${q.clientPhone ? `<span>${esc(q.clientPhone)}</span>` : ''}</div>
-            <div><small>${q.category === 'commercial' ? 'COMMERCIAL PROJECT' : 'EVENT COVERAGE'}</small><b>${esc(q.eventTitle || 'Photography & Videography')}</b><span>${q.eventDate ? esc(fmtDate(q.eventDate)) : ''}${q.days ? ` · ${q.days} ${q.days > 1 ? 'Days' : 'Day'}` : ''}${q.venue ? ` · ${esc(q.venue)}` : ''}</span></div>
+            <div><small>EVENT DURATION</small><b>${d} ${d > 1 ? 'consecutive days' : 'day'}</b><span>${esc(dateTxt)}</span></div>
+            <div><small>EVENT VENUE</small><b>${esc(venueTxt)}</b></div>
+            <div><small>COVERAGE SCHEDULE</small><b>${esc(hoursTxt)}</b>${q.eventTitle ? `<span>${esc(q.eventTitle)}</span>` : ''}</div>
           </div>
-          <div class="qt-p-tbl">
-            <div class="qt-p-th"><span>Item &amp; Description</span><span>Qty</span><span>Amount</span></div>
-            ${tot.items.map(it => `<div class="qt-p-tr">
-              <div><b>${esc(it.title)}</b>${it.meta ? `<small>${esc(it.meta)}</small>` : ''}</div>
-              <span>${esc(it.qtyLabel)}</span>
-              <b>${rs(it.clientAmt)}</b>
+
+          <div class="qt-ed-sec">SCOPE OF WORK &amp; DELIVERABLES</div>
+          <div class="qt-ed-list">
+            ${tot.items.map((it, idx) => `<div class="qt-ed-card">
+              <div class="qt-ed-num">${String(idx + 1).padStart(2, '0')}</div>
+              <div class="qt-ed-body">
+                <div class="qt-ed-ctop">
+                  <b>${esc(it.title)}</b>
+                  ${cfg.showItemPrices ? `<span class="qt-ed-iprice">PKR ${n0(it.clientAmt)}</span>` : ''}
+                </div>
+                <p>${esc(it.desc)}</p>
+                <div class="qt-ed-tag">${esc(it.tag)}</div>
+              </div>
             </div>`).join('')}
           </div>
-          <div class="qt-p-sum">
-            ${tot.discount > 0 ? `<div><span>Subtotal</span><span>${rs(tot.grossClient)}</span></div><div><span>Special Discount</span><span>-${rs(tot.discount)}</span></div>` : ''}
-            <div class="qt-p-grand"><span>TOTAL PACKAGE</span><b>${rs(tot.netClient)}</b></div>
+
+          <div class="qt-ed-sec">PACKAGE SUMMARY</div>
+          <div class="qt-ed-sumgrid">
+            ${sumItems.map(s => `<div>${esc(s)}</div>`).join('')}
           </div>
-          ${q.notes ? `<div class="qt-p-notes"><b>Note:</b> ${esc(q.notes)}</div>` : ''}
+
+          ${tot.discount > 0 ? `<div class="qt-ed-disc"><span>Standard Package Value: PKR ${n0(tot.grossClient)}</span><b>Courtesy Discount: -PKR ${n0(tot.discount)}</b></div>` : ''}
+          <div class="qt-ed-total">
+            <span>TOTAL PACKAGE QUOTATION</span>
+            <b>PKR ${n0(tot.netClient)}</b>
+          </div>
+
+          <div class="qt-ed-note">${esc(defaultClientNote(q))}</div>
+          ${cfg.tagline ? `<div class="qt-ed-tagline">${esc(cfg.tagline)}</div>` : ''}
+          <div class="qt-ed-foot">
+            <span>${esc(studio.toUpperCase())} | ${q.category === 'commercial' ? 'COMMERCIAL COVERAGE' : 'EVENT COVERAGE'}</span>
+            <span>${esc(cfg.phone || cfg.instagram || 'QUOTATION')}</span>
+          </div>
         </div>
       </div>
 
@@ -746,204 +965,203 @@ export function showQuotePreview(q, ctx, openSheetFn, closeBtnHtml) {
     </div>`, 'full');
 }
 
-/* ================= Luxury & Custom Picture PDF Builder ================= */
+/* ================= Editorial & Custom Picture PDF Builder ================= */
 const THEMES_PDF = {
-  emerald: { head: [11, 79, 71], accent: [201, 154, 46], soft: [240, 247, 245], sub: [205, 235, 230] },
-  obsidian: { head: [20, 24, 31], accent: [212, 168, 67], soft: [245, 246, 248], sub: [205, 210, 218] },
-  ivory: { head: [15, 118, 110], accent: [15, 118, 110], soft: [244, 248, 247], sub: [215, 240, 236] }
+  maroon: { primary: [110, 28, 30], accent: [176, 150, 108], soft: [246, 242, 234], softLine: [222, 214, 198] },
+  emerald: { primary: [11, 79, 71], accent: [194, 152, 52], soft: [241, 247, 245], softLine: [204, 224, 218] },
+  obsidian: { primary: [24, 28, 36], accent: [196, 158, 64], soft: [244, 245, 247], softLine: [214, 218, 224] },
+  ivory: { primary: [15, 118, 110], accent: [130, 168, 164], soft: [242, 248, 247], softLine: [205, 224, 222] }
 };
-const n0 = v => Math.round(Number(v) || 0).toLocaleString('en-US');
 
 export async function buildQuotePdf(q, cfg, me) {
   const tot = calcQuoteTotals(q, cfg);
   const pdf = new Pdf(595, 842);
-  const L = 36, R = 559, W = R - L, PH = 842;
-  const INK = [26, 32, 42], MUTE = [100, 110, 124];
-  const th = THEMES_PDF[cfg.templateTheme] || THEMES_PDF.emerald;
+  const L = 44, R = 551, W = R - L, PH = 842;
+  const INK = [28, 30, 34], BODY = [72, 76, 84], MUTE = [116, 120, 128];
+  const th = THEMES_PDF[cfg.templateTheme] || THEMES_PDF.maroon;
   const useCustom = cfg.templateMode === 'custom' && !!cfg.templateImg;
-  const studio = cfg.studioName || (me && me.studio) || 'Photography Studio';
+  const studio = (cfg.studioName || (me && me.studio) || 'Photography Studio').trim();
+  const d = Math.max(1, Number(q.days) || 1);
 
   const bgPrep = useCustom ? await prepPdfImage(cfg.templateImg, 1240, 1754, '#ffffff', 0.86) : null;
-  const logoBg = useCustom ? '#ffffff' : `rgb(${th.head.join(',')})`;
-  const logoPrep = cfg.logo ? await prepPdfImage(cfg.logo, 260, 260, logoBg, 0.92) : null;
+  const logoPrep = cfg.logo ? await prepPdfImage(cfg.logo, 260, 260, '#ffffff', 0.92) : null;
 
   let y = 0, page = 1;
 
   const drawPageChrome = isFirst => {
     if (bgPrep) {
       pdf.img(bgPrep, 0, 0, 595, 842);
-      const topY = isFirst ? (cfg.customShowHeader ? 24 : Math.max(50, cfg.customTopPad || 125)) : 32;
-      pdf.box(L - 10, topY, W + 20, PH - topY - 34, [255, 255, 255], [215, 220, 226], 0.6, 0.91);
+      const topY = isFirst ? (cfg.customShowHeader ? 24 : Math.max(52, cfg.customTopPad || 125)) : 30;
+      pdf.box(L - 12, topY, W + 24, PH - topY - 30, [255, 255, 255], th.softLine, 0.6, 0.93);
       y = topY + 18;
-      if (isFirst && cfg.customShowHeader) {
-        let tx = L + 4;
-        if (logoPrep) {
-          const lh = 48, lw = Math.min(82, lh * (logoPrep.w / logoPrep.h));
-          pdf.img(logoPrep, L + 2, y - 6, lw, lh);
-          tx = L + lw + 14;
-        }
-        pdf.text(studio, tx, y + 10, { size: 17, bold: true, color: th.head });
-        if (cfg.tagline) pdf.text(cfg.tagline, tx, y + 23, { size: 8.5, color: MUTE });
-        const contact = [cfg.address, cfg.phone, cfg.email].filter(Boolean).join('  |  ');
-        if (contact) pdf.text(contact, tx, y + 35, { size: 7.5, color: MUTE });
-        const soc = [cfg.facebook && ('FB: ' + cfg.facebook), cfg.instagram && ('IG: ' + cfg.instagram), cfg.tiktok && ('TikTok: ' + cfg.tiktok)].filter(Boolean).join('  |  ');
-        if (soc) pdf.text(soc, tx, y + 45, { size: 7.5, color: th.head });
-        pdf.text('QUOTATION', R - 4, y + 10, { size: 15, bold: true, color: th.head, align: 'r' });
-        pdf.text(q.quoteNo || 'QT-001', R - 4, y + 24, { size: 9, bold: true, color: INK, align: 'r' });
-        pdf.text('Date: ' + fmtDate(today()), R - 4, y + 36, { size: 7.5, color: MUTE, align: 'r' });
-        y += 58;
-        pdf.line(L, y, R, y, th.accent, 1.2);
-        y += 14;
-      } else if (isFirst) {
-        pdf.text('QUOTATION', L + 4, y + 4, { size: 15, bold: true, color: th.head });
-        pdf.text(`${q.quoteNo || ''}  |  ${fmtDate(today())}`, R - 4, y + 4, { size: 8.5, bold: true, color: MUTE, align: 'r' });
-        y += 16;
-        pdf.line(L, y, R, y, th.accent, 1.0);
-        y += 14;
-      }
-      return;
-    }
-
-    /* Built-in Luxury Header */
-    if (isFirst) {
-      pdf.rect(0, 0, 595, 118, th.head);
-      pdf.rect(0, 118, 595, 3, th.accent);
-      let tx = L;
-      if (logoPrep) {
-        const lh = 66, lw = Math.min(96, lh * (logoPrep.w / logoPrep.h));
-        pdf.img(logoPrep, L, 24, lw, lh);
-        tx = L + lw + 16;
-      }
-      pdf.text(studio, tx, 42, { size: 19, bold: true, color: [255, 255, 255] });
-      if (cfg.tagline) pdf.text(cfg.tagline, tx, 57, { size: 9, color: th.sub });
-      if (cfg.address) pdf.text(cfg.address, tx, 72, { size: 8, color: th.sub });
-      const ce = [cfg.phone, cfg.email].filter(Boolean).join('  |  ');
-      if (ce) pdf.text(ce, tx, 85, { size: 8, color: [255, 255, 255] });
-      const soc = [cfg.facebook && ('FB: ' + cfg.facebook), cfg.instagram && ('IG: ' + cfg.instagram), cfg.tiktok && ('TikTok: ' + cfg.tiktok)].filter(Boolean).join('  |  ');
-      if (soc) pdf.text(soc, tx, 99, { size: 7.5, color: th.sub });
-
-      pdf.text('QUOTATION', R, 42, { size: 16, bold: true, color: th.accent === th.head ? [255, 255, 255] : th.accent, align: 'r' });
-      pdf.text(q.quoteNo || 'QT-001', R, 58, { size: 10, bold: true, color: [255, 255, 255], align: 'r' });
-      pdf.text(fmtDate(today()), R, 72, { size: 8, color: th.sub, align: 'r' });
-      pdf.text(q.category === 'commercial' ? 'COMMERCIAL PRODUCTION' : 'WEDDING & EVENT COVERAGE', R, 99, { size: 7.5, bold: true, color: th.sub, align: 'r' });
-      y = 142;
     } else {
-      pdf.rect(0, 0, 595, 42, th.head);
-      pdf.text(studio + ' - Quotation ' + (q.quoteNo || ''), L, 26, { size: 10, bold: true, color: [255, 255, 255] });
-      pdf.text('Page ' + page, R, 26, { size: 9, color: th.sub, align: 'r' });
-      y = 64;
+      y = isFirst ? 28 : 40;
     }
-  };
 
-  const drawTableHead = () => {
-    pdf.rect(L, y, W, 22, th.head);
-    pdf.text('ITEM & COVERAGE DETAILS', L + 8, y + 14, { size: 8, bold: true, color: [255, 255, 255] });
-    pdf.text('QTY / DURATION', 392, y + 14, { size: 8, bold: true, color: [255, 255, 255], align: 'c' });
-    pdf.text('AMOUNT (PKR)', R - 8, y + 14, { size: 8, bold: true, color: [255, 255, 255], align: 'r' });
-    y += 26;
+    if (isFirst) {
+      if (!useCustom || cfg.customShowHeader) {
+        let tx = L;
+        if (logoPrep) {
+          const lh = 32, lw = Math.min(62, lh * (logoPrep.w / logoPrep.h));
+          pdf.img(logoPrep, L, y - 4, lw, lh);
+          tx = L + lw + 10;
+        }
+        pdf.text(studio.toUpperCase(), tx, y + 7, { size: 9.5, bold: true, color: th.primary });
+        const contactParts = [cfg.phone, cfg.email, cfg.address].filter(Boolean).join('  |  ');
+        if (contactParts) pdf.text(contactParts, tx, y + 17, { size: 7.0, color: MUTE });
+        const socParts = [cfg.facebook && ('FB: ' + cfg.facebook), cfg.instagram && ('IG: ' + cfg.instagram), cfg.tiktok && ('TikTok: ' + cfg.tiktok)].filter(Boolean).join('  |  ');
+        if (socParts) pdf.text(socParts, tx, y + 26, { size: 7.0, color: th.primary });
+
+        pdf.text(q.quoteNo || 'QT-001', R, y + 7, { size: 8.5, bold: true, color: MUTE, align: 'r' });
+        pdf.text(fmtDate(today()), R, y + 17, { size: 7.2, color: MUTE, align: 'r' });
+        y += logoPrep || socParts || contactParts ? 38 : 22;
+      }
+
+      const bigTitle = q.category === 'commercial' ? 'Commercial Coverage' : 'Event Coverage';
+      pdf.text(bigTitle, L, y + 12, { size: 23.5, bold: true, serif: true, color: INK });
+      pdf.text('Quotation', L, y + 36, { size: 23.5, bold: true, serif: true, color: INK });
+      y += 49;
+      pdf.text(packageSubtitle(q), L, y, { size: 9.2, color: BODY });
+      y += 12;
+    } else {
+      pdf.text(`${studio.toUpperCase()}  |  ${q.quoteNo || 'QUOTATION'}`, L, y, { size: 8.5, bold: true, color: th.primary });
+      pdf.line(L, y + 6, R, y + 6, th.softLine, 0.7);
+      y += 20;
+    }
   };
 
   const need = h => {
-    if (y + h > PH - 68) {
+    if (y + h > PH - 48) {
       page++;
       pdf.add();
       drawPageChrome(false);
-      drawTableHead();
     }
   };
 
   drawPageChrome(true);
 
-  /* Client & Event Info Box */
-  const cBoxH = 66;
-  pdf.box(L, y, W, cBoxH, th.soft, [218, 225, 232], 0.6, useCustom ? 0.94 : 1);
-  pdf.text('PREPARED FOR', L + 10, y + 15, { size: 7.5, bold: true, color: MUTE });
-  pdf.text(q.clientName || 'Valued Client', L + 10, y + 31, { size: 12.5, bold: true, color: INK });
-  if (q.clientPhone) pdf.text('Phone: ' + q.clientPhone, L + 10, y + 46, { size: 8.5, color: MUTE });
+  /* 2x2 Warm Editorial Info Grid */
+  const rowH = 34, halfW = W / 2;
+  const infoAlpha = useCustom ? 0.92 : 1;
+  pdf.box(L, y, W, rowH * 2, th.soft, th.softLine, 0.6, infoAlpha);
+  pdf.line(L + halfW, y, L + halfW, y + rowH * 2, th.softLine, 0.6);
+  pdf.line(L, y + rowH, R, y + rowH, th.softLine, 0.6);
 
-  const mx = 285;
-  pdf.text(q.category === 'commercial' ? 'PROJECT / SHOOT' : 'EVENT DETAILS', mx, y + 15, { size: 7.5, bold: true, color: MUTE });
-  pdf.text(q.eventTitle || 'Photography & Videography Coverage', mx, y + 31, { size: 10.5, bold: true, color: INK });
-  const evMeta = [
-    q.eventDate ? fmtDate(q.eventDate) : '',
-    `${q.days || 1} ${(q.days || 1) > 1 ? 'Days' : 'Day'}`
-  ].filter(Boolean).join('  |  ');
-  pdf.text(evMeta, mx, y + 45, { size: 8.5, color: INK });
-  if (q.venue) pdf.text('Venue: ' + q.venue, mx, y + 57, { size: 8, color: MUTE });
-  y += cBoxH + 16;
+  const cell = (cx, cy, lbl, val, sub = '') => {
+    pdf.text(lbl, cx + 10, cy + 12, { size: 7.0, bold: true, color: th.primary });
+    const vLines = pdf.wrap(val, halfW - 20, 9.0, false);
+    pdf.text(vLines[0] || '', cx + 10, cy + 23, { size: 9.0, color: INK });
+    if (sub) pdf.text(sub, cx + 10, cy + 31, { size: 7.0, color: MUTE });
+  };
+  cell(L, y, 'EVENT VENUE', (q.venue && q.venue.trim()) || 'To be finalized with client');
+  cell(L + halfW, y, 'EVENT DURATION', `${d} ${d > 1 ? 'consecutive days' : 'day'}` + (q.eventDate ? `  (${fmtDate(q.eventDate)})` : ''));
+  cell(L, y + rowH, 'PREPARED FOR', q.clientName || 'Valued Client', q.clientPhone || '');
+  cell(L + halfW, y + rowH, 'COVERAGE SCHEDULE', (q.dailyHours && q.dailyHours.trim()) || q.eventTitle || 'Full Event Coverage');
+  y += rowH * 2 + 13;
 
-  /* Equipment & Deliverables Table */
-  drawTableHead();
+  /* Scope of Work & Deliverables */
+  pdf.text('SCOPE OF WORK & DELIVERABLES', L, y, { size: 8.6, bold: true, color: th.primary });
+  y += 8;
+
   if (!tot.items.length) {
-    pdf.text('Custom Package', L + 8, y + 14, { size: 9.5, color: MUTE });
-    y += 24;
+    pdf.text('Custom photography & videography package as discussed.', L, y + 12, { size: 9, color: BODY });
+    y += 22;
   } else {
     tot.items.forEach((it, idx) => {
-      const tLines = pdf.wrap(it.title, 285, 9.5, true);
-      const mLines = it.meta ? pdf.wrap(it.meta, 285, 7.5) : [];
-      const rowH = 10 + tLines.length * 11.5 + mLines.length * 9.5 + 6;
-      need(rowH);
-      if (idx % 2 === 1) pdf.rect(L, y, W, rowH, th.soft, useCustom ? 0.78 : 1);
-      let yy = y + 13;
-      tLines.forEach(ln => { pdf.text(ln, L + 8, yy, { size: 9.5, bold: true, color: INK }); yy += 11.5; });
-      mLines.forEach(ln => { pdf.text(ln, L + 8, yy - 1, { size: 7.5, color: MUTE }); yy += 9.5; });
-      pdf.text(it.qtyLabel || '-', 392, y + 14, { size: 9, color: INK, align: 'c' });
-      pdf.text('Rs ' + n0(it.clientAmt), R - 8, y + 14, { size: 9.5, bold: true, color: INK, align: 'r' });
-      pdf.line(L, y + rowH, R, y + rowH, [225, 230, 236], 0.5);
-      y += rowH;
+      const textMaxW = cfg.showItemPrices ? W - 128 : W - 62;
+      const dLines = pdf.wrap(it.desc || '', textMaxW, 8.0, false);
+      const tLines = pdf.wrap(it.tag || '', textMaxW, 6.8, true);
+      const cardH = Math.max(40, 15 + dLines.length * 9.5 + tLines.length * 8.2 + 5);
+      need(cardH + 5);
+
+      pdf.box(L, y, W, cardH, [255, 255, 255], th.softLine, 0.55, useCustom ? 0.94 : 1);
+      pdf.rect(L, y, 40, cardH, th.primary);
+      pdf.text(String(idx + 1).padStart(2, '0'), L + 20, y + cardH / 2 + 4, { size: 12, bold: true, color: [255, 255, 255], align: 'c' });
+
+      const tx = L + 50;
+      pdf.text(it.title, tx, y + 12.5, { size: 9.5, bold: true, color: INK });
+      if (cfg.showItemPrices) {
+        pdf.text('PKR ' + n0(it.clientAmt), R - 10, y + 12.5, { size: 9.2, bold: true, color: th.primary, align: 'r' });
+      }
+      let dy = y + 22.5;
+      dLines.forEach(ln => { pdf.text(ln, tx, dy, { size: 8.0, color: BODY }); dy += 9.5; });
+      dy += 1.5;
+      tLines.forEach(ln => { pdf.text(ln, tx, dy, { size: 6.8, bold: true, color: th.primary }); dy += 8.2; });
+      y += cardH + 4;
     });
   }
 
-  /* Summary & Grand Total (NO commission displayed) */
-  y += 12;
-  const sumH = tot.discount > 0 ? 68 : 34;
-  need(sumH + 90);
-  const bx = 310, bw = R - bx;
+  /* Package Summary 2-Column Highlight Grid */
+  const sumItems = tot.items.map(it => it.sum || it.title);
+  if (!sumItems.some(s => /event coverage/i.test(s))) sumItems.push(`${d} ${plur(d, 'Day', 'Days')} Event Coverage`);
+  const sumRows = Math.ceil(sumItems.length / 2);
+  const sRowH = 19;
+  const sumBoxH = sumRows * sRowH;
+
+  need(sumBoxH + 86);
+  y += 8;
+  pdf.text('PACKAGE SUMMARY', L, y, { size: 8.6, bold: true, color: th.primary });
+  y += 7;
+  pdf.box(L, y, W, sumBoxH, th.soft, th.softLine, 0.55, infoAlpha);
+  pdf.line(L + halfW, y, L + halfW, y + sumBoxH, th.softLine, 0.55);
+  for (let r = 1; r < sumRows; r++) {
+    pdf.line(L, y + r * sRowH, R, y + r * sRowH, th.softLine, 0.55);
+  }
+  sumItems.forEach((txt, i) => {
+    const colIdx = i % 2;
+    const rowIdx = Math.floor(i / 2);
+    const sx = L + colIdx * halfW + 10;
+    const sy = y + rowIdx * sRowH + 12.5;
+    const clipped = pdf.wrap(txt, halfW - 18, 8.1, true)[0] || txt;
+    pdf.text(clipped, sx, sy, { size: 8.1, bold: true, color: INK });
+  });
+  y += sumBoxH + 10;
+
+  /* Single Total Package Quotation Box (No Commission Mentioned) */
   if (tot.discount > 0) {
-    pdf.box(bx, y, bw, 36, th.soft, [220, 226, 232], 0.6, useCustom ? 0.94 : 1);
-    pdf.text('Package Subtotal', bx + 10, y + 14, { size: 8.5, color: MUTE });
-    pdf.text('Rs ' + n0(tot.grossClient), R - 10, y + 14, { size: 9, bold: true, color: INK, align: 'r' });
-    pdf.text('Special Discount', bx + 10, y + 28, { size: 8.5, color: [190, 24, 54] });
-    pdf.text('-Rs ' + n0(tot.discount), R - 10, y + 28, { size: 9, bold: true, color: [190, 24, 54], align: 'r' });
-    y += 40;
+    pdf.text(`Package Value: PKR ${n0(tot.grossClient)}   |   Courtesy Discount Applied: -PKR ${n0(tot.discount)}`, R, y + 6, { size: 7.8, bold: true, color: th.primary, align: 'r' });
+    y += 12;
   }
-  pdf.rect(bx, y, bw, 32, th.head);
-  pdf.text('TOTAL PACKAGE', bx + 10, y + 20, { size: 9.5, bold: true, color: [255, 255, 255] });
-  pdf.text('Rs ' + n0(tot.netClient), R - 10, y + 20, { size: 13, bold: true, color: [255, 255, 255], align: 'r' });
-  y += 46;
+  pdf.box(L, y, W, 34, th.soft, th.accent, 1.1, infoAlpha);
+  pdf.text('TOTAL PACKAGE QUOTATION', L + 14, y + 20.5, { size: 9.0, bold: true, color: BODY });
+  pdf.text('PKR ' + n0(tot.netClient), R - 14, y + 21.5, { size: 17, bold: true, color: INK, align: 'r' });
+  y += 45;
 
-  /* Notes & Terms */
-  if (q.notes) {
-    const nLines = pdf.wrap('Note: ' + q.notes, W - 16, 8.5);
-    need(nLines.length * 11 + 16);
-    pdf.box(L, y, W, nLines.length * 11 + 12, th.soft, [220, 226, 232], 0.5, useCustom ? 0.94 : 1);
-    let ny = y + 14;
-    nLines.forEach(ln => { pdf.text(ln, L + 8, ny, { size: 8.5, color: INK }); ny += 11; });
-    y += nLines.length * 11 + 22;
-  }
+  /* Note */
+  const noteLines = pdf.wrap(defaultClientNote(q), W, 7.6, false);
+  need(noteLines.length * 10 + 26);
+  noteLines.forEach(ln => { pdf.text(ln, L, y, { size: 7.6, color: MUTE }); y += 10; });
 
+  /* Optional Terms (Compact) */
   const termLines = String(cfg.terms || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
   if (termLines.length) {
-    need(termLines.length * 11 + 28);
-    pdf.text('TERMS & CONDITIONS', L, y, { size: 8.5, bold: true, color: th.head });
-    y += 5;
-    pdf.line(L, y, R, y, th.accent, 0.7);
-    y += 12;
+    need(termLines.length * 9.5 + 24);
+    y += 6;
+    pdf.text('TERMS & CONDITIONS', L, y, { size: 7.5, bold: true, color: th.primary });
+    y += 10;
     termLines.forEach(ln => {
-      const wLines = pdf.wrap('- ' + ln, W - 8, 7.8);
-      wLines.forEach(wl => { pdf.text(wl, L + 4, y, { size: 7.8, color: MUTE }); y += 10.5; });
+      const wLines = pdf.wrap('- ' + ln, W - 4, 7.2);
+      wLines.forEach(wl => { need(12); pdf.text(wl, L + 2, y, { size: 7.2, color: MUTE }); y += 9.5; });
     });
   }
 
-  /* Footer on all pages */
+  /* Centered Italic Studio Tagline */
+  if (cfg.tagline && cfg.tagline.trim()) {
+    need(26);
+    y += 12;
+    pdf.text(cfg.tagline.trim(), L + W / 2, y, { size: 10.5, italic: true, serif: true, color: th.primary, align: 'c' });
+  }
+
+  /* Clean Bottom Footer on All Pages */
   const totalPages = page;
   pdf.pages.forEach((ops, idx) => {
     pdf.ops = ops;
-    pdf.line(L, PH - 42, R, PH - 42, [215, 220, 226], 0.6);
-    pdf.text(`Thank you for considering ${studio}`, L, PH - 28, { size: 8, bold: true, color: th.head });
-    const fRight = [cfg.phone, cfg.instagram || cfg.facebook].filter(Boolean).join('  |  ');
-    if (fRight) pdf.text(fRight, R, PH - 28, { size: 7.5, color: MUTE, align: 'r' });
-    if (totalPages > 1) pdf.text(`Page ${idx + 1} of ${totalPages}`, R / 2 + L / 2, PH - 28, { size: 7.5, color: MUTE, align: 'c' });
+    pdf.line(L, PH - 38, R, PH - 38, th.accent, 0.7);
+    pdf.text(`${studio.toUpperCase()}  |  ${q.category === 'commercial' ? 'COMMERCIAL COVERAGE' : 'EVENT COVERAGE'}`, L, PH - 24, { size: 7.5, color: MUTE });
+    const rightTxt = totalPages > 1
+      ? `${[cfg.phone, cfg.instagram].filter(Boolean).join(' | ') || 'QUOTATION'}  ·  Page ${idx + 1}/${totalPages}`
+      : ([cfg.phone, cfg.instagram || cfg.facebook].filter(Boolean).join('  |  ') || 'QUOTATION');
+    pdf.text(rightTxt, R, PH - 24, { size: 7.5, color: MUTE, align: 'r' });
   });
 
   return pdf;
@@ -951,20 +1169,26 @@ export async function buildQuotePdf(q, cfg, me) {
 
 export function buildQuoteWhatsappText(q, cfg, me) {
   const tot = calcQuoteTotals(q, cfg);
-  const studio = cfg.studioName || (me && me.studio) || 'Studio';
+  const studio = (cfg.studioName || (me && me.studio) || 'Studio').trim();
   const lines = [
-    `*${studio}* — Quotation (${q.quoteNo || ''})`,
-    `Client: ${q.clientName || 'Valued Client'}`,
-    `Event: ${q.eventTitle || 'Coverage'} (${q.days || 1} ${(q.days || 1) > 1 ? 'Days' : 'Day'})`,
-    q.eventDate ? `Date: ${fmtDate(q.eventDate)}` : '',
-    q.venue ? `Venue: ${q.venue}` : '',
+    `*${studio.toUpperCase()}* — ${q.category === 'commercial' ? 'Commercial Coverage' : 'Event Coverage'} Quotation (${q.quoteNo || ''})`,
+    `_${packageSubtitle(q)}_`,
     '',
-    '*Package Includes:*',
-    ...tot.items.map(it => `- ${it.title} (${it.qtyLabel}): ${rs(it.clientAmt)}`),
+    `*Prepared For:* ${q.clientName || 'Valued Client'}`,
+    q.venue ? `*Venue:* ${q.venue}` : '',
+    q.eventDate ? `*Date:* ${fmtDate(q.eventDate)} (${q.days || 1} ${(q.days || 1) > 1 ? 'Days' : 'Day'})` : `*Duration:* ${q.days || 1} ${(q.days || 1) > 1 ? 'Days' : 'Day'}`,
     '',
-    tot.discount > 0 ? `Subtotal: ${rs(tot.grossClient)}\nDiscount: -${rs(tot.discount)}` : '',
-    `*Total Package: ${rs(tot.netClient)}*`,
-    cfg.phone ? `\nContact: ${cfg.phone}` : ''
-  ].filter(x => x !== '');
-  return lines.join('\n');
+    '*Scope of Work & Deliverables:*',
+    ...tot.items.map((it, i) => {
+      const pricePart = cfg.showItemPrices ? ` — PKR ${n0(it.clientAmt)}` : '';
+      return `${String(i + 1).padStart(2, '0')}. *${it.title}*${pricePart}\n    _${it.sum || it.meta}_`;
+    }),
+    '',
+    tot.discount > 0 ? `Courtesy Discount Applied: -PKR ${n0(tot.discount)}` : '',
+    `*TOTAL PACKAGE QUOTATION: PKR ${n0(tot.netClient)}*`,
+    '',
+    cfg.tagline ? `_${cfg.tagline}_` : '',
+    cfg.phone ? `Contact: ${cfg.phone}` : ''
+  ].filter(x => x !== null && x !== undefined);
+  return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
