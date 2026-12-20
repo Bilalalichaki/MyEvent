@@ -125,6 +125,9 @@ if [ -n "$CERT" ]; then sed -i "s/__CERT_SHA256__/$CERT/" "$J/MainActivity.java"
 grep -q "play-services-auth" "$G" || sed -i "0,/^dependencies {/s//dependencies {\n    implementation 'com.google.android.gms:play-services-auth:21.2.0'/" "$G"
 grep -n "versionCode\|storeFile" "$G"
 
+# Maven Central 429 rate-limit se bachne ke liye Google Maven mirror pehle lagao
+sed -i 's#mavenCentral()#maven { url "https://maven-central.storage-download.googleapis.com/maven2" }\n        mavenCentral()#g' android/build.gradle
+
 cd android
 chmod +x gradlew
-./gradlew assembleDebug
+./gradlew assembleDebug --max-workers=2 || (sleep 10 && ./gradlew assembleDebug --max-workers=2)
