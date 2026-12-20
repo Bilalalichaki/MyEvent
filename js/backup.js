@@ -53,7 +53,8 @@ export function buildBackupPayload(ctx) {
     teamEmails,
     team: ctx.team || [],
     studios: ctx.studios || [],
-    events: ctx.allEv || []
+    events: ctx.allEv || [],
+    quotes: (() => { try { return JSON.parse(lsGet('me_quotes_' + (ctx.me ? ctx.me.email : 'local'), '[]')) || []; } catch { return []; } })()
   };
 }
 
@@ -127,6 +128,15 @@ export function importPayload(data, ctx, onlyNewer = true) {
       }
     }
     ctx.studios = [...stMap.values()];
+  }
+  if (Array.isArray(data.quotes) && ctx.me) {
+    try {
+      const qk = 'me_quotes_' + ctx.me.email;
+      const cur = JSON.parse(lsGet(qk, '[]')) || [];
+      const qm = new Map(cur.map(q => [q.id, q]));
+      data.quotes.forEach(q => { if (q && q.id && !qm.has(q.id)) qm.set(q.id, q); });
+      lsSet(qk, JSON.stringify([...qm.values()]));
+    } catch { /* ignore */ }
   }
   return { count, added, studio: String(data.studio || '').trim() };
 }

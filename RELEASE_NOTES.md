@@ -1,4 +1,6 @@
 ## MyEvent 4.0 (Beta)
+- Naya Quotation tab (English): Camera/Video/Drone/Female operator selector, USB, Simple/Fancy Albums, Commercial options aur custom items
+- Quotation Settings: fixed unit rates, hidden commission (client PDF par nazar nahi aata), studio logo, socials (FB/IG/TT) aur luxury templates + apni letterhead picture par PDF print
 - Naye phone / reinstall par auto-restore: login par Studio naam, Language, Theme, Reminders aur Google Calendar setting khud wapas aati hai
 - Paid users ke liye silent Google Drive auto-restore (bina naye Firestore data ko overwrite kiye)
 - Security: JS bundle obfuscation, debuggable tamper block, Admin Min-Build lock aur hardened Firestore config rules

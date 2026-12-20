@@ -240,6 +240,7 @@ export function rDash(ctx) {
       <button class="qa-btn" data-kind="received">${ic('swap', 's')}<span>${tr('qa_cross')}</span></button>
       <button class="qa-btn" data-v="khata">${ic('wallet', 's')}<span>${tr('qa_khata')}</span></button>
       <button class="qa-btn" data-v="cal">${ic('calm', 's')}<span>${tr('qa_cal')}</span></button>
+      <button class="qa-btn" data-v="quote">${ic('quote', 's')}<span>Quotation</span></button>
     </div>
     ${me.email === ADMIN_EMAIL && pendingUsers.length ? `<button class="alert upd-ban" data-act="approvals">${ic('users')}<span>${pendingUsers.length} account par aap ki approval / plan ka intezar hai</span>${ic('chev')}</button>` : ''}
     ${ctx.planBan ? `<button class="alert upd-ban" data-act="buyplan">${ic('rocket')}<span>${ctx.planBan}</span>${ic('chev')}</button>` : ''}

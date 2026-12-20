@@ -9,11 +9,78 @@ export const textW = (s, size, bold = false) => {
 const esc = s => clean(s).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
 const col = c => c.map(v => (v / 255).toFixed(3)).join(' ');
 
+const bytesToLatin1 = u => {
+  let s = '';
+  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+  return s;
+};
+
+const dataUrlToBytes = dataUrl => {
+  const b64 = String(dataUrl || '').split(',')[1] || '';
+  const bin = atob(b64);
+  const u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return u;
+};
+
+/* Image file / dataURL ko PDF ke liye crisp JPEG mein badalna (transparent PNG par white/tint background) */
+export function prepPdfImage(dataUrl, maxW = 1200, maxH = 1680, bgColor = '#ffffff', quality = 0.86) {
+  return new Promise(resolve => {
+    if (!dataUrl || !String(dataUrl).startsWith('data:image/')) return resolve(null);
+    const im = new Image();
+    im.onload = () => {
+      try {
+        const sc = Math.min(1, maxW / (im.width || 1), maxH / (im.height || 1));
+        const w = Math.max(1, Math.round((im.width || 1) * sc));
+        const h = Math.max(1, Math.round((im.height || 1) * sc));
+        const cv = document.createElement('canvas');
+        cv.width = w; cv.height = h;
+        const ctx = cv.getContext('2d');
+        if (bgColor) { ctx.fillStyle = bgColor; ctx.fillRect(0, 0, w, h); }
+        ctx.drawImage(im, 0, 0, w, h);
+        const jpeg = cv.toDataURL('image/jpeg', quality);
+        resolve({ bytes: dataUrlToBytes(jpeg), w, h });
+      } catch { resolve(null); }
+    };
+    im.onerror = () => resolve(null);
+    im.src = dataUrl;
+  });
+}
+
 export class Pdf {
-  constructor(w = 595, h = 842) { this.w = w; this.h = h; this.pages = []; this.add(); }
+  constructor(w = 595, h = 842) { this.w = w; this.h = h; this.pages = []; this.images = []; this.alphas = []; this.add(); }
   add() { this.ops = []; this.pages.push(this.ops); }
-  rect(x, y, w, h, fill) { this.ops.push(`${col(fill)} rg ${x.toFixed(2)} ${(this.h - y - h).toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re f`); }
+  _gs(alpha) {
+    const a = Math.max(0.05, Math.min(1, Number(alpha) || 1));
+    let i = this.alphas.indexOf(a);
+    if (i < 0) { i = this.alphas.length; this.alphas.push(a); }
+    return `GS${i + 1}`;
+  }
+  rect(x, y, w, h, fill, alpha = 1) {
+    const cmd = `${col(fill)} rg ${x.toFixed(2)} ${(this.h - y - h).toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re f`;
+    if (alpha < 0.999) {
+      const gs = this._gs(alpha);
+      this.ops.push(`q /${gs} gs ${cmd} Q`);
+    } else this.ops.push(cmd);
+  }
+  box(x, y, w, h, fill, stroke, lw = 0.7, alpha = 1) {
+    const p = `${x.toFixed(2)} ${(this.h - y - h).toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re`;
+    const parts = [];
+    if (fill) parts.push(`${col(fill)} rg ${p} f`);
+    if (stroke) parts.push(`${col(stroke)} RG ${lw} w ${p} S`);
+    const cmd = parts.join(' ');
+    if (alpha < 0.999) {
+      const gs = this._gs(alpha);
+      this.ops.push(`q /${gs} gs ${cmd} Q`);
+    } else this.ops.push(cmd);
+  }
   line(x1, y1, x2, y2, c = [210, 214, 220], lw = 0.6) { this.ops.push(`${col(c)} RG ${lw} w ${x1.toFixed(2)} ${(this.h - y1).toFixed(2)} m ${x2.toFixed(2)} ${(this.h - y2).toFixed(2)} l S`); }
+  img(prep, x, y, w, h) {
+    if (!prep || !prep.bytes || !prep.w || !prep.h) return;
+    const name = 'Im' + (this.images.length + 1);
+    this.images.push({ name, bytes: prep.bytes, w: prep.w, h: prep.h });
+    this.ops.push(`q ${w.toFixed(2)} 0 0 ${h.toFixed(2)} ${x.toFixed(2)} ${(this.h - y - h).toFixed(2)} cm /${name} Do Q`);
+  }
   text(s, x, y, { size = 9, bold = false, color = [30, 36, 46], align = 'l' } = {}) {
     const t = clean(s); if (!t) return;
     const w = textW(t, size, bold);
@@ -34,11 +101,24 @@ export class Pdf {
     const objs = [];
     const add = s => { objs.push(s); return objs.length; };
     const cat = add(''), pages = add(''), f1 = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'), f2 = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+    const imRefs = this.images.map(im => {
+      const raw = bytesToLatin1(im.bytes);
+      const id = add(`<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${raw.length} >>\nstream\n${raw}\nendstream`);
+      return `/${im.name} ${id} 0 R`;
+    });
+    const gsRefs = this.alphas.map((a, i) => {
+      const id = add(`<< /Type /ExtGState /ca ${a.toFixed(2)} /CA ${a.toFixed(2)} >>`);
+      return `/GS${i + 1} ${id} 0 R`;
+    });
+    const resExtra = [
+      imRefs.length ? `/XObject << ${imRefs.join(' ')} >>` : '',
+      gsRefs.length ? `/ExtGState << ${gsRefs.join(' ')} >>` : ''
+    ].filter(Boolean).join(' ');
     const kids = [];
     this.pages.forEach(ops => {
       const body = ops.join('\n');
       const c = add(`<< /Length ${body.length} >>\nstream\n${body}\nendstream`);
-      kids.push(add(`<< /Type /Page /Parent ${pages} 0 R /MediaBox [0 0 ${this.w} ${this.h}] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >> >> /Contents ${c} 0 R >>`));
+      kids.push(add(`<< /Type /Page /Parent ${pages} 0 R /MediaBox [0 0 ${this.w} ${this.h}] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >> ${resExtra} >> /Contents ${c} 0 R >>`));
     });
     objs[cat - 1] = `<< /Type /Catalog /Pages ${pages} 0 R >>`;
     objs[pages - 1] = `<< /Type /Pages /Kids [${kids.map(k => k + ' 0 R').join(' ')}] /Count ${kids.length} >>`;
@@ -49,7 +129,7 @@ export class Pdf {
     out += `trailer\n<< /Size ${objs.length + 1} /Root ${cat} 0 R >>\nstartxref\n${xr}\n%%EOF`;
     return out;
   }
-  /* Latin-1 string -> bytes (sirf ASCII hai) */
+  /* Latin-1 string -> bytes */
   bytes() { const s = this.build(), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i) & 255; return u; }
   base64() { const u = this.bytes(); let b = ''; for (let i = 0; i < u.length; i += 0x8000) b += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(b); }
 }

@@ -24,6 +24,12 @@ import {
 import { buildStatementPdf } from './js/statement.js';
 import { callEvent, sendMsgFlow } from './js/msg.js';
 import { buildReportPdf } from './js/report.js';
+import {
+  DEFAULT_PRICES, QBUF, buildQuotePdf, buildQuoteWhatsappText, deleteQuote,
+  getQuoteCfg, loadQuotes, openAddGearModal, rQuote, readCompressedImage,
+  redrawQuoteGearAndCust, refreshQuoteBuilderTotals, saveQuoteCfg, setQBuf,
+  showQuoteForm, showQuotePreview, showQuoteSettings, upsertQuote
+} from './js/quote.js';
 import { WA_NUM, effStatus, needsAction, ownerEmailOf, planInfo } from './js/plan.js';
 import {
   crossList, khataList, mineList, rCal, rCross, rDash, rKhata, rMine, statItems
@@ -75,7 +81,8 @@ const ctx = {
     if (m === 'black') return 'mono';
     return 'teal';
   })(),
-  qs: { cross: '', mine: '', khata: '' },
+  qs: { cross: '', mine: '', khata: '', quote: '' },
+  qFilter: 'all',
   accp: lsGet('me_accp', 'month'),
   curKt: (() => { const v = lsGet('me_ktab', 'studio'); return ['studio', 'hire', 'client', 'all'].includes(v) ? v : 'studio'; })(),
   latestUpdate: null,
@@ -103,6 +110,7 @@ function applyLangUI() {
   set('#nvMine', tr('nav_events'));
   set('#nvCal', tr('nav_cal'));
   set('#nvKhata', tr('nav_khata'));
+  set('#nvQuote', tr('nav_quote'));
   set('#fabLbl', tr('new_event'));
   set('#btnGateRefresh', tr('check_status'));
   set('#btnGateLogout', tr('logout'));
@@ -234,7 +242,7 @@ function rotTick() {
 
 function setBar() {
   if (!ctx.me) return;
-  const titles = { dash: null, cross: tr('nav_cross'), mine: tr('nav_events'), cal: tr('nav_cal'), khata: tr('nav_khata') };
+  const titles = { dash: null, cross: tr('nav_cross'), mine: tr('nav_events'), cal: tr('nav_cal'), khata: tr('nav_khata'), quote: tr('nav_quote') };
   $('#abTitle').textContent = ctx.view === 'dash' ? (ctx.me.studio || ctx.me.name || 'MyEvent') : titles[ctx.view];
   if (ctx.view === 'dash') rotTick();
   else {
@@ -270,7 +278,7 @@ function countUp() {
 function render() {
   if (!ctx.me || blockedSt(ctx.me.status)) return;
   ctx.latestUpdate = latestUpdate;
-  const fn = { dash: rDash, cross: rCross, mine: rMine, cal: rCal, khata: rKhata }[ctx.view];
+  const fn = { dash: rDash, cross: rCross, mine: rMine, cal: rCal, khata: rKhata, quote: rQuote }[ctx.view];
   const h = fn(ctx), key = ctx.view + '|' + getLang() + '|' + h;
   if (key === render.k) { setBar(); return; }
   render.k = key;
@@ -1314,7 +1322,7 @@ document.addEventListener('click', async ev => {
     document.querySelectorAll('.ac-drop').forEach(d => d.classList.add('hidden'));
   }
   if (ev.target.closest('a[href]')) return;
-  const t = ev.target.closest('[data-act],[data-ans],[data-ph],[data-open],[data-nopen],[data-day],[data-nav],[data-v],[data-kind],[data-cf],[data-th],[data-accent],[data-pick],[data-kh],[data-acpick],[data-stat],[data-hap],[data-padd],[data-vfill],[data-xk],[data-rem],[data-accp],[data-sumaccp],[data-ktab],[data-dkt],[data-payadd],[data-paysave],[data-paydel],[data-qamt],[data-sharekh],[data-adddate],[data-wa],[data-bulk],[data-bdir],[data-qbulk],[data-remadd],[data-lang],[data-setlang],[data-appr],[data-htype]');
+  const t = ev.target.closest('[data-act],[data-ans],[data-ph],[data-open],[data-nopen],[data-day],[data-nav],[data-v],[data-kind],[data-cf],[data-th],[data-accent],[data-pick],[data-kh],[data-acpick],[data-stat],[data-hap],[data-padd],[data-vfill],[data-xk],[data-rem],[data-accp],[data-sumaccp],[data-ktab],[data-dkt],[data-payadd],[data-paysave],[data-paydel],[data-qamt],[data-sharekh],[data-adddate],[data-wa],[data-bulk],[data-bdir],[data-qbulk],[data-remadd],[data-lang],[data-setlang],[data-appr],[data-htype],[data-qact],[data-qflt],[data-qcat],[data-qalb],[data-qtplm],[data-qtplt]');
   if (!t) return;
   const d = t.dataset;
 
@@ -1331,8 +1339,153 @@ document.addEventListener('click', async ev => {
 
   {
     const inSet = !!document.querySelector('#sheetBody .setmenu, #sheetBody [data-act="setback"]');
-    if (inSet && ['team', 'trash', 'bgpick', 'approvals'].includes(d.act)) ctx.retSet = true;
+    if (inSet && ['team', 'trash', 'bgpick', 'approvals', 'qset'].includes(d.act)) ctx.retSet = true;
     else if (inSet && d.act === 'close') ctx.retSet = false;
+  }
+
+  if (d.qflt) { ctx.qFilter = d.qflt; return render(); }
+  if (d.qcat && QBUF) {
+    QBUF.category = d.qcat;
+    document.querySelectorAll('#qCatSeg button').forEach(b => b.classList.toggle('on', b.dataset.qcat === d.qcat));
+    const ti = $('#qfTitle'); if (ti) ti.placeholder = d.qcat === 'commercial' ? 'e.g. Product Launch Shoot' : 'e.g. Mehndi, Barat & Walima Coverage';
+    if (d.qcat === 'commercial' && Array.isArray(QBUF.addons)) {
+      const ca = QBUF.addons.find(a => a.key === 'commercialShoot');
+      if (ca && !ca.on) {
+        ca.on = true;
+        const cb = document.querySelector(`[data-qaddon="${QBUF.addons.indexOf(ca)}|on"]`);
+        if (cb) cb.checked = true;
+      }
+    }
+    refreshQuoteBuilderTotals(ctx);
+    return;
+  }
+  if (d.qalb && QBUF) {
+    const cfg = getQuoteCfg(ctx.me);
+    QBUF.album = QBUF.album || { on: true, qty: 1, sheets: 40 };
+    QBUF.album.type = d.qalb;
+    QBUF.album.unitPrice = d.qalb === 'simple' ? (cfg.prices.albumSimple || 15000) : (cfg.prices.albumFancy || 30000);
+    const pr = $('#qfAlbPrice'); if (pr) pr.value = QBUF.album.unitPrice;
+    document.querySelectorAll('[data-qalb]').forEach(b => b.classList.toggle('on', b.dataset.qalb === d.qalb));
+    refreshQuoteBuilderTotals(ctx);
+    return;
+  }
+  if (d.qtplm) {
+    const cfg = getQuoteCfg(ctx.me);
+    cfg.templateMode = d.qtplm; saveQuoteCfg(ctx.me, cfg);
+    document.querySelectorAll('#qsTplMode button').forEach(b => b.classList.toggle('on', b.dataset.qtplm === d.qtplm));
+    $('#qsBuiltinBox')?.classList.toggle('hidden', d.qtplm === 'custom');
+    $('#qsCustomBox')?.classList.toggle('hidden', d.qtplm !== 'custom');
+    return;
+  }
+  if (d.qtplt) {
+    const cfg = getQuoteCfg(ctx.me);
+    cfg.templateTheme = d.qtplt; saveQuoteCfg(ctx.me, cfg);
+    document.querySelectorAll('[data-qtplt]').forEach(b => b.classList.toggle('on', b.dataset.qtplt === d.qtplt));
+    return;
+  }
+  if (d.qact) {
+    if (d.qact === 'new') return showQuoteForm(null, ctx, openSheet, closeBtn);
+    if (d.qact === 'settings') return showQuoteSettings(ctx, openSheet, closeBtn);
+    if (d.qact === 'edit') {
+      const q = loadQuotes(ctx.me).find(x => x.id === d.id);
+      if (q) showQuoteForm(q, ctx, openSheet, closeBtn);
+      return;
+    }
+    if (d.qact === 'preview') {
+      const q = loadQuotes(ctx.me).find(x => x.id === d.id);
+      if (q) showQuotePreview(q, ctx, openSheet, closeBtn);
+      return;
+    }
+    if (d.qact === 'dup') {
+      const q = loadQuotes(ctx.me).find(x => x.id === d.id);
+      if (!q) return;
+      const copy = { ...JSON.parse(JSON.stringify(q)), id: 'q' + Date.now().toString(36), quoteNo: 'QT-' + new Date().getFullYear() + '-' + String(loadQuotes(ctx.me).length + 1).padStart(3, '0'), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+      upsertQuote(ctx.me, copy); toast('Quotation duplicated'); render(); return;
+    }
+    if (d.qact === 'del') {
+      if (await ask('Delete this quotation?', 'Delete', 'Cancel')) { deleteQuote(ctx.me, d.id); toast('Deleted'); render(); }
+      return;
+    }
+    if (d.qact === 'addgear') return openAddGearModal(ctx);
+    if (d.qact === 'rmgear' && QBUF) { QBUF.gear.splice(+d.i, 1); return redrawQuoteGearAndCust(ctx); }
+    if (d.qact === 'addcust' && QBUF) { QBUF.customItems = [...(QBUF.customItems || []), { label: '', qty: 1, unitPrice: 0 }]; return redrawQuoteGearAndCust(ctx); }
+    if (d.qact === 'rmcust' && QBUF) { QBUF.customItems.splice(+d.i, 1); return redrawQuoteGearAndCust(ctx); }
+    if ((d.qact === 'daysm' || d.qact === 'daysp') && QBUF) {
+      const nextDays = Math.max(1, Math.min(30, (Number(QBUF.days) || 1) + (d.qact === 'daysp' ? 1 : -1)));
+      QBUF.days = nextDays;
+      const fd = $('#qfDays'); if (fd) fd.value = nextDays;
+      (QBUF.gear || []).forEach(g => { g.days = nextDays; });
+      return redrawQuoteGearAndCust(ctx);
+    }
+    if ((d.qact === 'save' || d.qact === 'finish') && QBUF) {
+      QBUF.clientName = ($('#qfClient')?.value || '').trim();
+      QBUF.clientPhone = ($('#qfPhone')?.value || '').trim();
+      QBUF.days = Math.max(1, Number($('#qfDays')?.value) || QBUF.days || 1);
+      QBUF.eventTitle = ($('#qfTitle')?.value || '').trim();
+      QBUF.eventDate = ($('#qfDate')?.value || '').trim();
+      QBUF.venue = ($('#qfVenue')?.value || '').trim();
+      QBUF.discount = num($('#qfDisc')?.value || 0);
+      QBUF.quoteNo = ($('#qfNo')?.value || '').trim() || QBUF.quoteNo;
+      QBUF.notes = ($('#qfNotes')?.value || '').trim();
+      QBUF.updatedAt = new Date().toISOString();
+      upsertQuote(ctx.me, QBUF);
+      const savedQ = QBUF;
+      render();
+      if (d.qact === 'finish') return showQuotePreview(savedQ, ctx, openSheet, closeBtn);
+      closeSheet(ctx); toast('Quotation saved'); return;
+    }
+    if (d.qact === 'picklogo') { const f = $('#qsLogoFile'); if (f) f.click(); return; }
+    if (d.qact === 'clrlogo') { const cfg = getQuoteCfg(ctx.me); cfg.logo = ''; saveQuoteCfg(ctx.me, cfg); saveSettingsCloud(); return showQuoteSettings(ctx, openSheet, closeBtn); }
+    if (d.qact === 'picktpl') { const f = $('#qsTplFile'); if (f) f.click(); return; }
+    if (d.qact === 'clrtpl') { const cfg = getQuoteCfg(ctx.me); cfg.templateImg = ''; cfg.templateMode = 'builtin'; saveQuoteCfg(ctx.me, cfg); saveSettingsCloud(); return showQuoteSettings(ctx, openSheet, closeBtn); }
+    if (d.qact === 'saveset') {
+      const cfg = getQuoteCfg(ctx.me);
+      cfg.studioName = ($('#qsName')?.value || '').trim();
+      cfg.tagline = ($('#qsTag')?.value || '').trim();
+      cfg.address = ($('#qsAddr')?.value || '').trim();
+      cfg.phone = ($('#qsPhone')?.value || '').trim();
+      cfg.email = ($('#qsEmail')?.value || '').trim();
+      cfg.facebook = ($('#qsFb')?.value || '').trim();
+      cfg.instagram = ($('#qsIg')?.value || '').trim();
+      cfg.tiktok = ($('#qsTt')?.value || '').trim();
+      cfg.terms = ($('#qsTerms')?.value || '').trim();
+      cfg.customShowHeader = $('#qsCustHdr') ? $('#qsCustHdr').checked : true;
+      cfg.customTopPad = Number($('#qsTopPad')?.value) || 125;
+      cfg.commType = ($('#qsCommType')?.value === 'rs') ? 'rs' : 'pct';
+      cfg.commVal = Math.max(0, Number($('#qsCommVal')?.value) || 0);
+      Object.keys(DEFAULT_PRICES).forEach(k => {
+        const el = $('#qp_' + k);
+        if (el) cfg.prices[k] = Math.max(0, Number(el.value) || 0);
+      });
+      saveQuoteCfg(ctx.me, cfg);
+      saveSettingsCloud();
+      toast('Quotation settings saved');
+      if (ctx.retSet) { ctx.retSet = false; showSettings(ctx, ''); } else closeSheet(ctx);
+      if (ctx.view === 'quote') render();
+      return;
+    }
+    if (d.qact === 'sharepdf') {
+      const q = loadQuotes(ctx.me).find(x => x.id === d.id) || QBUF;
+      if (!q) return;
+      toast('Generating PDF...');
+      try {
+        const cfg = getQuoteCfg(ctx.me);
+        const pdf = await buildQuotePdf(q, cfg, ctx.me);
+        const safeName = (q.clientName || q.quoteNo || 'Quotation').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'Quotation';
+        await sharePdfFile(pdf, `Quotation-${safeName}.pdf`, `Quotation - ${q.clientName || q.quoteNo}`);
+      } catch (er) {
+        toast('PDF error: ' + ((er && er.message) || er));
+      }
+      return;
+    }
+    if (d.qact === 'sharewa') {
+      const q = loadQuotes(ctx.me).find(x => x.id === d.id) || QBUF;
+      if (!q) return;
+      const text = buildQuoteWhatsappText(q, getQuoteCfg(ctx.me), ctx.me);
+      waGo(q.clientPhone || '', text);
+      return;
+    }
+    return;
   }
 
   if (d.appr) { const [st, em] = d.appr.split('|'); return handleApproval(st, em); }
@@ -1429,6 +1582,7 @@ document.addEventListener('click', async ev => {
     return;
   }
   if (d.act === 'profile') return showSettings(ctx);
+  if (d.act === 'qset') return showQuoteSettings(ctx, openSheet, closeBtn);
   if (d.act === 'team') return showTeam(ctx);
   if (d.act === 'addteam') return addTeam();
   if (d.act === 'mkmember') return makeMember();
@@ -1540,6 +1694,36 @@ document.addEventListener('click', async ev => {
 
 document.addEventListener('change', async ev => {
   const t = ev.target;
+  if (t.id === 'qsLogoFile') {
+    const f = t.files && t.files[0]; if (!f) return;
+    try {
+      const data = await readCompressedImage(f, 400, 400, true);
+      const cfg = getQuoteCfg(ctx.me); cfg.logo = data; saveQuoteCfg(ctx.me, cfg); saveSettingsCloud();
+      toast('Studio logo uploaded'); showQuoteSettings(ctx, openSheet, closeBtn);
+    } catch { toast('Could not load logo image'); }
+    t.value = ''; return;
+  }
+  if (t.id === 'qsTplFile') {
+    const f = t.files && t.files[0]; if (!f) return;
+    try {
+      const data = await readCompressedImage(f, 1000, 1420, false);
+      const cfg = getQuoteCfg(ctx.me); cfg.templateImg = data; cfg.templateMode = 'custom'; saveQuoteCfg(ctx.me, cfg); saveSettingsCloud();
+      toast('Template picture uploaded'); showQuoteSettings(ctx, openSheet, closeBtn);
+    } catch { toast('Could not load picture'); }
+    t.value = ''; return;
+  }
+  if (QBUF && t.id === 'qfUsbOn') { QBUF.usb.on = t.checked; $('#qfUsbWrap')?.classList.toggle('hidden', !t.checked); refreshQuoteBuilderTotals(ctx); return; }
+  if (QBUF && t.id === 'qfAlbOn') { QBUF.album.on = t.checked; $('#qfAlbWrap')?.classList.toggle('hidden', !t.checked); refreshQuoteBuilderTotals(ctx); return; }
+  if (QBUF && t.dataset && t.dataset.qgear) {
+    const [ix, k] = t.dataset.qgear.split('|'); const g = QBUF.gear[+ix];
+    if (g) { g[k] = k === 'gender' ? t.value : Math.max(k === 'unitPrice' ? 0 : 1, Number(t.value) || 0); redrawQuoteGearAndCust(ctx); }
+    return;
+  }
+  if (QBUF && t.dataset && t.dataset.qaddon) {
+    const [ix, k] = t.dataset.qaddon.split('|'); const a = QBUF.addons[+ix];
+    if (a) { a[k] = k === 'on' ? t.checked : Math.max(0, Number(t.value) || 0); refreshQuoteBuilderTotals(ctx); }
+    return;
+  }
   if (t.dataset && t.dataset.dayrem) { setDayRem(t.dataset.dayrem, t.checked); resetSchedSig(); queueSync(() => ctx); saveSettingsCloud(); return; }
   if (t.id === 'fBeta') { lsSet('me_beta', t.checked ? '1' : '0'); toast(t.checked ? 'Beta updates ON' : 'Sirf stable updates'); return; }
   if (t.id === 'fAutoBk') { setAutoBackup(t.checked); saveSettingsCloud(); toast(t.checked ? 'Auto-Backup har event par ON hai' : 'Auto-Backup band'); return; }
@@ -1592,6 +1776,38 @@ document.addEventListener('input', ev => {
     clearTimeout(whoT);
     const hint = t.dataset.who.split('|')[2];
     whoT = setTimeout(() => whoRefresh(hint, ctx), 400);
+  }
+  if (id === 'qQuoteIn') {
+    ctx.qs.quote = t.value;
+    const ql = $('#quoteList');
+    if (ql) { const tmp = document.createElement('div'); tmp.innerHTML = rQuote(ctx); const nl = tmp.querySelector('#quoteList'); if (nl) ql.innerHTML = nl.innerHTML; }
+  }
+  if (QBUF && (id === 'qfDays' || id === 'qfUsbQty' || id === 'qfUsbPrice' || id === 'qfUsbLbl' || id === 'qfAlbQty' || id === 'qfAlbPrice' || id === 'qfAlbSheets' || id === 'qfDisc' || (t.dataset && (t.dataset.qgear || t.dataset.qaddon || t.dataset.qcust)))) {
+    if (id === 'qfDays') {
+      const nd = Math.max(1, Math.min(30, Number(t.value) || 1));
+      QBUF.days = nd;
+      (QBUF.gear || []).forEach(g => { g.days = nd; });
+      redrawQuoteGearAndCust(ctx);
+      return;
+    }
+    if (id === 'qfUsbQty') QBUF.usb.qty = Math.max(1, Number(t.value) || 1);
+    else if (id === 'qfUsbPrice') QBUF.usb.unitPrice = Math.max(0, Number(t.value) || 0);
+    else if (id === 'qfUsbLbl') QBUF.usb.label = t.value;
+    else if (id === 'qfAlbQty') QBUF.album.qty = Math.max(1, Number(t.value) || 1);
+    else if (id === 'qfAlbPrice') QBUF.album.unitPrice = Math.max(0, Number(t.value) || 0);
+    else if (id === 'qfAlbSheets') QBUF.album.sheets = Math.max(10, Number(t.value) || 40);
+    else if (id === 'qfDisc') QBUF.discount = Math.max(0, Number(t.value) || 0);
+    else if (t.dataset.qgear) {
+      const [ix, k] = t.dataset.qgear.split('|'); const g = QBUF.gear[+ix];
+      if (g) { g[k] = k === 'gender' ? t.value : Math.max(k === 'unitPrice' ? 0 : 1, Number(t.value) || 0); }
+    } else if (t.dataset.qaddon) {
+      const [ix, k] = t.dataset.qaddon.split('|'); const a = QBUF.addons[+ix];
+      if (a && k === 'unitPrice') a.unitPrice = Math.max(0, Number(t.value) || 0);
+    } else if (t.dataset.qcust) {
+      const [ix, k] = t.dataset.qcust.split('|'); const c = QBUF.customItems[+ix];
+      if (c) c[k] = k === 'label' ? t.value : Math.max(0, Number(t.value) || 0);
+    }
+    refreshQuoteBuilderTotals(ctx);
   }
   if (id === 'qIn') {
     ctx.qs[ctx.view] = t.value;
@@ -1907,7 +2123,14 @@ function currentSettings() {
     accp: ctx.accp,
     ktab: ctx.curKt,
     backupId: lsGet('me_backup_id', ''),
-    autoBk: lsGet('me_auto_bk', '1')
+    autoBk: lsGet('me_auto_bk', '1'),
+    qCfg: (() => {
+      const c = getQuoteCfg(ctx.me);
+      const copy = { ...c };
+      if ((copy.logo || '').length > 120000) copy.logo = '';
+      if ((copy.templateImg || '').length > 260000) copy.templateImg = '';
+      return copy;
+    })()
   };
 }
 
@@ -1960,6 +2183,13 @@ function applyProfileFields(p, u, liveUpdate = false) {
   if (s.ktab) { ctx.curKt = s.ktab; lsSet('me_ktab', s.ktab); }
   if (s.backupId) lsSet('me_backup_id', s.backupId);
   if (s.autoBk !== undefined) lsSet('me_auto_bk', String(s.autoBk));
+  if (s.qCfg && typeof s.qCfg === 'object') {
+    const cur = getQuoteCfg(ctx.me);
+    const merged = { ...cur, ...s.qCfg, prices: { ...cur.prices, ...(s.qCfg.prices || {}) } };
+    if (!s.qCfg.logo && cur.logo) merged.logo = cur.logo;
+    if (!s.qCfg.templateImg && cur.templateImg) merged.templateImg = cur.templateImg;
+    saveQuoteCfg(ctx.me, merged);
+  }
 
   if (liveUpdate) { setBar(); schedRender(); }
 }

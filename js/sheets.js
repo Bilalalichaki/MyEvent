@@ -969,6 +969,7 @@ export function showSettings(ctx, page) {
   const trialLock = !!(ctx.plan && ctx.plan.state === 'trial');
   const PAGES = [
     ['acc', 'Account Information', 'users'],
+    ['qset', 'Quotation Settings', 'quote'],
     ['not', 'Notification', 'bell'],
     ['thm', 'Themes', 'camera'],
     ...(own ? [['drv', 'Google Drive Backup', 'download']] : []),
@@ -993,7 +994,7 @@ export function showSettings(ctx, page) {
       </div>
       <div class="setmenu">${PAGES.map(([k, l, i]) => k === 'lng'
         ? `<div class="setrow lngrow"><span>${ic(i, 's')}${l}</span>${LANGSW(lang)}</div>`
-        : `<button type="button" class="setrow" data-act="${k === 'cnt' ? 'openwa' : 'setpage'}" data-pg="${k}"><span>${i === 'wa' ? WAI() : ic(i, 's')}${l}${k === 'drv' && trialLock ? '<b class="lockt">' + LOCKI + 'Purchase</b>' : ''}</span><em>›</em></button>`).join('')}</div>
+        : `<button type="button" class="setrow" data-act="${k === 'cnt' ? 'openwa' : k === 'qset' ? 'qset' : 'setpage'}" data-pg="${k}"><span>${i === 'wa' ? WAI() : ic(i, 's')}${l}${k === 'drv' && trialLock ? '<b class="lockt">' + LOCKI + 'Purchase</b>' : ''}</span><em>›</em></button>`).join('')}</div>
       <div class="brandft"><div class="bf-mark">${ic('aperture')}</div><b>BilDevTech</b><small>Bilal Developer Tech</small><small>&copy; 2026 BilDevTech&reg; &middot; All rights reserved</small><small class="bf-v">MyEvent Studio Pro 4.0 &middot; Build ${window.APP_BUILD || 0}${ctx.store && ctx.store.mode === 'demo' ? ' &middot; Demo' : ''}</small></div>`;
   } else if (page === 'acc') {
     body = `
