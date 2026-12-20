@@ -372,4 +372,16 @@ export async function driveProbe(ctx) {
   const f = ((await x.json()).files || [])[0];
   return f ? { ...f, token: r.token, email: r.email || hint } : null;
 }
+/* Login par profile mein jo Drive account likha hai usay bina poochay dobara jorna (sync/upload nahi karta) */
+export async function driveReconnect(ctx, email) {
+  const me = ctx && ctx.me, AU = Plug('ApkUpdater');
+  if (!me || !AU || !AU.driveAuth || !email) return false;
+  for (const interactive of [false, true]) {
+    try {
+      const r = await AU.driveAuth({ interactive, email });
+      if (r && r.token) { lsSet(gk(me, 'email'), r.email || email); lsDel(gk(me, 'err')); lsDel(gk(me, 'file')); return true; }
+    } catch { /* agla tareeqa */ }
+  }
+  return false;
+}
 export const driveMarkConnected = (me, email) => lsSet(gk(me, 'email'), email || 'Google account');

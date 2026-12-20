@@ -14,7 +14,7 @@ import { googleNative, googlePick } from './js/gauth.js';
 import { attachPw, pwScore, suggestUsernames } from './js/secure.js';
 import { attachWire, pwCommon } from './js/loginfx.js';
 import { applyBg, bgClear, bgLoad, bgPalette, bgReadFile, bgSave } from './js/bg.js';
-import { driveConnect, driveDisconnect, driveEmail, driveFindBackup, driveMarkConnected, driveProbe, driveNative, driveRestoreFile, driveSync, isOwner, driveUploadDirect, queueAutoBackup, restoreFromBackupId, restoreFromFile, runAutoBackup, setAutoBackup, setBackupId, setDriveClientId, shareBackupToDrive } from './js/backup.js';
+import { driveConnect, driveDisconnect, driveEmail, driveFindBackup, driveMarkConnected, driveProbe, driveNative, driveReconnect, driveRestoreFile, driveSync, isOwner, driveUploadDirect, queueAutoBackup, restoreFromBackupId, restoreFromFile, runAutoBackup, setAutoBackup, setBackupId, setDriveClientId, shareBackupToDrive } from './js/backup.js';
 import { formatKhataStatement, khKey, khataData } from './js/ledger.js';
 import {
   batteryAsk, calEnable, calPick, checkUpdate, initNative, latestUpdate, pushLocal,
@@ -1468,7 +1468,7 @@ document.addEventListener('click', async ev => {
   if (d.act === 'drvconnect') { if (await driveConnect(ctx)) { try { ctx.store.saveProfile({ email: ctx.me.email, name: ctx.me.name, driveEmail: driveEmail(ctx.me) }).catch(() => {}); } catch { /* ignore */ } showSettings(ctx); } return; }
   if (d.act === 'drvrestore') { await driveRestoreFlow(false); return; }
   if (d.act === 'drvnow') { await driveSync(ctx, false); showSettings(ctx); return; }
-  if (d.act === 'drvoff') { driveDisconnect(ctx.me); return showSettings(ctx); }
+  if (d.act === 'drvoff') { driveDisconnect(ctx.me); lsDel('me_gd_hint_' + ctx.me.email); try { ctx.store.saveProfile({ email: ctx.me.email, name: ctx.me.name, driveEmail: '' }).catch(() => {}); } catch { /* ignore */ } return showSettings(ctx); }
   if (d.act === 'gdrive') return driveUploadDirect(ctx);
   if (d.act === 'sharebk') return shareBackupToDrive(ctx);
   if (d.act === 'savebkid') { if (setBackupId($('#bkId')?.value || '')) { await runAutoBackup(ctx, false); showSettings(ctx); } return; }
@@ -2019,7 +2019,7 @@ async function loadProfile(u) {
         ctx.team = p.team; lsSet('me_team_' + u.email, JSON.stringify(ctx.team));
       }
       if (p.username) lsSet('me_username', p.username);
-      if (p.driveEmail) lsSet('me_gd_hint_' + u.email, p.driveEmail);
+      if (p.driveEmail) lsSet('me_gd_hint_' + u.email, p.driveEmail); else lsDel('me_gd_hint_' + u.email);
       if (p.phone && !lsGet('me_phone')) lsSet('me_phone', p.phone);
       if (p.lang) { setLang(p.lang); applyLangUI(); }
       if ($('#app').classList.contains('hidden')) {
@@ -2038,7 +2038,16 @@ async function loadProfile(u) {
   if (blockedSt(ctx.me.status)) return;
   setBar(); render();
   let shown = false;
-  if (!profFail) { try { shown = await driveWelcome(); } catch { /* ignore */ } }
+  if (!profFail) {
+    try {
+      const hint = lsGet('me_gd_hint_' + u.email, '');
+      const can = ctx.me && driveNative() && isOwner(ctx.me) && !driveEmail(ctx.me) && !(ctx.plan && ctx.plan.state === 'trial');
+      if (can && hint.includes('@')) {
+        if (await driveReconnect(ctx, hint)) { shown = true; lsSet('me_gd_ask_' + u.email, '1'); toast('Google Drive dobara connect ho gaya'); }
+      }
+      if (!shown) shown = await driveWelcome();
+    } catch { /* ignore */ }
+  }
   if (!ctx.me || ctx.me.email !== u.email) return;
   if (!ctx.me.studio && !profFail) askStudio(async n => { await setStudio(n); setTimeout(maybeAskDrive, 600); }); else if (!shown) setTimeout(maybeAskDrive, 1500);
   if (u.email === ADMIN_EMAIL) refreshPendingUsers();
