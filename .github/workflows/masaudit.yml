@@ -1,0 +1,24 @@
+name: masaudit Security Scan
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+  security-events: write  # results ko GitHub Security tab mein dikhane ke liye
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Run masaudit
+        uses: hossam9k/masaudit@<commit-sha>  # <-- yahan commit SHA ya version tag daalein
+        with:
+          app-type: banking   # apni app ke type ke hisaab se badlein (e.g., health, shop, game)
+          fail-on: high       # high severity findings par job fail ho jaye
