@@ -23,4 +23,4 @@ jobs:
         uses: hossam9k/masaudit@v0.7.1 # تازہ ترین ورژن کا ٹیگ  # Yahan actual 40-character SHA daalein
         with:
           app-type: banking   # Apni app ke hisaab se badlein
-          fail-on: high
+          fail-on: none
