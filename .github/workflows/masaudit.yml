@@ -8,7 +8,7 @@ on:
 
 permissions:
   contents: read
-  security-events: write  # Results ko Security tab mein dikhane ke liye
+  security-events: write
 
 jobs:
   scan:
@@ -20,7 +20,13 @@ jobs:
           persist-credentials: false
 
       - name: Run masaudit
-        uses: hossam9k/masaudit@v0.8.0 # تازہ ترین ورژن کا ٹیگ  # Yahan actual 40-character SHA daalein
+        uses: hossam9k/masaudit@v0.8.0
         with:
-          app-type: banking   # Apni app ke hisaab se badlein
+          app-type: banking
           fail-on: none
+
+      - name: Upload Security Audit Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-audit-report
+          path: SECURITY-AUDIT.md
