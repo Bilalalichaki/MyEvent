@@ -48,6 +48,9 @@ const PATHS = {
   quote: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>',
   sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
   img: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/>',
+  lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/>',
+  bug: '<path d="M8 2l1.88 1.88M16 2l-1.88 1.88M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6z"/><path d="M12 20v-9M6.53 9C4.6 8.8 3 7.1 3 5M6 13H2M6 17l-3 2M17.47 9c1.93-.2 3.53-1.9 3.53-4M18 13h4M18 17l3 2"/>',
   edit: '<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>'
 };
 
@@ -85,11 +88,46 @@ export const cleanUser = v => { v = String(v || '').trim().toLowerCase().replace
 export const hash = s => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
 
 let toastT = 0;
-export function toast(m) {
+export function toast(m, opts = null) {
   const t = $('#toast'); if (!t) return;
-  t.textContent = m; t.classList.remove('hidden');
   clearTimeout(toastT);
-  toastT = setTimeout(() => t.classList.add('hidden'), 3000);
+  if (opts && typeof opts.undo === 'function') {
+    t.innerHTML = `<span class="tmsg">${esc(m)}</span><button type="button" class="tundo">${esc(opts.undoLbl || 'Undo')}</button>`;
+    const ub = t.querySelector('.tundo');
+    if (ub) ub.onclick = () => {
+      clearTimeout(toastT);
+      t.classList.add('hidden');
+      opts.undo();
+    };
+    t.classList.remove('hidden');
+    toastT = setTimeout(() => t.classList.add('hidden'), opts.ms || 4800);
+    return;
+  }
+  t.textContent = m;
+  t.classList.remove('hidden');
+  toastT = setTimeout(() => t.classList.add('hidden'), (opts && opts.ms) || 3000);
+}
+
+export function clearFieldErrs(root = document) {
+  root.querySelectorAll('.ferr').forEach(el => el.remove());
+  root.querySelectorAll('.bad-in').forEach(el => el.classList.remove('bad-in'));
+}
+
+export function fieldErr(elOrId, msg) {
+  const el = typeof elOrId === 'string' ? $(elOrId.startsWith('#') ? elOrId : '#' + elOrId) : elOrId;
+  if (!el) return toast(msg);
+  clearFieldErrs(el.closest('.sh-body, .auth-card, form') || document);
+  el.classList.add('bad-in');
+  const host = el.closest('.pwwrap') || el;
+  const er = document.createElement('div');
+  er.className = 'ferr';
+  er.textContent = msg;
+  host.insertAdjacentElement('afterend', er);
+  const clr = () => { el.classList.remove('bad-in'); er.remove(); el.removeEventListener('input', clr); el.removeEventListener('change', clr); };
+  el.addEventListener('input', clr);
+  el.addEventListener('change', clr);
+  try { el.focus(); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch { /* ignore */ }
+  return false;
 }
 
 export function ask(text, ok = 'Haan', cancel = 'Nahi') {

@@ -137,7 +137,13 @@ export function localStore() {
     async saveBackup(id, data) { set('me_backup_' + id, data); },
     async loadBackup(id) { return get('me_backup_' + id, null); },
     async getAppConfig() { return get('me_app_config', { minBuild: 0 }); },
-    async saveAppConfig(cfg) { set('me_app_config', cfg); }
+    async saveAppConfig(cfg) { set('me_app_config', cfg); },
+    async sendVerifyEmail() {},
+    isEmailVerified() { return true; },
+    async reportError(item) { const a = get('me_err_logs', []); a.unshift(item); set('me_err_logs', a.slice(0, 60)); },
+    async listErrors() { return get('me_err_logs', []); },
+    async removeError(id) { set('me_err_logs', get('me_err_logs', []).filter(x => x.id !== id)); },
+    async clearErrors() { set('me_err_logs', []); }
   };
 }
 
@@ -336,6 +342,31 @@ export async function firebaseStore() {
     },
     async saveAppConfig(cfg, adminEmail) {
       await F.setDoc(F.doc(db, 'config', 'app'), { ...cfg, updatedBy: adminEmail, updatedAt: new Date().toISOString() }, { merge: true });
+    },
+    async sendVerifyEmail() {
+      if (auth.currentUser && !auth.currentUser.emailVerified && A.sendEmailVerification) {
+        await A.sendEmailVerification(auth.currentUser);
+      }
+    },
+    isEmailVerified() {
+      const u = auth.currentUser;
+      if (!u) return true;
+      if (/@member\.myevent\.app$/i.test(u.email || '')) return true;
+      return !!u.emailVerified || (u.providerData || []).some(p => p.providerId === 'google.com');
+    },
+    async reportError(item) {
+      await F.setDoc(F.doc(db, 'errors', item.id), item);
+    },
+    async listErrors() {
+      const s = await F.getDocs(F.query(F.collection(db, 'errors'), F.orderBy('ts', 'desc'), F.limit(60)));
+      return s.docs.map(d => d.data());
+    },
+    async removeError(id) {
+      await F.deleteDoc(F.doc(db, 'errors', id));
+    },
+    async clearErrors() {
+      const s = await F.getDocs(F.query(F.collection(db, 'errors'), F.limit(100)));
+      await Promise.all(s.docs.map(d => F.deleteDoc(d.ref)));
     }
   };
 }

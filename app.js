@@ -1,7 +1,14 @@
 import {
-  $, CHECKS, NATIVE, Plug, ask, cleanUser, esc, fmtDate, haptic, hydrate, ic,
+  $, CHECKS, NATIVE, Plug, ask, cleanUser, clearFieldErrs, esc, fieldErr, fmtDate, haptic, hydrate, ic,
   jget, lsDel, lsGet, lsSet, mapUrl, normPhone, num, rs, t12, today, toast
 } from './js/utils.js';
+import {
+  bioCheck, getLockCfg, isAppLocked, noteAppBackground, openPinSetup, pauseAutoLock,
+  requireUnlock, saveLockCfg, shouldLockOnResume
+} from './js/applock.js';
+import {
+  flushErrorQueue, initErrorTracker, renderErrorLogsHtml, reportBug, shareBugLogFile
+} from './js/errtrack.js';
 import { ADMIN_EMAIL, getLang, setLang, tr } from './js/i18n.js';
 import {
   canDelete, canEdit, crewClashes, crossOutDue, crossOutPaid, crossOutTotal,
@@ -57,6 +64,8 @@ const ctx = {
   notifs: [],
   pendingUsers: [],
   allUsers: [],
+  errLogs: [],
+  bioAvail: false,
   appConfig: { minBuild: 0 },
   plan: null,
   planBan: '',
@@ -185,6 +194,7 @@ function showBgPicker(startFile) {
 
 /* WhatsApp / GitHub: seedha app mein kholo, browser mein nahi */
 function waGo(num, text) {
+  pauseAutoLock();
   num = String(num || '').replace(/\D/g, '');
   const q = text ? encodeURIComponent(text) : '';
   const web = 'https://wa.me/' + num + (q ? '?text=' + q : '');
@@ -202,7 +212,9 @@ document.addEventListener('click', ev => {
   ev.preventDefault();
   try { const u = new URL(a.href); waGo(u.pathname.slice(1), u.searchParams.get('text') || ''); } catch { /* ignore */ }
 }, true);
-const blockedSt = st => st === 'pending' || st === 'rejected' || st === 'expired' || st === 'outdated' || st === 'blocked';
+const blockedSt = st => st === 'pending' || st === 'rejected' || st === 'expired' || st === 'outdated' || st === 'blocked' || st === 'maintenance';
+const flagOn = k => !ctx.appConfig || !ctx.appConfig.flags || ctx.appConfig.flags[k] !== false;
+let sessionUnlockedFor = '';
 function openGH() { window.location.href = 'https://github.com/Bilalalichaki'; }
 
 let bootT0 = (typeof performance !== 'undefined' ? performance.now() : 0);
@@ -278,8 +290,14 @@ function countUp() {
 function render() {
   if (!ctx.me || blockedSt(ctx.me.status)) return;
   ctx.latestUpdate = latestUpdate;
-  const fn = { dash: rDash, cross: rCross, mine: rMine, cal: rCal, khata: rKhata, quote: rQuote }[ctx.view];
-  const h = fn(ctx), key = ctx.view + '|' + getLang() + '|' + h;
+  let h;
+  if (ctx.view === 'quote' && !flagOn('quote') && ctx.me.email !== ADMIN_EMAIL) {
+    h = `<div class="empty" style="padding:48px 16px"><div style="font-weight:700;font-size:15px">Quotation Feature Temporarily Off</div><div class="muted" style="margin-top:6px">Admin ne abhi Quotation tab band kiya hua hai.</div></div>`;
+  } else {
+    const fn = { dash: rDash, cross: rCross, mine: rMine, cal: rCal, khata: rKhata, quote: rQuote }[ctx.view];
+    h = fn(ctx);
+  }
+  const key = ctx.view + '|' + getLang() + '|' + h;
   if (key === render.k) { setBar(); return; }
   render.k = key;
   $('#view').innerHTML = h;
@@ -480,6 +498,9 @@ async function saveForm() {
 
     readProgs(); readHires();
     const hold = on('fHold'), date = g('fDate');
+    clearFieldErrs();
+    if (!date) return fieldErr('fDate', 'Event ki tareekh chunein');
+    if (hold && g('fHoldUntil') && g('fHoldUntil') < date) return fieldErr('fHoldUntil', 'Hold tareekh event ke din ya baad ki ho');
     const checks = {};
     CHECKS.forEach((c, i) => { const el = document.querySelector(`[data-ck="${i}"]`); checks[c] = !!(el && el.checked); });
 
@@ -847,23 +868,24 @@ async function softDelete(e) {
   const prev = commitEv(ev);
   closeSheet(ctx);
   schedRender();
-  toast('Dustbin mein chala gaya (30 din tak wapas aa sakta hai)');
+  toast('Dustbin mein chala gaya (30 din tak wapas aa sakta hai)', { undo: () => restoreEv(e.id, true), ms: 5200 });
   queueAutoBackup(ctx);
   Promise.resolve(ctx.store.save(ev))
     .then(() => notify(ev, 'deleted', others(ev)))
-    .catch(er => { rollbackEv(prev); toast('Delete nahi hua: ' + (er.message || er)); });
+    .catch(er => { rollbackEv(prev); reportBug('event.softDelete', er, ctx); toast('Delete nahi hua: ' + (er.message || er)); });
 }
 
-async function restoreEv(id) {
+async function restoreEv(id, fromUndo = false) {
   const e = ctx.trash.find(x => x.id === id); if (!e) return;
   const ev = { ...e, deletedAt: '', deletedBy: '', updatedAt: new Date().toISOString(), teamEmails: teamEmailsFor(e), members: membersFor(e) };
   const prev = commitEv(ev);
   toast('Event wapas aa gaya');
-  showTrash(ctx); schedRender();
+  if (!fromUndo || document.querySelector('#sheetBody [data-act="purge"]')) showTrash(ctx);
+  schedRender();
   queueAutoBackup(ctx);
   Promise.resolve(ctx.store.save(ev))
     .then(() => notify(ev, 'restored', others(ev)))
-    .catch(er => { rollbackEv(prev); toast('Nahi hua: ' + (er.message || er)); });
+    .catch(er => { rollbackEv(prev); reportBug('event.restore', er, ctx); toast('Nahi hua: ' + (er.message || er)); });
 }
 
 async function purgeEv(id) {
@@ -1115,6 +1137,9 @@ async function refreshPendingUsers() {
     if (ctx.store.getAppConfig) {
       try { ctx.appConfig = await ctx.store.getAppConfig(); } catch { /* ignore */ }
     }
+    if (ctx.store.listErrors) {
+      try { ctx.errLogs = await ctx.store.listErrors(); } catch { /* ignore */ }
+    }
     if (ctx.store.listUsers) {
       ctx.allUsers = await ctx.store.listUsers();
       /* Trial par aaye jis account ko 6 mahine guzar gaye aur package nahi liya, wo khud hat jata hai */
@@ -1178,10 +1203,11 @@ async function renameParty(old, nw) {
 }
 
 async function saveStudio(id) {
-  const name = ($('#stName')?.value || '').trim(); if (!name) return toast('Naam likhein');
+  clearFieldErrs();
+  const name = ($('#stName')?.value || '').trim(); if (!name) return fieldErr('stName', 'Party / Studio ka naam likhein');
   const role = ($('#stRole')?.value || 'from').trim();
   const old = id ? ctx.studios.find(y => y.id === id) : null;
-  if (!old && ctx.studios.some(y => khKey(y.name) === khKey(name))) return toast('Is naam ka khata pehle se hai');
+  if (!old && ctx.studios.some(y => khKey(y.name) === khKey(name))) return fieldErr('stName', 'Is naam ka khata pehle se hai');
   const x = {
     id: old ? old.id : 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
     owner: old ? old.owner : ctx.me.email,
@@ -1226,6 +1252,7 @@ async function shareKhata(key) {
 }
 
 async function sharePdfFile(pdf, fname, title) {
+  pauseAutoLock();
   const Fs = Plug('Filesystem'), Sh = Plug('Share');
   if (Fs && Sh) {
     try {
@@ -1255,6 +1282,7 @@ async function exportReport() {
 
 /* ================= Contacts Picker ================= */
 async function pickContact(spec) {
+  pauseAutoLock();
   const C = Plug('Contacts');
   if (!C) return toast('Phone Contacts sirf Android app mein chalte hain.');
   try {
@@ -1339,7 +1367,7 @@ document.addEventListener('click', async ev => {
 
   {
     const inSet = !!document.querySelector('#sheetBody .setmenu, #sheetBody [data-act="setback"]');
-    if (inSet && ['team', 'trash', 'bgpick', 'approvals', 'qset'].includes(d.act)) ctx.retSet = true;
+    if (inSet && ['team', 'trash', 'bgpick', 'approvals', 'qset', 'errlogs'].includes(d.act)) ctx.retSet = true;
     else if (inSet && d.act === 'close') ctx.retSet = false;
   }
 
@@ -1403,7 +1431,12 @@ document.addEventListener('click', async ev => {
       upsertQuote(ctx.me, copy); toast('Quotation duplicated'); render(); return;
     }
     if (d.qact === 'del') {
-      if (await ask('Delete this quotation?', 'Delete', 'Cancel')) { deleteQuote(ctx.me, d.id); toast('Deleted'); render(); }
+      const old = loadQuotes(ctx.me).find(x => x.id === d.id);
+      if (old && await ask('Delete this quotation?', 'Delete', 'Cancel')) {
+        deleteQuote(ctx.me, d.id);
+        render();
+        toast('Quotation deleted', { undo: () => { upsertQuote(ctx.me, old); render(); toast('Quotation wapas aa gaya'); }, ms: 5200 });
+      }
       return;
     }
     if (d.qact === 'addgear') return openAddGearModal(ctx);
@@ -1577,10 +1610,69 @@ document.addEventListener('click', async ev => {
   if (d.act === 'purge') return purgeEv(d.id);
   if (d.act === 'summary') return showSummary(ctx);
   if (d.act === 'approvals') { await refreshPendingUsers(); return showApprovals(ctx); }
+  if (d.act === 'errlogs') {
+    if (!ctx.me || ctx.me.email !== ADMIN_EMAIL || !ctx.store.listErrors) return;
+    toast('Bug logs load ho rahe hain...');
+    try { ctx.errLogs = await ctx.store.listErrors(); } catch { ctx.errLogs = []; }
+    openSheet(renderErrorLogsHtml(ctx.errLogs, closeBtn), 'full');
+    return;
+  }
+  if (d.act === 'errlogdl') {
+    if (!ctx.me || ctx.me.email !== ADMIN_EMAIL) return;
+    try { await shareBugLogFile(ctx.errLogs || [], ctx); } catch (er) { toast('Export fail: ' + ((er && er.message) || er)); }
+    return;
+  }
+  if (d.act === 'errlogdel') {
+    if (!ctx.me || ctx.me.email !== ADMIN_EMAIL || !ctx.store.removeError) return;
+    try {
+      await ctx.store.removeError(d.id);
+      ctx.errLogs = (ctx.errLogs || []).filter(x => x.id !== d.id);
+      openSheet(renderErrorLogsHtml(ctx.errLogs, closeBtn), 'full');
+      toast('Bug log hata diya');
+    } catch { toast('Nahi hata saka'); }
+    return;
+  }
+  if (d.act === 'errlogclrall') {
+    if (!ctx.me || ctx.me.email !== ADMIN_EMAIL || !ctx.store.clearErrors) return;
+    if (!await ask('Sab bug logs clear kar dein?', 'Clear All', 'Cancel')) return;
+    try {
+      await ctx.store.clearErrors();
+      ctx.errLogs = [];
+      openSheet(renderErrorLogsHtml([], closeBtn), 'full');
+      toast('Sab bug logs clear ho gaye');
+    } catch { toast('Clear nahi ho saka'); }
+    return;
+  }
+  if (d.act === 'setuppin') {
+    if (await openPinSetup(ctx.me, {})) {
+      sessionUnlockedFor = ctx.me.email;
+      bioCheck(true).then(r => { ctx.bioAvail = !!(r && r.available); });
+      showSettings(ctx, 'sec');
+    }
+    return;
+  }
+  if (d.act === 'changepin') {
+    if (await openPinSetup(ctx.me, { verifyFirst: true })) showSettings(ctx, 'sec');
+    return;
+  }
+  if (d.act === 'sendverify') {
+    try { await ctx.store.sendVerifyEmail(); toast('Verification email bhej di gayi. Apna inbox/spam check karein.'); }
+    catch { toast('Email nahi bheji ja saki'); }
+    return;
+  }
   if (d.act === 'saveminbuild') {
     if (!ctx.me || ctx.me.email !== ADMIN_EMAIL || !ctx.store.saveAppConfig) return;
     const minBuild = Math.max(0, parseInt(($('#admMinBuild')?.value || '0'), 10) || 0);
-    try { await ctx.store.saveAppConfig({ minBuild }, ctx.me.email); ctx.appConfig = { ...(ctx.appConfig || {}), minBuild }; toast(`Min Build ${minBuild} save ho gaya`); }
+    const maintenanceOn = !!($('#admMaintOn') && $('#admMaintOn').checked);
+    const maintenanceMsg = ($('#admMaintMsg')?.value || '').trim().slice(0, 400);
+    const flags = {
+      quote: !$('#admFlgQuote') || $('#admFlgQuote').checked,
+      drive: !$('#admFlgDrive') || $('#admFlgDrive').checked,
+      signup: !$('#admFlgSignup') || $('#admFlgSignup').checked,
+      backup: !$('#admFlgBackup') || $('#admFlgBackup').checked
+    };
+    const nextCfg = { minBuild, maintenanceOn, maintenanceMsg, flags };
+    try { await ctx.store.saveAppConfig(nextCfg, ctx.me.email); ctx.appConfig = nextCfg; toast('Security & Feature Flags save ho gaye'); }
     catch { toast('Save nahi hua'); }
     return;
   }
@@ -1637,6 +1729,7 @@ document.addEventListener('click', async ev => {
     return;
   }
   if (d.act === 'locked' || ((d.act === 'drvconnect' || d.act === 'drvnow' || d.act === 'drvrestore') && ctx.plan && ctx.plan.state === 'trial')) return toast('Purchase ke baghair ye nahi chalega');
+  if ((d.act === 'drvconnect' || d.act === 'drvnow' || d.act === 'drvrestore') && !flagOn('drive') && ctx.me.email !== ADMIN_EMAIL) return toast('Google Drive backup abhi Admin ne band kiya hua hai');
   if (d.act === 'drvconnect') { if (await driveConnect(ctx)) { try { ctx.store.saveProfile({ email: ctx.me.email, name: ctx.me.name, driveEmail: driveEmail(ctx.me) }).catch(() => {}); } catch { /* ignore */ } showSettings(ctx); } return; }
   if (d.act === 'drvrestore') { await driveRestoreFlow(false); return; }
   if (d.act === 'drvnow') { await driveSync(ctx, false); showSettings(ctx); return; }
@@ -1728,6 +1821,37 @@ document.addEventListener('change', async ev => {
     return;
   }
   if (t.dataset && t.dataset.dayrem) { setDayRem(t.dataset.dayrem, t.checked); resetSchedSig(); queueSync(() => ctx); saveSettingsCloud(); return; }
+  if (t.id === 'secPinOn') {
+    const lk = getLockCfg(ctx.me);
+    if (t.checked) {
+      const ok = await openPinSetup(ctx.me, {});
+      if (ok) {
+        sessionUnlockedFor = ctx.me.email;
+        bioCheck(true).then(r => { ctx.bioAvail = !!(r && r.available); });
+      }
+      showSettings(ctx, 'sec');
+    } else if (lk.enabled) {
+      const ok = await openPinSetup(ctx.me, { verifyFirst: true, onlyVerify: true });
+      if (ok) {
+        saveLockCfg(ctx.me, { ...lk, enabled: false });
+        toast('App PIN lock band kar diya');
+      }
+      showSettings(ctx, 'sec');
+    }
+    return;
+  }
+  if (t.id === 'secBioOn') {
+    const lk = getLockCfg(ctx.me);
+    saveLockCfg(ctx.me, { ...lk, bio: t.checked });
+    toast(t.checked ? 'Biometric unlock ON ho gaya' : 'Biometric unlock OFF ho gaya');
+    return;
+  }
+  if (t.id === 'secLockWait') {
+    const lk = getLockCfg(ctx.me);
+    saveLockCfg(ctx.me, { ...lk, timeoutSec: Math.max(0, Number(t.value) || 0) });
+    toast('Auto-lock time save ho gaya');
+    return;
+  }
   if (t.id === 'fBeta') { lsSet('me_beta', t.checked ? '1' : '0'); toast(t.checked ? 'Beta updates ON' : 'Sirf stable updates'); return; }
   if (t.id === 'fAutoBk') { setAutoBackup(t.checked); saveSettingsCloud(); toast(t.checked ? 'Auto-Backup har event par ON hai' : 'Auto-Backup band'); return; }
   if (t.id === 'restoreFile') {
@@ -1932,19 +2056,30 @@ const AUTH_ERR = {
   'auth/too-many-requests': 'Thori der baad dobara try karein'
 };
 
+let authFailCount = 0;
+let authCoolUntil = 0;
 $('#btnAuth').onclick = async () => {
   if (!ctx.store) return ($('#aErr').textContent = 'Thora ruken, app tayar ho rahi hai');
+  clearFieldErrs($('#authCard') || document);
+  if (authCoolUntil > Date.now()) {
+    const s = Math.ceil((authCoolUntil - Date.now()) / 1000);
+    return ($('#aErr').textContent = `Zyada ghalat koshish — ${s} seconds baad try karein`);
+  }
+  if (authMode === 'up' && !flagOn('signup')) {
+    return ($('#aErr').textContent = 'Naye accounts abhi temporary band hain. Admin se rabta karein.');
+  }
   const name = $('#aName').value.trim(), email = $('#aEmail').value.trim().toLowerCase(), pass = $('#aPass').value, b = $('#btnAuth');
   $('#aErr').textContent = '';
-  if (!email || pass.length < 6) return ($('#aErr').textContent = 'Email/username aur kam az kam 6 harf ka password likhein');
+  if (!email) return fieldErr('aEmail', 'Apna email ya username likhein');
+  if (pass.length < 6) return fieldErr('aPass', 'Kam az kam 6 harf ka password likhein');
   if (authMode === 'up' && pwCommon(pass)) return pwFx.throwOut('Bohat aam password. 3-4 lafzon ka jumla try karein.');
   if (authMode === 'up' && (pass.length < 8 || pwScore(pass).n < 2)) return pwFx.throwOut('Kamzor password. 8+ harf, harf aur number mila kar likhein.');
-  if (authMode === 'up' && !email.includes('@')) return ($('#aErr').textContent = 'Sahi email likhein');
-  if (authMode === 'up' && !name) return ($('#aErr').textContent = 'Apna naam likhein');
+  if (authMode === 'up' && !email.includes('@')) return fieldErr('aEmail', 'Sahi email likhein');
+  if (authMode === 'up' && !name) return fieldErr('aName', 'Apna naam likhein');
   const studio = authMode === 'up' ? $('#aStudio').value.trim() : '';
-  if (authMode === 'up' && studio.length < 2) return ($('#aErr').textContent = 'Studio ka naam likhein');
+  if (authMode === 'up' && studio.length < 2) return fieldErr('aStudio', 'Studio ka naam likhein');
   const uname = authMode === 'up' ? cleanUser($('#aUser').value) : '';
-  if (authMode === 'up' && !uname) return ($('#aErr').textContent = 'Username 3-20 harf: a-z, 0-9, . _');
+  if (authMode === 'up' && !uname) return fieldErr('aUser', 'Username 3-20 harf: a-z, 0-9, . _');
   b.disabled = true;
   const nPass = pass.length;
   await pwFx.success(); pwFx.reset();
@@ -1956,6 +2091,7 @@ $('#btnAuth').onclick = async () => {
       let done; authHold = new Promise(r => { done = r; });
       try {
         await ctx.store.signUp(name, email, pass, uname, studio, getLang());
+        if (ctx.store.sendVerifyEmail) ctx.store.sendVerifyEmail().catch(() => {});
       } finally {
         done(); authHold = null;
       }
@@ -1969,10 +2105,14 @@ $('#btnAuth').onclick = async () => {
         }).catch(() => {});
         pushPing(ctx.store, [nid]);
       }
+      authFailCount = 0; authCoolUntil = 0;
     } else {
       await ctx.store.signIn(email, pass);
+      authFailCount = 0; authCoolUntil = 0;
     }
   } catch (er) {
+    authFailCount++;
+    if (authFailCount >= 5) authCoolUntil = Date.now() + 30000;
     $('#aErr').textContent = AUTH_ERR[er.code] || (er.message || 'Kuch masla hua').replace('Firebase: ', '');
     authBusy(false);
     if (/password|credential/i.test(er.code || '')) pwFx.fail(null, nPass);
@@ -2101,6 +2241,7 @@ function showLoader(on) {
 }
 
 function showAuth() {
+  sessionUnlockedFor = '';
   ctx.me = null; ctx.events = []; ctx.allEv = []; ctx.trash = []; ctx.team = [];
   ctx.notifs = []; ctx.studios = []; ctx.pendingUsers = []; evSig = ''; pastShown = false; resetSchedSig();
   try { unsubE(); } catch {} try { unsubN(); } catch {} try { unsubS(); } catch {} try { unsubP(); } catch {}
@@ -2207,7 +2348,12 @@ function showGate(status) {
   const member = !!(ctx.me && ctx.me.role === 'member');
   const nm = ctx.me ? ctx.me.name : '', em = ctx.me ? ctx.me.email : '', st = ctx.me ? ctx.me.studio : '';
   let title, msg, buy = '', text = '', trial = false;
-  if (status === 'outdated') {
+  if (status === 'maintenance') {
+    title = 'Maintenance Mode';
+    msg = (ctx.appConfig && ctx.appConfig.maintenanceMsg) || 'App update aur maintenance chal rahi hai. Thori der baad dobara kholen.';
+    buy = 'Contact Us';
+    text = `Assalamualaikum, MyEvent app maintenance ke baare mein maloomat chahiye. Email: ${em}.`;
+  } else if (status === 'outdated') {
     title = 'Naya Update Zaroori Hai';
     msg = 'Ye app version purana hai. Official latest MyEvent APK update karein.';
     buy = 'Contact Us';
@@ -2233,12 +2379,24 @@ function showGate(status) {
   const wa = $('#gateWa');
   if (wa) { wa.classList.toggle('hidden', !buy); wa.innerHTML = WA_SVG + '<span>' + buy + '</span>'; wa.onclick = ev => { ev.preventDefault(); openWA(text); }; }
   $('#btnGateRefresh').classList.toggle('hidden', status === 'outdated');
-  $('#btnGateRefresh').textContent = trial ? 'Status Check Karein' : 'Plan Check Karein';
+  $('#btnGateRefresh').textContent = status === 'maintenance' ? 'Dobara Check Karein' : (trial ? 'Status Check Karein' : 'Plan Check Karein');
 }
 
 const WA_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M20.5 3.5A11.8 11.8 0 0 0 .1 11.9c0 2.1.6 4.1 1.6 5.9L0 24l6.4-1.7a11.9 11.9 0 0 0 5.6 1.4h0A11.9 11.9 0 0 0 20.5 3.5zM12 21.7h0a9.8 9.8 0 0 1-5-1.4l-.4-.2-3.8 1 1-3.7-.2-.4A9.8 9.8 0 1 1 12 21.7zm5.4-7.3c-.3-.1-1.7-.9-2-1s-.5-.1-.7.1-.8 1-1 1.2-.4.2-.6.1a8 8 0 0 1-4-3.5c-.3-.5.3-.5.9-1.6.1-.2 0-.4 0-.5l-.9-2.2c-.2-.6-.5-.5-.7-.5h-.6a1.2 1.2 0 0 0-.9.4 3.7 3.7 0 0 0-1.1 2.7 6.4 6.4 0 0 0 1.4 3.4 14.7 14.7 0 0 0 5.6 4.9c2.1.9 2.9 1 4 .8a3.4 3.4 0 0 0 2.2-1.6 2.7 2.7 0 0 0 .2-1.6c-.1-.1-.3-.2-.6-.3z"/></svg>';
-function enterWorkspace(u, first = true) {
+async function enterWorkspace(u, first = true) {
   hideBoot(); showLoader(false);
+  if (ctx.appConfig && ctx.appConfig.maintenanceOn && u.email !== ADMIN_EMAIL) {
+    showGate('maintenance');
+    return;
+  }
+  const lk = getLockCfg(u);
+  if (lk.enabled && sessionUnlockedFor !== u.email) {
+    const ok = await requireUnlock(u, {
+      onForgotLogout: () => ctx.store && ctx.store.signOut && ctx.store.signOut()
+    });
+    if (!ok || !ctx.me || ctx.me.email !== u.email) return;
+    sessionUnlockedFor = u.email;
+  }
   lsSet('me_user', JSON.stringify({ email: u.email, name: u.name }));
   $('#auth').classList.add('hidden'); $('#gate').classList.add('hidden'); $('#gsetup').classList.add('hidden'); $('#app').classList.remove('hidden');
   if (first) {
@@ -2251,6 +2409,18 @@ function enterWorkspace(u, first = true) {
     setView('dash');
   } else {
     setBar();
+  }
+}
+
+async function maybeAskPinLock(u) {
+  if (!u || !ctx.me || ctx.me.email !== u.email || blockedSt(ctx.me.status) || onbBusy) return;
+  const lk = getLockCfg(u);
+  if (lk.enabled || lk.dismissedSetup) return;
+  if ($('#app').classList.contains('hidden') || !$('#dlg').classList.contains('hidden') || sheetOpen()) return;
+  const ok = await openPinSetup(u, { allowSkip: true, skipLabel: 'Abhi Nahi (Settings se lagayein)' });
+  if (ok) {
+    sessionUnlockedFor = u.email;
+    bioCheck(true).then(r => { ctx.bioAvail = !!(r && r.available); });
   }
 }
 
@@ -2349,16 +2519,24 @@ function applyEvents(l, u) {
 }
 
 async function checkMinBuildLock() {
-  if (!NATIVE || !ctx.store || !ctx.store.getAppConfig) return false;
+  if (!ctx.store || !ctx.store.getAppConfig) return false;
   try {
     const cfg = await ctx.store.getAppConfig();
+    const prevFlg = JSON.stringify((ctx.appConfig && ctx.appConfig.flags) || {});
     ctx.appConfig = cfg || { minBuild: 0 };
+    if (cfg && cfg.maintenanceOn && (!ctx.me || ctx.me.email !== ADMIN_EMAIL)) {
+      if (ctx.me) showGate('maintenance');
+      return true;
+    }
     const minB = Number((cfg && cfg.minBuild) || 0);
     const curB = Number(window.APP_BUILD || 0);
-    if (minB > 0 && curB < minB) {
+    if (NATIVE && minB > 0 && curB < minB) {
       showGate('outdated');
       checkUpdate(true, () => {});
       return true;
+    }
+    if (JSON.stringify((ctx.appConfig && ctx.appConfig.flags) || {}) !== prevFlg && ctx.me && !blockedSt(ctx.me.status)) {
+      schedRender();
     }
   } catch { /* ignore */ }
   return false;
@@ -2428,7 +2606,7 @@ async function loadProfile(u, { deferEnter = false } = {}) {
     }
     if (!ctx.me || ctx.me.email !== u.email) return ctx.me.status;
     if (!ctx.me.studio && !profFail && isOwner(ctx.me)) askStudio(async n => { await setStudio(n); setTimeout(maybeAskDrive, 600); });
-    else if (!shown) setTimeout(maybeAskDrive, 1500);
+    else if (!shown) { setTimeout(maybeAskDrive, 1500); setTimeout(() => maybeAskPinLock(u), 2400); }
     if (u.email === ADMIN_EMAIL) refreshPendingUsers();
     if (ctx.team.length) setTimeout(() => { if (ctx.me && ctx.me.email === u.email) syncMembers(); }, 1500);
   }
@@ -2560,6 +2738,8 @@ function connect(u, { deferEnter = false } = {}) {
   if (!ctx.store) return;
   try { unsubE(); } catch {} try { unsubN(); } catch {} try { unsubS(); } catch {} try { unsubP(); } catch {}
   if (!deferEnter) lsSet('me_user', JSON.stringify({ email: u.email, name: u.name }));
+  flushErrorQueue(ctx.store, ctx);
+  bioCheck().then(r => { ctx.bioAvail = !!(r && r.available); });
 
   if (NATIVE && !nativeInit) {
     nativeInit = true;
@@ -2648,6 +2828,7 @@ function connect(u, { deferEnter = false } = {}) {
       try { shown = await driveOnboard(); } catch { /* ignore */ }
       if (!ctx.me || ctx.me.email !== u.email) return;
       if (!ctx.me.studio && profStatus === 'approved' && isOwner(ctx.me)) askStudio(async n => { await setStudio(n); if (!shown) setTimeout(maybeAskDrive, 600); });
+      else if (!shown) setTimeout(() => maybeAskPinLock(u), 900);
     });
   }
 }
@@ -2793,14 +2974,17 @@ $('#btnGoogle').onclick = async () => {
 };
 
 (async () => {
+  initErrorTracker(() => ctx);
   try { applyTheme(); hydrate(); applyLangUI(); } catch { /* ignore */ }
+  bioCheck().then(r => { ctx.bioAvail = !!(r && r.available); });
   try {
     const cu = firebaseConfig ? jget('me_user', null) : null;
     if (cu && cu.email && (lsGet('me_ev_' + cu.email) || lsGet('me_studio_' + cu.email))) { showUser(cu); hideBoot(); }
   } catch { /* corrupt cache */ }
   setTimeout(() => { const b = $('#boot'); if (b) b.classList.add('hidden'); }, 4500);
   try { ctx.store = firebaseConfig ? await firebaseStore() : localStore(); }
-  catch {
+  catch (er) {
+    reportBug('store.init', er, ctx);
     if (NATIVE && firebaseConfig) {
       hideBoot(); showLoader(false);
       toast('Server se connect nahi ho saka. Internet check karke app dobara kholen.');
@@ -2819,8 +3003,20 @@ $('#btnGoogle').onclick = async () => {
   setInterval(() => { if (planExpiredNow()) { ctx.me.status = 'expired'; showGate('expired'); return; } webReminders(ctx.events, ctx.me, ctx.team); if (ctx.me && ctx.view === 'dash' && !sheetOpen()) render(); }, 30000);
   const App = Plug('App');
   if (App && App.addListener) {
-    App.addListener('appStateChange', st => { if (st && st.isActive) { checkMinBuildLock(); setTimeout(() => checkUpdate(false, () => render()), 1200); } });
+    App.addListener('appStateChange', st => {
+      if (st && !st.isActive) { noteAppBackground(); return; }
+      if (st && st.isActive) {
+        checkMinBuildLock();
+        if (shouldLockOnResume(ctx.me)) {
+          requireUnlock(ctx.me, {
+            onForgotLogout: () => ctx.store && ctx.store.signOut && ctx.store.signOut()
+          }).then(ok => { if (ok && ctx.me) sessionUnlockedFor = ctx.me.email; });
+        }
+        setTimeout(() => checkUpdate(false, () => render()), 1200);
+      }
+    });
     App.addListener('backButton', () => {
+      if (isAppLocked()) return;
       const dl = $('#dlg');
       if (!dl.classList.contains('hidden')) { const c = dl.querySelector('[data-d="0"]'); if (c) c.click(); return; }
       if (sheetOpen()) {

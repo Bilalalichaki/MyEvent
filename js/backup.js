@@ -1,5 +1,7 @@
 import { Plug, lsDel, lsGet, lsSet, today, toast } from './utils.js';
 import { norm } from './model.js';
+import { pauseAutoLock } from './applock.js';
+import { reportBug } from './errtrack.js';
 
 export const isValidOAuthCid = s => /^\d+-[a-z0-9._-]+\.apps\.googleusercontent\.com$/i.test(String(s || '').trim());
 
@@ -63,12 +65,14 @@ export const isOwner = me => !me || me.role !== 'member';
 
 export function queueAutoBackup(ctx) {
   if (!ctx || !ctx.me || !ctx.store || !isOwner(ctx.me) || (ctx.plan && ctx.plan.state === 'trial')) return;
+  if (ctx.appConfig && ctx.appConfig.flags && ctx.appConfig.flags.drive === false) return;
   clearTimeout(bkTimer);
   bkTimer = setTimeout(() => { if (driveEmail(ctx.me)) driveSync(ctx, true); }, 800);
 }
 
 export async function runAutoBackup(ctx, quiet = false) {
   if (!ctx || !ctx.me || !ctx.store) return false;
+  if (ctx.appConfig && ctx.appConfig.flags && ctx.appConfig.flags.backup === false) return false;
   const id = getBackupId(ctx.me);
   if (!id) return false;
   const payload = buildBackupPayload(ctx);
@@ -79,6 +83,7 @@ export async function runAutoBackup(ctx, quiet = false) {
     if (!quiet) toast(`Cloud Backup save ho gaya (${id})`);
     return true;
   } catch (er) {
+    reportBug('backup.cloud', er, ctx);
     if (!quiet) toast('Cloud backup error: ' + ((er && er.message) || er));
     return false;
   }
@@ -162,6 +167,7 @@ export async function restoreFromBackupId(id, ctx) {
 }
 
 export async function shareBackupToDrive(ctx) {
+  pauseAutoLock();
   const payload = buildBackupPayload(ctx);
   const json = JSON.stringify(payload, null, 2);
   const filename = `MyEvent-Backup-${today()}.json`;
@@ -195,6 +201,7 @@ export async function shareBackupToDrive(ctx) {
 }
 
 export async function driveUploadDirect(ctx) {
+  pauseAutoLock();
   await runAutoBackup(ctx, true);
   const payload = buildBackupPayload(ctx);
   const json = JSON.stringify(payload, null, 2);
@@ -280,6 +287,7 @@ export const driveNative = () => { const AU = Plug('ApkUpdater'); return !!(AU &
 async function driveToken(me, interactive) {
   const AU = Plug('ApkUpdater');
   if (!AU || !AU.driveAuth) throw new Error('Ye sirf Android app mein chalta hai');
+  if (interactive) pauseAutoLock();
   const cur = driveEmail(me);
   const r = await AU.driveAuth({ interactive, email: cur.includes('@') ? cur : '' });
   if (r && r.token) {
@@ -318,6 +326,7 @@ async function driveUpload(me, token, json) {
 
 export async function driveSync(ctx, quiet = false) {
   const me = ctx && ctx.me; if (!me || !driveEmail(me)) return false;
+  if (ctx.appConfig && ctx.appConfig.flags && ctx.appConfig.flags.drive === false) return false;
   try {
     const token = await driveToken(me, false);
     if (!token) { if (!quiet) toast('Drive dobara connect karein'); return false; }
@@ -327,6 +336,7 @@ export async function driveSync(ctx, quiet = false) {
     return true;
   } catch (er) {
     lsSet(gk(me, 'err'), String((er && er.message) || er).slice(0, 120));
+    reportBug('backup.driveSync', er, ctx);
     if (!quiet) toast((er && er.message) || 'Drive backup nahi hua');
     return false;
   }

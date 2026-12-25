@@ -1,4 +1,7 @@
 ## MyEvent 4.0 (Beta)
+- Bank-style Security Lock: app open par 4-Digit PIN aur Fingerprint / Biometric lock, background lock timer aur failed-attempt protection
+- Auto Bug Tracker: kisi bhi phone par crash/error aaye toh auto Firestore log aur Admin panel mein .log file export
+- Remote Security Controls & Feature Flags: Admin se Maintenance Mode aur live features ON/OFF, CSP header, hardened Firestore rules, Undo button aur clear form errors
 - Naya Quotation tab (English): Camera/Video/Drone/Female operator selector, USB, Simple/Fancy Albums, Commercial options aur custom items
 - Quotation Settings: fixed unit rates, hidden commission (client PDF par nazar nahi aata), single-package editorial PDF layout (Royal Maroon + studio logo, socials, custom letterhead picture)
 - Naye phone / reinstall par auto-restore: login par Studio naam, Language, Theme, Reminders aur Google Calendar setting khud wapas aati hai

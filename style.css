@@ -471,7 +471,11 @@ input:disabled,select:disabled,textarea:disabled{opacity:.65}
 .dlg{background:var(--surface);border:1px solid var(--line);border-radius:22px;padding:20px 20px 12px;max-width:340px;width:100%;box-shadow:var(--shadow)}
 .dlg p{margin:0 0 14px;line-height:1.55;font-size:14.5px;word-break:break-word}
 .dlg-b{display:flex;justify-content:flex-end;gap:4px}
-.toast{position:fixed;left:16px;right:16px;bottom:calc(96px + var(--bot));margin:0 auto;max-width:380px;z-index:80;background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:14px;font-size:13.5px;font-weight:500;animation:rise .22s both;box-shadow:var(--shadow);pointer-events:none;text-align:center}
+.toast{position:fixed;left:16px;right:16px;bottom:calc(96px + var(--bot));margin:0 auto;max-width:390px;z-index:80;background:var(--ink);color:var(--bg);padding:11px 16px;border-radius:14px;font-size:13.5px;font-weight:500;animation:rise .22s both;box-shadow:var(--shadow);display:flex;align-items:center;justify-content:center;gap:12px;text-align:center;pointer-events:none}
+.toast .tmsg{flex:1;text-align:left}
+.toast .tundo{pointer-events:auto;flex:none;background:var(--primary);color:var(--on-primary);border:0;border-radius:9px;padding:6px 12px;font-size:12.5px;font-weight:700;cursor:pointer}
+.bad-in{border-color:var(--bad)!important;box-shadow:0 0 0 3px color-mix(in srgb,var(--bad) 18%,transparent)!important}
+.ferr{font-size:12px;font-weight:600;color:var(--bad);margin:5px 2px 0;animation:rise .18s both}
 
 .upd-scrim{position:fixed;top:0;right:0;bottom:0;left:0;z-index:300;background:rgba(0,0,0,.56);display:grid;place-items:center;padding:20px}
 .upd{width:100%;max-width:410px;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:24px;padding:20px;box-shadow:0 20px 60px rgba(0,0,0,.45);max-height:90vh;overflow:auto}
@@ -1096,3 +1100,31 @@ input:focus,select:focus,textarea:focus{border-color:var(--primary);box-shadow:0
 .qt-ed-note{margin-top:9px;font-size:9.5px;line-height:1.4;color:#686c74}
 .qt-ed-tagline{text-align:center;font-family:Georgia,'Times New Roman',serif;font-style:italic;font-size:12px;color:var(--q-pri);margin:14px 0 10px}
 .qt-ed-foot{display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--q-acc);padding-top:7px;font-size:8.5px;color:#686c74;letter-spacing:.3px}
+
+/* Bank-Style 4-Digit PIN & Biometric App Lock */
+body.app-locked #app,body.app-locked #sheet,body.app-locked #dlg{visibility:hidden!important}
+.applock{position:fixed;inset:0;z-index:950;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:24px 18px calc(24px + var(--bot));overflow-y:auto}
+.applock.hidden{display:none!important}
+.lock-card{width:100%;max-width:340px;display:flex;flex-direction:column;align-items:center;text-align:center;animation:rise .22s both}
+.lock-card.shake .lock-dots{animation:shake .36s both}
+@keyframes shake{0%,100%{transform:translateX(0)}20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}
+.lock-mark{width:58px;height:58px;border-radius:18px;background:color-mix(in srgb,var(--primary) 13%,transparent);color:var(--primary);display:grid;place-items:center;margin-bottom:10px;border:1px solid color-mix(in srgb,var(--primary) 26%,transparent)}
+.lock-studio{font-size:12px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;color:var(--primary);max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lock-title{font-size:21px;font-weight:800;margin-top:4px;color:var(--ink)}
+.lock-sub{font-size:12.5px;color:var(--muted);margin-top:3px;max-width:280px}
+.lock-dots{display:flex;gap:14px;margin:22px 0 12px}
+.lock-dots i{width:15px;height:15px;border-radius:50%;border:2px solid var(--muted);transition:transform .14s,background .14s,border-color .14s}
+.lock-dots i.on{background:var(--primary);border-color:var(--primary);transform:scale(1.14)}
+.lock-msg{min-height:18px;font-size:12.5px;font-weight:600;color:var(--warn);margin-bottom:12px}
+.lock-bio-tog{display:flex;align-items:center;justify-content:center;gap:8px;font-size:12.5px;font-weight:600;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin-bottom:14px;width:100%}
+.lock-bio-tog svg{width:18px;height:18px;color:var(--primary);flex:none}
+.lock-pad{display:grid;grid-template-columns:repeat(3,74px);gap:12px 16px;justify-content:center;margin-top:4px}
+.lk-key{width:74px;height:74px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:24px;font-weight:700;display:grid;place-items:center;transition:transform .1s,background .1s;-webkit-tap-highlight-color:transparent}
+.lk-key:active{transform:scale(.92);background:var(--surface2)}
+.lk-key.bio{background:color-mix(in srgb,var(--primary) 12%,var(--surface));color:var(--primary);border-color:color-mix(in srgb,var(--primary) 30%,transparent)}
+.lk-key.act{font-size:20px;color:var(--muted)}
+.lock-forgot{margin-top:18px;font-size:13px}
+
+/* Admin Bug & Error Log Cards */
+.errcard{margin-bottom:9px}
+.errstack{margin:6px 0 0;padding:8px;border-radius:8px;background:var(--surface2);border:1px solid var(--line);font-size:10.5px;line-height:1.35;white-space:pre-wrap;word-break:break-all;max-height:180px;overflow:auto;color:var(--ink)}

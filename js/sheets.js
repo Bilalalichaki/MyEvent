@@ -1,9 +1,10 @@
 import { KHI_VENUES, overpassVenues, nominatimVenues, photonVenues, fuzzyPick } from './venues.js';
 import {
-  CHECKS, KINDS, PAY_METHODS, TYPES, ask, esc, findNum, fmtDate, fmtStamp,
+  CHECKS, KINDS, NATIVE, PAY_METHODS, TYPES, ask, esc, findNum, fmtDate, fmtStamp,
   haptic, ic, intl, lsGet, mapUrl, normPhone, rs, shortDate, t12, telNum, today
 } from './utils.js';
 import { needsAction, planInfo, planLabel } from './plan.js';
+import { getLockCfg } from './applock.js';
 import { ADMIN_EMAIL, getLang, tr } from './i18n.js';
 import { driveNative, driveStatus, isOwner } from './backup.js';
 import {
@@ -916,18 +917,29 @@ function userCard(u, need) {
 export function showApprovals(ctx) {
   const all = (ctx.allUsers || []).filter(u => u.email !== ADMIN_EMAIL && u.role !== 'member');
   const need = all.filter(needsAction), rest = all.filter(u => !needsAction(u) && (u.status || 'approved') !== 'rejected');
-  const minB = (ctx.appConfig && Number(ctx.appConfig.minBuild)) || 0;
+  const cfg = ctx.appConfig || {};
+  const minB = Number(cfg.minBuild) || 0;
+  const flags = { quote: true, drive: true, signup: true, backup: true, ...(cfg.flags || {}) };
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${tr('admin_approvals')} (${need.length})</div></div>
     <div class="sh-body">
       <div class="accsum">${[['Total', all.length], ['Trial', all.filter(u => planInfo(u).state === 'trial').length], ['Paid', all.filter(u => planInfo(u).state === 'paid').length], ['Expired', all.filter(u => planInfo(u).state === 'expired').length]].map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join('')}</div>
+      <div class="setmenu" style="margin-top:10px">
+        <button type="button" class="setrow" data-act="errlogs"><span>${ic('bug', 's')}Bug Reports &amp; Crash Logs (.log)</span><b class="cnt">${(ctx.errLogs || []).length || ''}</b><em>›</em></button>
+      </div>
       ${sec('Action chahiye (' + need.length + ')')}
       ${need.length ? need.map(u => userCard(u, true)).join('') : empty('check', 'Koi account intezar mein nahi')}
       ${rest.length ? sec('Baaqi accounts (' + rest.length + ')') + rest.map(u => userCard(u, false)).join('') : ''}
-      ${sec('APK Security (Minimum Build Lock)')}
-      <p class="hint" style="margin-top:0">Purani ya modded APK band karne ke liye Min Build set karein (mojooda build: ${window.APP_BUILD || 0}).</p>
-      <div class="remadd">
-        <input id="admMinBuild" type="number" inputmode="numeric" min="0" value="${minB}" placeholder="0">
-        <button type="button" class="btn-s fill" data-act="saveminbuild">Save Min Build</button>
+      ${sec('APK Security & Remote Feature Flags')}
+      <p class="hint" style="margin-top:0">Bina nayi APK banaye poore app ke features ya Maintenance lock control karein (mojooda build: ${window.APP_BUILD || 0}).</p>
+      <div class="dcard">
+        <label class="f" style="margin-top:0"><span>Minimum Build Lock (Purani/mod APK block karein)</span><input id="admMinBuild" type="number" inputmode="numeric" min="0" value="${minB}" placeholder="0"></label>
+        <div class="row-sw"><div class="tx"><b>Maintenance Mode</b><small>Sab users ki app temporary band kar dein</small></div><label class="sw"><input type="checkbox" id="admMaintOn" ${cfg.maintenanceOn ? 'checked' : ''}><i></i></label></div>
+        <label class="f"><span>Maintenance Message</span><input id="admMaintMsg" value="${esc(cfg.maintenanceMsg || '')}" placeholder="App update / maintenance chal rahi hai..."></label>
+        <div class="row-sw"><div class="tx"><b>Quotation Tab ON</b></div><label class="sw"><input type="checkbox" id="admFlgQuote" ${flags.quote !== false ? 'checked' : ''}><i></i></label></div>
+        <div class="row-sw"><div class="tx"><b>Google Drive Backup ON</b></div><label class="sw"><input type="checkbox" id="admFlgDrive" ${flags.drive !== false ? 'checked' : ''}><i></i></label></div>
+        <div class="row-sw"><div class="tx"><b>New User Signups ON</b></div><label class="sw"><input type="checkbox" id="admFlgSignup" ${flags.signup !== false ? 'checked' : ''}><i></i></label></div>
+        <div class="row-sw"><div class="tx"><b>Cloud Auto-Backup ON</b></div><label class="sw"><input type="checkbox" id="admFlgBackup" ${flags.backup !== false ? 'checked' : ''}><i></i></label></div>
+        <button type="button" class="btn" data-act="saveminbuild" style="margin-top:10px">Save Security &amp; Feature Flags</button>
       </div>
     </div>`, 'full');
 }
@@ -969,6 +981,7 @@ export function showSettings(ctx, page) {
   const trialLock = !!(ctx.plan && ctx.plan.state === 'trial');
   const PAGES = [
     ['acc', 'Account Information', 'users'],
+    ['sec', 'Security & App Lock', 'shield'],
     ['qset', 'Quotation Settings', 'quote'],
     ['not', 'Notification', 'bell'],
     ['thm', 'Themes', 'camera'],
@@ -1008,6 +1021,7 @@ export function showSettings(ctx, page) {
       ${planCardHtml(ctx, isAdmin)}
       <div class="setmenu">
         ${isAdmin ? `<button type="button" class="setrow" data-act="approvals"><span>${ic('users', 's')}${tr('admin_approvals')}</span><b class="cnt${(ctx.pendingUsers || []).length ? ' hot' : ''}">${(ctx.pendingUsers || []).length}</b><em>›</em></button>` : ''}
+        ${isAdmin ? `<button type="button" class="setrow" data-act="errlogs"><span>${ic('bug', 's')}Bug Reports &amp; Logs</span><b class="cnt">${(ctx.errLogs || []).length || ''}</b><em>›</em></button>` : ''}
         <button type="button" class="setrow" data-act="team"><span>${ic('users', 's')}Partners &amp; Team</span><b class="cnt">${ctx.team.length}</b><em>›</em></button>
         <button type="button" class="setrow" data-act="trash"><span>${ic('trash', 's')}Studio Dustbin</span><b class="cnt">${trashCount}</b><em>›</em></button>
         <button type="button" class="setrow" data-act="exprep"><span>${ic('download', 's')}Export Report (PDF)</span><em>›</em></button>
@@ -1017,6 +1031,45 @@ export function showSettings(ctx, page) {
       <div class="fsave">${fld('sUser', 'Username', lsGet('me_username', ''), 'autocapitalize="none"')}<button class="btn-s fill" data-act="saveuser">Save</button></div>
       <div class="fsave">${fld('sPhone', 'Phone number', lsGet('me_phone', ''), 'type="tel" inputmode="tel"')}<button class="btn-s fill" data-act="savephone">Save</button></div>
       <button class="btn-del" data-act="delacc">Account Delete Karo</button>`;
+  } else if (page === 'sec') {
+    const lk = getLockCfg(ctx.me);
+    const verified = !ctx.store || !ctx.store.isEmailVerified || ctx.store.isEmailVerified();
+    const bioOk = !!ctx.bioAvail;
+    body = `
+      ${sec('4-Digit App PIN & Biometric Lock')}
+      <div class="dcard">
+        <div class="row-sw">
+          <div class="tx"><b>App PIN Lock (Bank Style)</b><small>App kholte waqt pehle Fingerprint / 4-Digit PIN mange</small></div>
+          <label class="sw"><input type="checkbox" id="secPinOn" ${lk.enabled ? 'checked' : ''}><i></i></label>
+        </div>
+        <div class="row-sw" style="margin-top:8px">
+          <div class="tx"><b>Biometric / Fingerprint Unlock</b><small>${bioOk ? 'Is phone par Fingerprint / Face lock dastiyab hai' : (NATIVE ? 'Is phone mein biometric set nahi hai' : 'Sirf Android app mein chalta hai')}</small></div>
+          <label class="sw"><input type="checkbox" id="secBioOn" ${lk.bio && bioOk ? 'checked' : ''} ${lk.enabled && bioOk ? '' : 'disabled'}><i></i></label>
+        </div>
+        ${lk.enabled ? `
+          <label class="f" style="margin-top:10px"><span>Background se wapsi par kab lock ho</span>
+            <select id="secLockWait">
+              <option value="0" ${lk.timeoutSec === 0 ? 'selected' : ''}>Foran (Har dafa app wapsi kholne par)</option>
+              <option value="30" ${lk.timeoutSec === 30 ? 'selected' : ''}>30 seconds baad</option>
+              <option value="120" ${lk.timeoutSec === 120 ? 'selected' : ''}>2 minute baad</option>
+            </select>
+          </label>
+          <button type="button" class="btn-tonal" style="margin-top:10px" data-act="changepin">${ic('lock', 's')} 4-Digit PIN Tabdeel Karein</button>
+        ` : `<button type="button" class="btn" style="margin-top:10px" data-act="setuppin">${ic('lock', 's')} 4-Digit PIN &amp; Biometric Lagayein</button>`}
+      </div>
+      ${sec('Account Email Verification')}
+      <div class="dcard">
+        <div class="drow"><span>Email Status</span><b style="color:${verified ? 'var(--ok)' : 'var(--warn)'}">${verified ? 'Verified' : 'Verify Nahi Hua'}</b></div>
+        ${!verified ? `<p class="hint" style="margin:6px 0">Apni email verify karein taake password reset aur account security pakki rahe.</p><button type="button" class="btn-tonal" data-act="sendverify">Verification Email Bhejein</button>` : ''}
+      </div>
+      ${sec('System Health Check')}
+      <div class="dcard">
+        <div class="drow"><span>Cloud Sync</span><b style="color:${ctx.store && ctx.store.mode === 'online' ? 'var(--ok)' : 'var(--warn)'}">${ctx.store && ctx.store.mode === 'online' ? 'Online Connected' : 'Demo / Offline'}</b></div>
+        <div class="drow"><span>Offline Cache</span><b style="color:var(--ok)">Active</b></div>
+        <div class="drow"><span>App Build</span><b>Build ${window.APP_BUILD || 0}</b></div>
+        <div class="drow"><span>APK Tamper Guard</span><b style="color:${NATIVE ? 'var(--ok)' : 'var(--muted)'}">${NATIVE ? 'SHA-256 Active' : 'Web Browser'}</b></div>
+        <div class="drow"><span>Auto Bug Tracker</span><b style="color:var(--ok)">Active</b></div>
+      </div>`;
   } else if (page === 'not') {
     body = `
       ${sec('Roz ke Reminders')}

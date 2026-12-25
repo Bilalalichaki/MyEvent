@@ -3,7 +3,7 @@
 set -euo pipefail
 
 rm -rf www && mkdir www
-cp index.html app.js style.css manifest.json firebase-config.js www/
+cp index.html app.js theme-init.js style.css manifest.json firebase-config.js www/
 cp -r js www/
 echo "window.APP_BUILD=${GITHUB_RUN_NUMBER:-0};" > www/version.js
 
@@ -123,6 +123,7 @@ KT=$(keytool -list -v -keystore myevent.keystore -alias myevent -storepass "$KSP
 CERT=$(printf '%s\n' "$KT" | sed -n 's/.*SHA256: *//p' | head -n1) || CERT=""
 if [ -n "$CERT" ]; then sed -i "s/__CERT_SHA256__/$CERT/" "$J/MainActivity.java"; echo "Security: certificate check lag gaya"; else echo "Security: certificate nahi mila, check skip"; fi
 grep -q "play-services-auth" "$G" || sed -i "0,/^dependencies {/s//dependencies {\n    implementation 'com.google.android.gms:play-services-auth:21.2.0'/" "$G"
+grep -q "androidx.biometric:biometric" "$G" || sed -i "0,/^dependencies {/s//dependencies {\n    implementation 'androidx.biometric:biometric:1.1.0'/" "$G"
 grep -n "versionCode\|storeFile" "$G"
 
 # Maven Central 429 rate-limit se bachne ke liye Google Maven mirror pehle lagao
