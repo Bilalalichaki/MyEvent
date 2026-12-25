@@ -26,7 +26,7 @@ export function noteAppBackground() {
 export function getLockCfg(me) {
   const s = jget(lockKey(me), {}) || {};
   return {
-    enabled: !!s.enabled && !!s.pinHash,
+    enabled: !!s.enabled && (!!s.pinHash || s.bio === true),
     bio: s.bio !== false,
     pinHash: String(s.pinHash || ''),
     salt: String(s.salt || ''),
@@ -38,7 +38,7 @@ export function getLockCfg(me) {
 export function saveLockCfg(me, cfg, syncCloud = true) {
   if (!me || !me.email) return;
   lsSet(lockKey(me), JSON.stringify({
-    enabled: !!cfg.enabled && !!cfg.pinHash,
+    enabled: !!cfg.enabled && (!!cfg.pinHash || cfg.bio === true),
     bio: cfg.bio !== false,
     pinHash: String(cfg.pinHash || ''),
     salt: String(cfg.salt || ''),
@@ -174,7 +174,7 @@ export async function requireUnlock(me, opts = {}) {
           <button type="button" class="lk-key" data-lk="0" ${waitSec > 0 ? 'disabled' : ''}>0</button>
           <button type="button" class="lk-key act" data-lk="back" aria-label="Backspace">&#9003;</button>
         </div>
-        <button type="button" class="linkbtn lock-forgot" data-lk="forgot">PIN bhool gaye? Logout karein</button>
+        ${opts.allowBack ? '<button type="button" class="linkbtn lock-forgot" data-lk="cancel">Wapas Login Page par jayein</button>' : '<button type="button" class="linkbtn lock-forgot" data-lk="forgot">PIN bhool gaye? Logout karein</button>'}
       </div>`;
       ov.classList.remove('hidden');
     };
@@ -222,6 +222,10 @@ export async function requireUnlock(me, opts = {}) {
       const b = ev.target.closest('[data-lk]');
       if (!b) return;
       const k = b.dataset.lk;
+      if (k === 'cancel') {
+        finish(false);
+        return;
+      }
       if (k === 'forgot') {
         if (await ask('Account se logout karke dobara login karein ge taake naya PIN laga sakein?', 'Logout', 'Nahi')) {
           clearLockCfg(me);
@@ -360,7 +364,7 @@ export function shouldLockOnResume(me) {
   if (!me || !me.email || locked) return false;
   if (Date.now() < bypassUntil) return false;
   const cfg = getLockCfg(me);
-  if (!cfg.enabled || !cfg.pinHash) return false;
+  if (!cfg.enabled || (!cfg.pinHash && !cfg.bio)) return false;
   if (!bgAt) return false;
   return (Date.now() - bgAt) >= cfg.timeoutSec * 1000;
 }

@@ -215,6 +215,8 @@ document.addEventListener('click', ev => {
 const blockedSt = st => st === 'pending' || st === 'rejected' || st === 'expired' || st === 'outdated' || st === 'blocked' || st === 'maintenance';
 const flagOn = k => !ctx.appConfig || !ctx.appConfig.flags || ctx.appConfig.flags[k] !== false;
 let sessionUnlockedFor = '';
+let lockedUser = null;
+let workspaceLoadedFor = '';
 function openGH() { window.location.href = 'https://github.com/Bilalalichaki'; }
 
 let bootT0 = (typeof performance !== 'undefined' ? performance.now() : 0);
@@ -287,6 +289,20 @@ function countUp() {
   });
 }
 
+function updateNavInd() {
+  const ind = $('#navInd');
+  const on = document.querySelector('.nav button.on');
+  if (!ind || !on || !ind.parentElement) return;
+  const pill = on.querySelector('.pill') || on;
+  const navRect = ind.parentElement.getBoundingClientRect();
+  const r = pill.getBoundingClientRect();
+  if (!r.width || !navRect.width) return;
+  ind.style.width = r.width + 'px';
+  ind.style.transform = `translate3d(${Math.round(r.left - navRect.left)}px, 0, 0)`;
+  ind.style.opacity = '1';
+}
+window.addEventListener('resize', () => { requestAnimationFrame(updateNavInd); });
+
 function render() {
   if (!ctx.me || blockedSt(ctx.me.status)) return;
   ctx.latestUpdate = latestUpdate;
@@ -298,11 +314,12 @@ function render() {
     h = fn(ctx);
   }
   const key = ctx.view + '|' + getLang() + '|' + h;
-  if (key === render.k) { setBar(); return; }
+  if (key === render.k) { setBar(); requestAnimationFrame(updateNavInd); return; }
   render.k = key;
   $('#view').innerHTML = h;
   if (ctx.view === 'dash' && countNext) { countNext = false; countUp(); }
   document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('on', b.dataset.v === ctx.view));
+  requestAnimationFrame(updateNavInd);
   fabShow();
   setBar();
 }
@@ -425,10 +442,10 @@ function rollbackEv(prev) {
 function saveEvPatch(ev, patch, prev, failTag = 'event.patch') {
   const exec = (ctx.store && ctx.store.patchEvent)
     ? Promise.resolve(ctx.store.patchEvent(ev.id, patch)).catch(er => {
-        if (er && er.code === 'not-found') return ctx.store.save(ev);
+        if (er && er.code === 'not-found') return ctx.store.save(norm(ev));
         throw er;
       })
-    : Promise.resolve(ctx.store.save(ev));
+    : Promise.resolve(ctx.store.save(norm(ev)));
   return exec.catch(er => {
     rollbackEv(prev);
     reportBug(failTag, er, ctx);
@@ -1938,7 +1955,7 @@ document.addEventListener('change', async ev => {
     } else if (lk.enabled) {
       const ok = await openPinSetup(ctx.me, { verifyFirst: true, onlyVerify: true });
       if (ok) {
-        saveLockCfg(ctx.me, { ...lk, enabled: false });
+        saveLockCfg(ctx.me, { ...lk, enabled: !!(lk.bio && ctx.bioAvail), pinHash: '', salt: '' });
         toast('App PIN lock band kar diya');
       }
       showSettings(ctx, 'sec');
@@ -1947,8 +1964,11 @@ document.addEventListener('change', async ev => {
   }
   if (t.id === 'secBioOn') {
     const lk = getLockCfg(ctx.me);
-    saveLockCfg(ctx.me, { ...lk, bio: t.checked });
+    const nextEn = t.checked ? true : !!lk.pinHash;
+    saveLockCfg(ctx.me, { ...lk, enabled: nextEn, bio: t.checked });
+    if (t.checked) sessionUnlockedFor = ctx.me.email;
     toast(t.checked ? 'Biometric unlock ON ho gaya' : 'Biometric unlock OFF ho gaya');
+    showSettings(ctx, 'sec');
     return;
   }
   if (t.id === 'secLockWait') {
@@ -2112,11 +2132,10 @@ $('#sheetBody').addEventListener('touchend', e => {
 /* AppBar, FAB, Sheet Backdrop */
 const fabClick = () => { if (ctx.store) { haptic('light'); showPicker(ctx); } };
 $('#fab').onclick = fabClick;
-if ($('#btnAddTop')) $('#btnAddTop').onclick = fabClick;
 let fabT = 0, fabTop = 0;
 const fabShow = () => {
   const f = $('#fab'); if (!f) return;
-  const showFab = ['cross', 'mine', 'cal'].includes(ctx.view);
+  const showFab = ctx.view !== 'quote';
   f.classList.toggle('hidden', !showFab);
   if (!showFab) return;
   f.classList.remove('mini');
@@ -2229,8 +2248,15 @@ $('#btnAuth').onclick = async () => {
       }
       authFailCount = 0; authCoolUntil = 0;
     } else {
-      await ctx.store.signIn(email, pass);
+      const prevLocked = lockedUser;
+      const signedEmail = await ctx.store.signIn(email, pass);
       authFailCount = 0; authCoolUntil = 0;
+      const resolvedEmail = signedEmail || (email.includes('@') ? email : '');
+      if (resolvedEmail) sessionUnlockedFor = resolvedEmail;
+      if (prevLocked && (!resolvedEmail || resolvedEmail === prevLocked.email)) {
+        const target = ctx.me && ctx.me.email === prevLocked.email ? ctx.me : prevLocked;
+        await playUnlockAndOpen(target, 'Login ho gaya');
+      }
     }
   } catch (er) {
     authFailCount++;
@@ -2350,8 +2376,119 @@ function showLoader(on) {
   else { clearTimeout(showLoader.t); if (!l.classList.contains('hidden')) { l.classList.add('out'); setTimeout(() => l.classList.add('hidden'), 260); } }
 }
 
+function clearLockedAuthUI() {
+  lockedUser = null;
+  $('#authLockBar')?.classList.add('hidden');
+  $('#bioAuthZone')?.classList.add('hidden');
+  $('#authTabs')?.classList.remove('hidden');
+}
+
+function updateLockBioVisibility(u) {
+  if (!u || !lockedUser || lockedUser.email !== u.email) return;
+  const lk = getLockCfg(u);
+  const canBio = !!(lk.enabled && (lk.bio || ctx.bioAvail));
+  const canPin = !!(lk.enabled && lk.pinHash);
+  $('#btnBioLogin')?.classList.toggle('hidden', !canBio);
+  $('#btnPinLogin')?.classList.toggle('hidden', !canPin);
+}
+
+function showLockedAuth(u) {
+  if (!u || !u.email) return;
+  const same = lockedUser && lockedUser.email === u.email && !$('#auth').classList.contains('hidden');
+  const studio = (u.studio || lsGet('me_studio_' + u.email, '') || u.name || 'MyEvent Studio').trim();
+  lockedUser = { ...u, studio };
+  hideBoot(); showLoader(false);
+  try { closeSheet(ctx); } catch { /* ignore */ }
+  $('#app').classList.add('hidden');
+  $('#gate').classList.add('hidden');
+  $('#gsetup').classList.add('hidden');
+  $('#auth').classList.remove('hidden');
+  if ($('#albAv')) $('#albAv').textContent = (studio || u.name || '?').trim().charAt(0).toUpperCase();
+  if ($('#albStudio')) $('#albStudio').textContent = studio;
+  if ($('#albEmail')) $('#albEmail').textContent = u.email;
+  $('#authLockBar')?.classList.remove('hidden');
+  $('#bioAuthZone')?.classList.remove('hidden');
+  $('#authTabs')?.classList.add('hidden');
+  updateLockBioVisibility(lockedUser);
+  if (!same) {
+    setAuthMode('in');
+    const savedId = lsGet('me_username', '') || u.email;
+    if ($('#aEmail')) $('#aEmail').value = savedId;
+    if ($('#aPass')) { $('#aPass').value = ''; try { pwFx.reset(); } catch { /* ignore */ } }
+    if ($('#aErr')) $('#aErr').textContent = '';
+    const ac = $('#authCard'); if (ac) ac.classList.remove('busy', 'ok');
+  }
+}
+
+async function playUnlockAndOpen(u, msg = 'Unlock ho gaya') {
+  if (!u || !u.email) return;
+  sessionUnlockedFor = u.email;
+  lockedUser = null;
+  const ac = $('#authCard');
+  if (ac && !$('#auth').classList.contains('hidden')) {
+    if ($('#busyTxt')) $('#busyTxt').textContent = msg;
+    ac.classList.add('busy', 'ok');
+    await new Promise(r => setTimeout(r, 720));
+    ac.classList.remove('busy', 'ok');
+  }
+  clearLockedAuthUI();
+  const target = (ctx.me && ctx.me.email === u.email) ? ctx.me : { ...u, studio: u.studio || lsGet('me_studio_' + u.email, ''), role: lsGet('me_role_' + u.email, u.email === ADMIN_EMAIL ? 'admin' : 'user'), status: lsGet('me_status_' + u.email, 'approved') };
+  ctx.me = target;
+  await enterWorkspace(target, workspaceLoadedFor !== target.email, true);
+}
+
+if ($('#btnBioLogin')) {
+  $('#btnBioLogin').onclick = async () => {
+    if (!lockedUser || $('#btnBioLogin').classList.contains('scanning')) return;
+    const u = lockedUser;
+    const b = $('#btnBioLogin');
+    $('#aErr').textContent = '';
+    b.classList.add('scanning');
+    haptic('medium');
+    try {
+      const r = await bioPrompt(u.studio || u.name || 'MyEvent Studio');
+      b.classList.remove('scanning');
+      if (r && r.ok) {
+        haptic('light');
+        await playUnlockAndOpen(u, 'Biometric Verified');
+      } else {
+        haptic('error');
+        $('#aErr').textContent = (r && r.msg) || 'Biometric verify nahi hua — Password ya PIN use karein';
+      }
+    } catch {
+      b.classList.remove('scanning');
+      $('#aErr').textContent = 'Biometric check nahi ho saka — Password ya PIN use karein';
+    }
+  };
+}
+if ($('#btnPinLogin')) {
+  $('#btnPinLogin').onclick = async () => {
+    if (!lockedUser) return;
+    const u = lockedUser;
+    const ok = await requireUnlock(u, {
+      autoBio: false,
+      allowBack: true,
+      onForgotLogout: () => ctx.store && ctx.store.signOut && ctx.store.signOut()
+    });
+    if (ok && (!ctx.me || ctx.me.email === u.email)) {
+      await playUnlockAndOpen(u, 'PIN Verified');
+    }
+  };
+}
+if ($('#btnSwitchAcc')) {
+  $('#btnSwitchAcc').onclick = async () => {
+    clearLockedAuthUI();
+    sessionUnlockedFor = '';
+    workspaceLoadedFor = '';
+    if (ctx.store && ctx.store.signOut) { try { await ctx.store.signOut(); } catch { /* ignore */ } }
+    showAuth();
+  };
+}
+
 function showAuth() {
   sessionUnlockedFor = '';
+  workspaceLoadedFor = '';
+  clearLockedAuthUI();
   ctx.me = null; ctx.events = []; ctx.allEv = []; ctx.trash = []; ctx.team = [];
   ctx.notifs = []; ctx.studios = []; ctx.pendingUsers = []; evSig = ''; pastShown = false; resetSchedSig();
   try { unsubE(); } catch {} try { unsubN(); } catch {} try { unsubS(); } catch {} try { unsubP(); } catch {}
@@ -2493,7 +2630,7 @@ function showGate(status) {
 }
 
 const WA_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M20.5 3.5A11.8 11.8 0 0 0 .1 11.9c0 2.1.6 4.1 1.6 5.9L0 24l6.4-1.7a11.9 11.9 0 0 0 5.6 1.4h0A11.9 11.9 0 0 0 20.5 3.5zM12 21.7h0a9.8 9.8 0 0 1-5-1.4l-.4-.2-3.8 1 1-3.7-.2-.4A9.8 9.8 0 1 1 12 21.7zm5.4-7.3c-.3-.1-1.7-.9-2-1s-.5-.1-.7.1-.8 1-1 1.2-.4.2-.6.1a8 8 0 0 1-4-3.5c-.3-.5.3-.5.9-1.6.1-.2 0-.4 0-.5l-.9-2.2c-.2-.6-.5-.5-.7-.5h-.6a1.2 1.2 0 0 0-.9.4 3.7 3.7 0 0 0-1.1 2.7 6.4 6.4 0 0 0 1.4 3.4 14.7 14.7 0 0 0 5.6 4.9c2.1.9 2.9 1 4 .8a3.4 3.4 0 0 0 2.2-1.6 2.7 2.7 0 0 0 .2-1.6c-.1-.1-.3-.2-.6-.3z"/></svg>';
-async function enterWorkspace(u, first = true) {
+async function enterWorkspace(u, first = true, animate = false) {
   hideBoot(); showLoader(false);
   if (ctx.appConfig && ctx.appConfig.maintenanceOn && u.email !== ADMIN_EMAIL) {
     showGate('maintenance');
@@ -2501,15 +2638,21 @@ async function enterWorkspace(u, first = true) {
   }
   const lk = getLockCfg(u);
   if (lk.enabled && sessionUnlockedFor !== u.email) {
-    const ok = await requireUnlock(u, {
-      onForgotLogout: () => ctx.store && ctx.store.signOut && ctx.store.signOut()
-    });
-    if (!ok || !ctx.me || ctx.me.email !== u.email) return;
-    sessionUnlockedFor = u.email;
+    showLockedAuth(u);
+    return;
   }
+  clearLockedAuthUI();
   lsSet('me_user', JSON.stringify({ email: u.email, name: u.name }));
-  $('#auth').classList.add('hidden'); $('#gate').classList.add('hidden'); $('#gsetup').classList.add('hidden'); $('#app').classList.remove('hidden');
-  if (first) {
+  $('#auth').classList.add('hidden'); $('#gate').classList.add('hidden'); $('#gsetup').classList.add('hidden');
+  const appEl = $('#app');
+  appEl.classList.remove('hidden');
+  if (animate) {
+    appEl.classList.remove('unlock-in');
+    void appEl.offsetWidth;
+    appEl.classList.add('unlock-in');
+  }
+  if (first || workspaceLoadedFor !== u.email) {
+    workspaceLoadedFor = u.email;
     ctx.team = jget('me_team_' + u.email, []);
     evSig = '';
     ctx.allEv = jget('me_ev_' + u.email, []).map(norm).filter(e => (e.members || []).includes(u.email));
@@ -2519,6 +2662,13 @@ async function enterWorkspace(u, first = true) {
     setView('dash');
   } else {
     setBar();
+    requestAnimationFrame(updateNavInd);
+  }
+  if (!pastShown && ctx.pastQ().length) {
+    pastShown = true;
+    setTimeout(() => {
+      if (ctx.me && !$('#app').classList.contains('hidden') && !sheetOpen() && $('#dlg').classList.contains('hidden') && ctx.pastQ().length) showPast(ctx);
+    }, 1800);
   }
 }
 
@@ -2620,10 +2770,10 @@ function applyEvents(l, u) {
   queueAutoBackup(ctx);
   webReminders(ctx.events, ctx.me, ctx.team);
   if (!$('#app').classList.contains('hidden')) queueCal(() => ctx);
-  if (!pastShown && ctx.pastQ().length) {
+  if (!pastShown && !$('#app').classList.contains('hidden') && ctx.pastQ().length) {
     pastShown = true;
     setTimeout(() => {
-      if (ctx.me && !sheetOpen() && $('#dlg').classList.contains('hidden') && ctx.pastQ().length) showPast(ctx);
+      if (ctx.me && !$('#app').classList.contains('hidden') && !sheetOpen() && $('#dlg').classList.contains('hidden') && ctx.pastQ().length) showPast(ctx);
     }, 1800);
   }
 }
@@ -3075,7 +3225,11 @@ $('#btnGoogle').onclick = async () => {
   const b = $('#btnGoogle'); b.disabled = true;
   try {
     const r = await googlePick();
-    if (r && r.idToken) { showLoader(true); await ctx.store.signInGoogle(r.idToken); }
+    if (r && r.idToken) {
+      showLoader(true);
+      const signedEmail = await ctx.store.signInGoogle(r.idToken);
+      if (signedEmail) sessionUnlockedFor = signedEmail;
+    }
   } catch (er) {
     showLoader(false);
     $('#aErr').textContent = AUTH_ERR[er.code] || ((er && er.message) || 'Google login nahi hua').replace('Firebase: ', '');
@@ -3086,10 +3240,22 @@ $('#btnGoogle').onclick = async () => {
 (async () => {
   initErrorTracker(() => ctx);
   try { applyTheme(); hydrate(); applyLangUI(); } catch { /* ignore */ }
-  bioCheck().then(r => { ctx.bioAvail = !!(r && r.available); });
+  bioCheck().then(r => {
+    ctx.bioAvail = !!(r && r.available);
+    if (lockedUser) updateLockBioVisibility(lockedUser);
+  });
   try {
     const cu = firebaseConfig ? jget('me_user', null) : null;
-    if (cu && cu.email && (lsGet('me_ev_' + cu.email) || lsGet('me_studio_' + cu.email))) { showUser(cu); hideBoot(); }
+    if (cu && cu.email && (lsGet('me_ev_' + cu.email) || lsGet('me_studio_' + cu.email))) {
+      const lk = getLockCfg(cu);
+      const st = cu.email === ADMIN_EMAIL ? 'approved' : lsGet('me_status_' + cu.email, 'approved');
+      if (lk.enabled && !blockedSt(st) && sessionUnlockedFor !== cu.email) {
+        showLockedAuth({ ...cu, studio: lsGet('me_studio_' + cu.email, '') });
+      } else {
+        showUser(cu);
+        hideBoot();
+      }
+    }
   } catch { /* corrupt cache */ }
   setTimeout(() => { const b = $('#boot'); if (b) b.classList.add('hidden'); }, 4500);
   try { ctx.store = firebaseConfig ? await firebaseStore() : localStore(); }
@@ -3118,9 +3284,8 @@ $('#btnGoogle').onclick = async () => {
       if (st && st.isActive) {
         checkMinBuildLock();
         if (shouldLockOnResume(ctx.me)) {
-          requireUnlock(ctx.me, {
-            onForgotLogout: () => ctx.store && ctx.store.signOut && ctx.store.signOut()
-          }).then(ok => { if (ok && ctx.me) sessionUnlockedFor = ctx.me.email; });
+          sessionUnlockedFor = '';
+          showLockedAuth(ctx.me);
         }
         setTimeout(() => checkUpdate(false, () => render()), 1200);
       }
@@ -3134,7 +3299,7 @@ $('#btnGoogle').onclick = async () => {
         if (document.querySelector('#sheetBody .setmenu')) ctx.retSet = false;
         return closeSheet(ctx);
       }
-      if (ctx.me && ctx.view !== 'dash') return setView('dash');
+      if (ctx.me && !$('#app').classList.contains('hidden') && ctx.view !== 'dash') return setView('dash');
       if (App.exitApp) App.exitApp();
     });
   }

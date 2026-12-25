@@ -1090,12 +1090,12 @@ export function showSettings(ctx, page) {
       ${sec('4-Digit App PIN & Biometric Lock')}
       <div class="dcard">
         <div class="row-sw">
-          <div class="tx"><b>App PIN Lock (Bank Style)</b><small>App kholte waqt pehle Fingerprint / 4-Digit PIN mange</small></div>
-          <label class="sw"><input type="checkbox" id="secPinOn" ${lk.enabled ? 'checked' : ''}><i></i></label>
+          <div class="tx"><b>4-Digit App PIN</b><small>Biometric na chale toh 4-digit PIN backup use karein</small></div>
+          <label class="sw"><input type="checkbox" id="secPinOn" ${lk.enabled && lk.pinHash ? 'checked' : ''}><i></i></label>
         </div>
         <div class="row-sw" style="margin-top:8px">
-          <div class="tx"><b>Biometric / Fingerprint Unlock</b><small>${bioOk ? 'Is phone par Fingerprint / Face lock dastiyab hai' : (NATIVE ? 'Is phone mein biometric set nahi hai' : 'Sirf Android app mein chalta hai')}</small></div>
-          <label class="sw"><input type="checkbox" id="secBioOn" ${lk.bio && bioOk ? 'checked' : ''} ${lk.enabled && bioOk ? '' : 'disabled'}><i></i></label>
+          <div class="tx"><b>Biometric / Fingerprint Unlock</b><small>${bioOk ? 'Login page par Fingerprint / Face lock button dikhao' : (NATIVE ? 'Is phone mein biometric set nahi hai' : 'Sirf Android app mein chalta hai')}</small></div>
+          <label class="sw"><input type="checkbox" id="secBioOn" ${lk.enabled && lk.bio && bioOk ? 'checked' : ''} ${bioOk ? '' : 'disabled'}><i></i></label>
         </div>
         ${lk.enabled ? `
           <label class="f" style="margin-top:10px"><span>Background se wapsi par kab lock ho</span>
@@ -1105,7 +1105,7 @@ export function showSettings(ctx, page) {
               <option value="120" ${lk.timeoutSec === 120 ? 'selected' : ''}>2 minute baad</option>
             </select>
           </label>
-          <button type="button" class="btn-tonal" style="margin-top:10px" data-act="changepin">${ic('lock', 's')} 4-Digit PIN Tabdeel Karein</button>
+          ${lk.pinHash ? `<button type="button" class="btn-tonal" style="margin-top:10px" data-act="changepin">${ic('lock', 's')} 4-Digit PIN Tabdeel Karein</button>` : `<button type="button" class="btn-tonal" style="margin-top:10px" data-act="setuppin">${ic('lock', 's')} 4-Digit PIN Backup Lagayein</button>`}
         ` : `<button type="button" class="btn" style="margin-top:10px" data-act="setuppin">${ic('lock', 's')} 4-Digit PIN &amp; Biometric Lagayein</button>`}
       </div>
       ${sec('Account Email Verification')}

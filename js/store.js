@@ -38,6 +38,7 @@ export function localStore() {
       if (!u || u.pass !== pass) throw new Error('Email / username ya password ghalat hai');
       set('me_session', email);
       authCb({ email, name: u.name });
+      return email;
     },
     async resetPassword() { throw new Error('Password reset sirf online app mein chalta hai'); },
     async signOut() { localStorage.removeItem('me_session'); authCb(null); },
@@ -214,6 +215,7 @@ export async function firebaseStore() {
         email = t.data().email;
       }
       await A.signInWithEmailAndPassword(auth, email, pass);
+      return mail() || email.toLowerCase();
     },
     async resetPassword(email) {
       if (!email.includes('@')) {
@@ -228,6 +230,7 @@ export async function firebaseStore() {
     async getCred() { return null; },
     async signInGoogle(idToken) {
       await A.signInWithCredential(auth, A.GoogleAuthProvider.credential(idToken));
+      return mail();
     },
     async deleteAccount() {
       const u = auth.currentUser, em = mail();

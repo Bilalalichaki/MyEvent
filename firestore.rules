@@ -158,18 +158,22 @@ service cloud.firestore {
     // Domain Validators
     // ===============================================================
 
+    function eventAllowedKeys() {
+      return [
+        'id', 'title', 'type', 'types', 'block', 'date', 'start', 'end', 'venue', 'venueMap',
+        'groom', 'bride', 'brideSide', 'groomSide', 'client', 'clientPhone', 'kind', 'ownerEmail', 'ownerName',
+        'assigned', 'assignedPhone', 'fromName', 'fromContact', 'inviteeEmail',
+        'status', 'notes', 'checks', 'remind', 'total', 'clientTotal', 'advance',
+        'crossFee', 'payments', 'programs', 'services', 'gender', 'hires',
+        'hiredName', 'hiredPhone', 'hiredFee', 'hiredPaid', 'phase', 'holdUntil',
+        'watchers', 'studio', 'paid', 'feePaid', 'paidBy', 'cancelledAt',
+        'happened', 'deletedAt', 'deletedBy', 'lastBy', 'lastByName',
+        'createdAt', 'updatedAt', 'teamEmails', 'members'
+      ];
+    }
+
     function isValidEvent(d, id) {
-      return d.keys().hasOnly([
-               'id', 'title', 'type', 'types', 'block', 'date', 'start', 'end', 'venue', 'venueMap',
-               'groom', 'bride', 'brideSide', 'groomSide', 'client', 'clientPhone', 'kind', 'ownerEmail', 'ownerName',
-               'assigned', 'assignedPhone', 'fromName', 'fromContact', 'inviteeEmail',
-               'status', 'notes', 'checks', 'remind', 'total', 'clientTotal', 'advance',
-               'crossFee', 'payments', 'programs', 'services', 'gender', 'hires',
-               'hiredName', 'hiredPhone', 'hiredFee', 'hiredPaid', 'phase', 'holdUntil',
-               'watchers', 'studio', 'paid', 'feePaid', 'paidBy', 'cancelledAt',
-               'happened', 'deletedAt', 'deletedBy', 'lastBy', 'lastByName',
-               'createdAt', 'updatedAt', 'teamEmails', 'members'
-             ])
+      return d.keys().hasOnly(eventAllowedKeys())
           && validOptStr(d, 'id', 120) && (d.get('id', id) == null || d.get('id', id) == '' || d.get('id', id) == id)
           && validOptStr(d, 'title', 300)
           && validOptStr(d, 'type', 120)
@@ -228,6 +232,74 @@ service cloud.firestore {
           && validOptStr(d, 'updatedAt', 60)
           && validOptList(d, 'teamEmails', 30)
           && 'members' in d && d.members is list && d.members.size() >= 1 && d.members.size() <= 50;
+    }
+
+    // Validate only keys touched on update so untouched legacy fields/types on old docs don't block partial patches
+    function isValidEventAffectedFields(reqData, affected, id) {
+      return (!('id' in affected) || (validOptStr(reqData, 'id', 120) && (reqData.get('id', id) == null || reqData.get('id', id) == '' || reqData.get('id', id) == id)))
+          && (!('title' in affected) || validOptStr(reqData, 'title', 300))
+          && (!('type' in affected) || validOptStr(reqData, 'type', 120))
+          && (!('types' in affected) || validOptList(reqData, 'types', 30))
+          && (!('block' in affected) || validOptBool(reqData, 'block'))
+          && (!('date' in affected) || validOptStr(reqData, 'date', 30))
+          && (!('start' in affected) || validOptStr(reqData, 'start', 20))
+          && (!('end' in affected) || validOptStr(reqData, 'end', 20))
+          && (!('venue' in affected) || validOptStr(reqData, 'venue', 500))
+          && (!('venueMap' in affected) || validOptStr(reqData, 'venueMap', 120))
+          && (!('groom' in affected) || validOptStr(reqData, 'groom', 150))
+          && (!('bride' in affected) || validOptStr(reqData, 'bride', 150))
+          && (!('brideSide' in affected) || validOptBool(reqData, 'brideSide'))
+          && (!('groomSide' in affected) || validOptBool(reqData, 'groomSide'))
+          && (!('client' in affected) || validOptStr(reqData, 'client', 200))
+          && (!('clientPhone' in affected) || validOptStr(reqData, 'clientPhone', 40))
+          && (!('kind' in affected) || ('kind' in reqData && reqData.kind in ['personal', 'received', 'given']))
+          && (!('ownerEmail' in affected) || ('ownerEmail' in reqData && validStr(reqData.ownerEmail, 3, 150)))
+          && (!('ownerName' in affected) || validOptStr(reqData, 'ownerName', 150))
+          && (!('assigned' in affected) || validOptStr(reqData, 'assigned', 150))
+          && (!('assignedPhone' in affected) || validOptStr(reqData, 'assignedPhone', 40))
+          && (!('fromName' in affected) || validOptStr(reqData, 'fromName', 150))
+          && (!('fromContact' in affected) || validOptStr(reqData, 'fromContact', 150))
+          && (!('inviteeEmail' in affected) || validOptStr(reqData, 'inviteeEmail', 150))
+          && (!('status' in affected) || (reqData.get('status', '') == null || reqData.get('status', '') in ['', 'pending', 'accepted', 'declined']))
+          && (!('notes' in affected) || validOptStr(reqData, 'notes', 5000))
+          && (!('checks' in affected) || validOptMap(reqData, 'checks', 30))
+          && (!('remind' in affected) || validOptBool(reqData, 'remind'))
+          && (!('total' in affected) || validOptNum(reqData, 'total'))
+          && (!('clientTotal' in affected) || validOptNum(reqData, 'clientTotal'))
+          && (!('advance' in affected) || validOptNum(reqData, 'advance'))
+          && (!('crossFee' in affected) || validOptNum(reqData, 'crossFee'))
+          && (!('payments' in affected) || validOptList(reqData, 'payments', 200))
+          && (!('programs' in affected) || validOptList(reqData, 'programs', 50))
+          && (!('services' in affected) || validOptMap(reqData, 'services', 15))
+          && (!('gender' in affected) || validOptMap(reqData, 'gender', 10))
+          && (!('hires' in affected) || validOptList(reqData, 'hires', 50))
+          && (!('hiredName' in affected) || validOptStr(reqData, 'hiredName', 150))
+          && (!('hiredPhone' in affected) || validOptStr(reqData, 'hiredPhone', 40))
+          && (!('hiredFee' in affected) || validOptNum(reqData, 'hiredFee'))
+          && (!('hiredPaid' in affected) || validOptBool(reqData, 'hiredPaid'))
+          && (!('phase' in affected) || (reqData.get('phase', 'confirmed') == null || reqData.get('phase', 'confirmed') in ['confirmed', 'hold', 'cancelled']))
+          && (!('holdUntil' in affected) || validOptStr(reqData, 'holdUntil', 30))
+          && (!('watchers' in affected) || validOptList(reqData, 'watchers', 30))
+          && (!('studio' in affected) || validOptStr(reqData, 'studio', 150))
+          && (!('paid' in affected) || validOptBool(reqData, 'paid'))
+          && (!('feePaid' in affected) || validOptBool(reqData, 'feePaid'))
+          && (!('paidBy' in affected) || validOptMap(reqData, 'paidBy', 30))
+          && (!('cancelledAt' in affected) || validOptStr(reqData, 'cancelledAt', 60))
+          && (!('happened' in affected) || validOptBool(reqData, 'happened'))
+          && (!('deletedAt' in affected) || validOptStr(reqData, 'deletedAt', 60))
+          && (!('deletedBy' in affected) || validOptStr(reqData, 'deletedBy', 150))
+          && (!('lastBy' in affected) || validOptStr(reqData, 'lastBy', 150))
+          && (!('lastByName' in affected) || validOptStr(reqData, 'lastByName', 150))
+          && (!('createdAt' in affected) || validOptStr(reqData, 'createdAt', 60))
+          && (!('updatedAt' in affected) || validOptStr(reqData, 'updatedAt', 60))
+          && (!('teamEmails' in affected) || validOptList(reqData, 'teamEmails', 30))
+          && (!('members' in affected) || ('members' in reqData && reqData.members is list && reqData.members.size() >= 1 && reqData.members.size() <= 50));
+    }
+
+    function isValidEventUpdate(reqData, resData, id) {
+      return reqData.diff(resData).addedKeys().hasOnly(eventAllowedKeys())
+          && reqData.diff(resData).changedKeys().hasOnly(eventAllowedKeys())
+          && isValidEventAffectedFields(reqData, reqData.diff(resData).affectedKeys(), id);
     }
 
     function isValidNotif(d, id) {
@@ -353,7 +425,7 @@ service cloud.firestore {
                     && me() == lowerStr(request.resource.data.ownerEmail)
                     && me() in request.resource.data.members;
       allow update: if isApproved()
-                    && isValidEvent(request.resource.data, id)
+                    && isValidEventUpdate(request.resource.data, resource.data, id)
                     && (
                       // Owner, studio teammates, ya admin (if member) — ownerEmail aur createdAt immutable
                       ((me() == lowerStr(resource.data.get('ownerEmail', ''))
@@ -361,7 +433,7 @@ service cloud.firestore {
                               && resource.data.teamEmails is list
                               && me() in resource.data.teamEmails)
                           || (isAdmin() && me() in resource.data.members))
-                        && request.resource.data.ownerEmail == resource.data.ownerEmail
+                        && lowerStr(request.resource.data.get('ownerEmail', '')) == lowerStr(resource.data.get('ownerEmail', ''))
                         && (!('createdAt' in resource.data)
                             || resource.data.createdAt == ''
                             || resource.data.createdAt == null

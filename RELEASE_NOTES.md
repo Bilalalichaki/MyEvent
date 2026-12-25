@@ -1,5 +1,8 @@
 ## MyEvent 4.0 (Beta)
-- Commercial Pro UI upgrade: sleek flat-docked bottom navigation bar, non-overlapping buttons, clean tabular numbers aur fast top + button
+- Login & Biometric Upgrade: app open par ab glitch nahi hota — Username/Password Login page ke saath glowing Biometric Fingerprint button (verified check animation), 4-Digit PIN option aur instant Dashboard unlock
+- Tab & FAB Polish: purana floating + Naya Event button wapas, aur bottom navigation bar par smooth sliding indicator pill + icon spring animations
+- Completed & Legacy Event Fix: Firestore rules update verification aur normalized event patch fallback taake Completed click karne par koi permission error na aaye
+- Commercial Pro UI upgrade: sleek flat-docked bottom navigation bar, non-overlapping buttons, clean tabular numbers
 - Save & Payment Permissions Fix: incoming crossings aur legacy events par payment/confirmation ab bina permission error ke save hoti hai
 - Form & Google Maps Upgrade: Bride Side / Groom Side checkboxes, Hire/Crew mein Photo/Video/Drone + Male/Female checkboxes, 75+ Karachi & Pakistan-wide Google Maps venues + GPS Pin, slot clash warning aur default auto-reminders
 - Naye Features: Dashboard par Monthly Revenue/Collection Snapshot aur 1-tap Team Duty Roster (Call Sheet) share
