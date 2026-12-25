@@ -14,7 +14,7 @@ import {
   canDelete, canEdit, crewClashes, crossOutDue, crossOutPaid, crossOutTotal,
   hireDue, hirePaid, hiresOf, incomeDue, incomeGot, incomeTotal, isMine,
   isPaid, isStudioPartner, live, norm, overlap, payOK, payTx, pendingIn,
-  phaseOf, studioOf, titleOf
+  phaseOf, sideLabel, studioOf, titleOf
 } from './js/model.js';
 import { firebaseStore, localStore } from './js/store.js';
 import { googleNative, googlePick } from './js/gauth.js';
@@ -303,8 +303,7 @@ function render() {
   $('#view').innerHTML = h;
   if (ctx.view === 'dash' && countNext) { countNext = false; countUp(); }
   document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('on', b.dataset.v === ctx.view));
-  placeOrb(true);
-  requestAnimationFrame(() => placeOrb(false));
+  fabShow();
   setBar();
 }
 
@@ -423,16 +422,31 @@ function rollbackEv(prev) {
   schedRender();
 }
 
+function saveEvPatch(ev, patch, prev, failTag = 'event.patch') {
+  const exec = (ctx.store && ctx.store.patchEvent)
+    ? Promise.resolve(ctx.store.patchEvent(ev.id, patch)).catch(er => {
+        if (er && er.code === 'not-found') return ctx.store.save(ev);
+        throw er;
+      })
+    : Promise.resolve(ctx.store.save(ev));
+  return exec.catch(er => {
+    rollbackEv(prev);
+    reportBug(failTag, er, ctx);
+    toast('Cloud sync masla: ' + (er && er.message ? er.message : er));
+    return false;
+  });
+}
+
 async function answerInvite(id, ans) {
   const e = ctx.events.find(x => x.id === id); if (!e) return false;
-  const ev = { ...e, status: ans, updatedAt: new Date().toISOString() };
+  const now = new Date().toISOString();
+  const ev = { ...e, status: ans, updatedAt: now };
   const prev = commitEv(ev);
   if (sheetOpen()) closeSheet(ctx);
   schedRender();
   toast(ans === 'accepted' ? 'Crossing qubool kar li' : 'Crossing radd kar di');
-  Promise.resolve(ctx.store.save(ev))
-    .then(() => notify(ev, ans, others(ev)))
-    .catch(er => { rollbackEv(prev); toast('Nahi hua: ' + (er.message || er)); });
+  saveEvPatch(ev, { status: ans, updatedAt: now }, prev, 'event.answerInvite')
+    .then(ok => { if (ok !== false) notify(ev, ans, others(ev)); });
   return true;
 }
 
@@ -506,8 +520,11 @@ async function saveForm() {
 
     const hires = FS.hires.filter(h => h.name || h.phone || h.fee || h.advance).map((h, i) => {
       const oldH = old ? hiresOf(old)[i] : null;
+      const types = Array.isArray(h.types) && h.types.length ? h.types : (h.type ? [h.type] : []);
       return {
-        name: h.name, phone: h.phone, type: h.type || '', fee: num(h.fee),
+        name: h.name, phone: h.phone, type: types[0] || '', types,
+        male: !!h.male, female: !!h.female,
+        fee: num(h.fee),
         advance: num(h.advance),
         paid: !!h.paid || (oldH ? !!oldH.paid : false)
       };
@@ -535,9 +552,12 @@ async function saveForm() {
       id: old ? old.id : 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
       title,
       type: X ? '' : (programs[0] ? programs[0].name : ''),
-      date, start: on('fFull') ? '' : g('fStart'), end: on('fFull') ? '' : g('fEnd'), venue: g('fVenue'),
+      date, start: on('fFull') ? '' : g('fStart'), end: on('fFull') ? '' : g('fEnd'),
+      venue: g('fVenue'), venueMap: g('fVenueMap'),
       groom: X ? (old ? old.groom || '' : '') : g('fGroom'),
       bride: X ? (old ? old.bride || '' : '') : g('fBride'),
+      brideSide: X ? false : on('fBrideSide'),
+      groomSide: X ? false : on('fGroomSide'),
       client: X && !given ? (old && old.kind === 'received' ? old.client || '' : '') : client,
       clientPhone: X && !given ? (old && old.kind === 'received' ? old.clientPhone || '' : '') : clientPhone,
       kind,
@@ -551,7 +571,7 @@ async function saveForm() {
       status: old ? old.status || '' : (kind === 'received' ? 'accepted' : (inviteeEmail ? 'pending' : '')),
       notes: g('fNotes'),
       checks: X ? (old ? old.checks || {} : {}) : checks,
-      remind: $('#fRemind') ? $('#fRemind').checked : true,
+      remind: old ? (old.remind !== false) : true,
       total: given ? 0 : total,
       clientTotal,
       advance: adv,
@@ -603,6 +623,7 @@ async function saveForm() {
       .then(() => { afterSave(old, ev); autoSaveContactsFromEvent(ev); })
       .catch(er => {
         rollbackEv(prev);
+        reportBug('event.saveForm', er, ctx);
         toast('Cloud sync masla: ' + (er && er.message ? er.message : er));
       });
   } finally {
@@ -679,16 +700,16 @@ async function setPhase(e, ph, quiet) {
     ? (was === 'hold' ? 'Ye hold reject kar dun? Tareekh khali ho jaye gi aur partners ko khabar jaye gi.' : 'Ye event cancel / reject kar dun? Tareekh khali ho jaye gi aur partners ko khabar jaye gi.')
     : ph === 'hold' ? 'Is event ko HOLD par daal dun? Partners ko alert jaye ga.' : '';
   if (!quiet && text && !(await ask(text, ph === 'hold' ? 'Hold karein' : ph === 'cancelled' && was === 'hold' ? 'Reject karo' : 'Cancel / Reject', 'Nahi'))) return;
-  const ev = { ...e, phase: ph, updatedAt: new Date().toISOString(), cancelledAt: ph === 'cancelled' ? new Date().toISOString() : '' };
+  const now = new Date().toISOString(), cancelAt = ph === 'cancelled' ? now : '';
+  const ev = { ...e, phase: ph, updatedAt: now, cancelledAt: cancelAt };
   const prev = commitEv(ev);
   haptic('light');
   if (!quiet && sheetOpen()) closeSheet(ctx);
   schedRender();
   toast(ph === 'confirmed' ? (was === 'hold' ? 'Done! Date pakki ho gayi' : 'Event dobara chalu') : ph === 'hold' ? 'Date Hold par daal di' : 'Event reject/cancel, tareekh khali');
   const ntype = ph === 'confirmed' ? (was === 'hold' ? 'done' : 'update') : ph === 'hold' ? 'hold' : (was === 'hold' ? 'reject' : 'cancel');
-  Promise.resolve(ctx.store.save(ev))
-    .then(() => notify(ev, ntype, others(ev)))
-    .catch(er => { rollbackEv(prev); toast('Nahi hua: ' + (er.message || er)); });
+  saveEvPatch(ev, { phase: ph, cancelledAt: cancelAt, updatedAt: now }, prev, 'event.setPhase')
+    .then(ok => { if (ok !== false) notify(ev, ntype, others(ev)); });
 }
 
 async function savePayment(eventId, target, targetIdx) {
@@ -752,12 +773,15 @@ async function savePayment(eventId, target, targetIdx) {
   schedRender();
   queueAutoBackup(ctx);
 
-  Promise.resolve(ctx.store.save(ev))
-    .then(() => {
-      const teamTargets = (ev.teamEmails || []).filter(m => m !== ctx.me.email);
-      if (teamTargets.length) notify(ev, 'payment', teamTargets, `${ctx.me.name} ne ${titleOf(ev)} mein ${rs(amt)} (${method}) payment record ki.`);
-    })
-    .catch(er => { rollbackEv(prev); toast('Save nahi hua: ' + (er.message || er)); });
+  const patch = { payments: ev.payments, advance: ev.advance, paid: ev.paid, feePaid: ev.feePaid, hires: ev.hires, updatedAt: ev.updatedAt };
+  if (ev.inviteeEmail === ctx.me.email && !isStudioPartner(ev, ctx.me, ctx.team)) {
+    delete patch.feePaid; delete patch.hires;
+  }
+  saveEvPatch(ev, patch, prev, 'payment.save').then(ok => {
+    if (ok === false) return;
+    const teamTargets = (ev.teamEmails || []).filter(m => m !== ctx.me.email);
+    if (teamTargets.length) notify(ev, 'payment', teamTargets, `${ctx.me.name} ne ${titleOf(ev)} mein ${rs(amt)} (${method}) payment record ki.`);
+  });
 }
 
 /* Ek payment event par lagao (savePayment jaisa hisab) — bulk ke liye */
@@ -814,7 +838,14 @@ async function saveBulkPay() {
   if (ctx.khCur) showKhata(ctx.khCur, ctx); else closeSheet(ctx);
   schedRender();
   queueAutoBackup(ctx);
-  for (const s of saved) Promise.resolve(ctx.store.save(s.ev)).catch(er => { rollbackEv(s.prev); toast('Nahi hua: ' + (er.message || er)); });
+  for (const s of saved) {
+    const ev = s.ev;
+    const patch = { payments: ev.payments, advance: ev.advance, paid: ev.paid, feePaid: ev.feePaid, hires: ev.hires, updatedAt: ev.updatedAt };
+    if (ev.inviteeEmail === ctx.me.email && !isStudioPartner(ev, ctx.me, ctx.team)) {
+      delete patch.feePaid; delete patch.hires;
+    }
+    saveEvPatch(ev, patch, s.prev, 'payment.bulk');
+  }
 }
 
 async function deletePayment(eventId, payId) {
@@ -842,50 +873,55 @@ async function deletePayment(eventId, payId) {
   showPayModal(eventId, tx.target, tx.targetIdx || 0, ctx);
   schedRender();
   queueAutoBackup(ctx);
-  Promise.resolve(ctx.store.save(ev)).catch(er => { rollbackEv(prev); toast('Nahi hua: ' + (er.message || er)); });
+  const patch = { payments: ev.payments, advance: ev.advance, paid: ev.paid, feePaid: ev.feePaid, hires: ev.hires, updatedAt: ev.updatedAt };
+  if (ev.inviteeEmail === ctx.me.email && !isStudioPartner(ev, ctx.me, ctx.team)) {
+    delete patch.feePaid; delete patch.hires;
+  }
+  saveEvPatch(ev, patch, prev, 'payment.delete');
 }
 
 async function setPay(id, role, on, idx) {
   const e = ctx.events.find(x => x.id === id); if (!e) return;
-  const ev = role === 'hired'
-    ? { ...e, hires: hiresOf(e).map((h, i) => i === Number(idx) ? { ...h, paid: on } : h), hiredName: '', hiredPhone: '', hiredFee: 0, hiredPaid: false }
+  const now = new Date().toISOString();
+  const patch = role === 'hired'
+    ? { hires: hiresOf(e).map((h, i) => i === Number(idx) ? { ...h, paid: on } : h), hiredName: '', hiredPhone: '', hiredFee: 0, hiredPaid: false, updatedAt: now }
     : role === 'to'
-      ? { ...e, feePaid: on }
+      ? { feePaid: on, updatedAt: now }
       : isStudioPartner(e, ctx.me, ctx.team)
-        ? { ...e, paid: on }
-        : { ...e, paidBy: { ...(e.paidBy || {}), [ctx.me.email]: on } };
-  ev.updatedAt = new Date().toISOString();
+        ? { paid: on, updatedAt: now }
+        : { paidBy: { ...(e.paidBy || {}), [ctx.me.email]: on }, updatedAt: now };
+  const ev = { ...e, ...patch };
   const prev = commitEv(ev);
   const o = khataData(ctx.events, ctx.studios, ctx.me, ctx.team).find(x => x.key === ctx.khCur);
   const b = $('#khb');
   if (o && b) b.innerHTML = khBody(o, ctx);
   schedRender();
-  Promise.resolve(ctx.store.save(ev)).catch(er => { rollbackEv(prev); toast('Save nahi hua: ' + (er.message || er)); });
+  saveEvPatch(ev, patch, prev, 'payment.setPay');
 }
 
 async function softDelete(e) {
-  const ev = { ...e, deletedAt: new Date().toISOString(), deletedBy: ctx.me.email, updatedAt: new Date().toISOString() };
+  const now = new Date().toISOString();
+  const ev = { ...e, deletedAt: now, deletedBy: ctx.me.email, updatedAt: now };
   const prev = commitEv(ev);
   closeSheet(ctx);
   schedRender();
   toast('Dustbin mein chala gaya (30 din tak wapas aa sakta hai)', { undo: () => restoreEv(e.id, true), ms: 5200 });
   queueAutoBackup(ctx);
-  Promise.resolve(ctx.store.save(ev))
-    .then(() => notify(ev, 'deleted', others(ev)))
-    .catch(er => { rollbackEv(prev); reportBug('event.softDelete', er, ctx); toast('Delete nahi hua: ' + (er.message || er)); });
+  saveEvPatch(ev, { deletedAt: now, deletedBy: ctx.me.email, updatedAt: now }, prev, 'event.softDelete')
+    .then(ok => { if (ok !== false) notify(ev, 'deleted', others(ev)); });
 }
 
 async function restoreEv(id, fromUndo = false) {
   const e = ctx.trash.find(x => x.id === id); if (!e) return;
-  const ev = { ...e, deletedAt: '', deletedBy: '', updatedAt: new Date().toISOString(), teamEmails: teamEmailsFor(e), members: membersFor(e) };
+  const now = new Date().toISOString();
+  const ev = { ...e, deletedAt: '', deletedBy: '', updatedAt: now, teamEmails: teamEmailsFor(e), members: membersFor(e) };
   const prev = commitEv(ev);
   toast('Event wapas aa gaya');
   if (!fromUndo || document.querySelector('#sheetBody [data-act="purge"]')) showTrash(ctx);
   schedRender();
   queueAutoBackup(ctx);
-  Promise.resolve(ctx.store.save(ev))
-    .then(() => notify(ev, 'restored', others(ev)))
-    .catch(er => { rollbackEv(prev); reportBug('event.restore', er, ctx); toast('Nahi hua: ' + (er.message || er)); });
+  saveEvPatch(ev, { deletedAt: '', deletedBy: '', updatedAt: now, teamEmails: ev.teamEmails, members: ev.members }, prev, 'event.restore')
+    .then(ok => { if (ok !== false) notify(ev, 'restored', others(ev)); });
 }
 
 async function purgeEv(id) {
@@ -929,9 +965,9 @@ async function answerHappened(id, yes) {
   }
   schedRender();
   queueAutoBackup(ctx);
-  Promise.resolve(ctx.store.save(ev))
-    .then(() => { if (!yes) notify(ev, was === 'hold' ? 'reject' : 'cancel', others(ev)); })
-    .catch(er => { rollbackEv(prev); toast('Cloud sync masla: ' + (er.message || er)); });
+  const patch = yes ? { happened: true, updatedAt: now } : { phase: 'cancelled', cancelledAt: now, updatedAt: now };
+  saveEvPatch(ev, patch, prev, 'event.answerHappened')
+    .then(ok => { if (ok !== false && !yes) notify(ev, was === 'hold' ? 'reject' : 'cancel', others(ev)); });
 }
 
 /* ================= Team, Studios Sync & Admin Approvals ================= */
@@ -1231,7 +1267,47 @@ async function saveStudio(id) {
 }
 
 async function shareEv(e) {
-  const text = `${titleOf(e)}${phaseOf(e) === 'hold' ? ' (HOLD)' : ''}\n${e.date ? fmtDate(e.date) : ''}${e.start ? ', ' + t12(e.start) + (e.end ? ' - ' + t12(e.end) : '') : ''}\n${e.venue ? 'Jagah: ' + e.venue + '\nMap: ' + mapUrl(e.venue) + '\n' : ''}${e.client ? 'Client: ' + e.client + '\n' : ''}${e.notes ? 'Note: ' + e.notes : ''}`.trim();
+  const side = sideLabel(e);
+  const sv = svcOf(e).join(', ');
+  const crew = hiresOf(e).map(h => {
+    const ts = (Array.isArray(h.types) && h.types.length ? h.types : [h.type]).filter(Boolean).join('/');
+    return `${h.name}${ts ? ` (${ts})` : ''}${h.phone ? ' ' + h.phone : ''}`;
+  }).join(', ');
+  const lines = [
+    `*${titleOf(e)}*${phaseOf(e) === 'hold' ? ' (HOLD)' : ''}`,
+    e.date ? `Date: ${fmtDate(e.date)}${e.start ? ' · ' + t12(e.start) + (e.end ? ' - ' + t12(e.end) : '') : ''}` : '',
+    side ? `Side: ${side}` : '',
+    sv ? `Services: ${sv}` : '',
+    e.groom || e.bride ? `Couple: ${[e.groom && 'Dulha: ' + e.groom, e.bride && 'Dulhan: ' + e.bride].filter(Boolean).join(' · ')}` : '',
+    e.venue ? `Venue: ${e.venue}` : '',
+    (e.venue || e.venueMap) ? `Map: ${mapUrl(e.venue, e.venueMap)}` : '',
+    e.client ? `Client: ${e.client}${e.clientPhone ? ' (' + e.clientPhone + ')' : ''}` : '',
+    crew ? `Crew: ${crew}` : '',
+    e.notes ? `Note: ${e.notes}` : ''
+  ].filter(Boolean);
+  const text = lines.join('\n');
+  try { if (navigator.share) { await navigator.share({ text }); return; } } catch { return; }
+  waGo('', text);
+}
+
+async function shareRoster(rdate) {
+  const dt = rdate || today();
+  const list = ctx.events.filter(e => live(e) && e.date === dt).sort((a, b) => (a.start || '99') < (b.start || '99') ? -1 : 1);
+  if (!list.length) return toast('Aaj koi event nahi');
+  const studio = (ctx.me && ctx.me.studio) || 'MyEvent Studio';
+  const blocks = list.map((e, i) => {
+    const side = sideLabel(e);
+    const crew = hiresOf(e).map(h => h.name).filter(Boolean).join(', ');
+    return [
+      `${i + 1}. *${titleOf(e)}*`,
+      `   Time: ${e.start ? t12(e.start) + (e.end ? ' - ' + t12(e.end) : '') : 'Full Day'}`,
+      side ? `   Side: ${side}` : '',
+      e.venue ? `   Venue: ${e.venue}` : '',
+      (e.venue || e.venueMap) ? `   Map: ${mapUrl(e.venue, e.venueMap)}` : '',
+      crew ? `   Crew: ${crew}` : ''
+    ].filter(Boolean).join('\n');
+  });
+  const text = `*${studio} — Duty Roster (${fmtDate(dt)})*\n\n${blocks.join('\n\n')}`;
   try { if (navigator.share) { await navigator.share({ text }); return; } } catch { return; }
   waGo('', text);
 }
@@ -1566,15 +1642,44 @@ document.addEventListener('click', async ev => {
     return;
   }
   if (d.vfill) {
-    const inp = $('#fVenue');
+    const inp = $('#fVenue'), pinInp = $('#fVenueMap');
+    const lat = Number(d.lat) || 0, lng = Number(d.lng) || 0;
+    const pin = (lat && lng) ? `${lat.toFixed(6)},${lng.toFixed(6)}` : '';
+    if (pinInp) pinInp.value = pin;
     if (inp) {
       inp.value = d.vfill;
-      const ml = $('#mapLink');
-      if (ml) ml.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(d.vfill);
+      const ml = $('#mapLink'), lbl = $('#mapLinkLbl');
+      if (ml) ml.href = mapUrl(d.vfill, pin);
+      if (lbl) lbl.textContent = pin ? 'Saved GPS Pin · Maps mein kholein' : 'Google Maps mein kholein';
     }
     const b = $('#vSug'); if (b) { b.innerHTML = ''; b.classList.add('hidden'); }
     return;
   }
+  if (d.act === 'gpspin') {
+    if (!navigator.geolocation) return toast('Is device par GPS support nahi hai');
+    pauseAutoLock();
+    toast('Current GPS location pakad rahe hain...');
+    navigator.geolocation.getCurrentPosition(async pos => {
+      const lat = pos.coords.latitude.toFixed(6), lng = pos.coords.longitude.toFixed(6);
+      const pin = `${lat},${lng}`;
+      const pinInp = $('#fVenueMap'); if (pinInp) pinInp.value = pin;
+      const ml = $('#mapLink'), lbl = $('#mapLinkLbl');
+      if (ml) ml.href = mapUrl($('#fVenue')?.value || '', pin);
+      if (lbl) lbl.textContent = 'GPS Pin Save · Maps mein kholein';
+      const inp = $('#fVenue');
+      if (inp && !inp.value.trim()) {
+        inp.value = `GPS Location (${lat}, ${lng})`;
+        try {
+          const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`);
+          const j = await r.json();
+          if (j && j.display_name) inp.value = String(j.display_name).split(',').slice(0, 4).join(',').trim();
+        } catch { /* keep coordinates */ }
+      }
+      toast('Exact GPS Pin lag gaya!');
+    }, () => toast('Location permission on karein (GPS nahi mila)'), { enableHighAccuracy: true, timeout: 10000 });
+    return;
+  }
+  if (d.act === 'roster') return shareRoster(d.rdate);
 
   if (d.act === 'remopen') { const bx = $('#remBox'); if (bx) bx.classList.toggle('hidden'); return; }
   if (d.remadd !== undefined) {
@@ -1876,11 +1981,13 @@ document.addEventListener('change', async ev => {
   }
   if (t.dataset.pay) { const [id, role, ix] = t.dataset.pay.split('|'); return setPay(id, role, t.checked, ix); }
   if (t.dataset.paidin && ctx.editing) {
-    const ev2 = { ...ctx.editing, paidBy: { ...(ctx.editing.paidBy || {}), [ctx.me.email]: t.checked }, updatedAt: new Date().toISOString() };
+    const now = new Date().toISOString();
+    const paidBy = { ...(ctx.editing.paidBy || {}), [ctx.me.email]: t.checked };
+    const ev2 = { ...ctx.editing, paidBy, updatedAt: now };
     const prev = commitEv(ev2);
     ctx.editing = ev2;
     schedRender();
-    Promise.resolve(ctx.store.save(ev2)).catch(er => { rollbackEv(prev); toast('Save nahi hua: ' + (er.message || er)); });
+    saveEvPatch(ev2, { paidBy, updatedAt: now }, prev, 'event.paidin');
     return;
   }
   if (t.dataset.ck === undefined || !ctx.editing) return;
@@ -1888,7 +1995,8 @@ document.addEventListener('change', async ev => {
   const n = Object.values(checks).filter(Boolean).length;
   const cnt = $('#ckCnt'); if (cnt) cnt.textContent = `${n}/${CHECKS.length}`;
   ctx.editing = { ...ctx.editing, checks };
-  try { await ctx.store.save(ctx.editing); } catch { /* ignore */ }
+  const prev = commitEv(ctx.editing);
+  saveEvPatch(ctx.editing, { checks, updatedAt: new Date().toISOString() }, prev, 'event.checklist');
 });
 
 let whoT = 0;
@@ -1896,7 +2004,11 @@ document.addEventListener('input', ev => {
   const t = ev.target, id = t.id;
   if (id === 'fTotal' || id === 'fAdvance' || id === 'fClientTotal') calcRem(ctx);
   else if (id === 'bAmt') bulkPreview();
-  else if (id === 'fVenue') venueSearch(t.value, ctx);
+  else if (id === 'fVenue') {
+    const pm = $('#fVenueMap'), lbl = $('#mapLinkLbl');
+    if (pm && pm.value) { pm.value = ''; if (lbl) lbl.textContent = 'Google Maps mein kholein'; }
+    venueSearch(t.value, ctx);
+  }
   if (t.dataset && t.dataset.acinput) showAutocomplete(t, ctx);
   if (/^(hn|hp)\d+$/.test(id)) checkAllHireClashes(ctx);
   if (t.dataset && t.dataset.who) {
@@ -1998,9 +2110,19 @@ $('#sheetBody').addEventListener('touchend', e => {
 }, { passive: true });
 
 /* AppBar, FAB, Sheet Backdrop */
-$('#fab').onclick = () => { if (ctx.store) { haptic('light'); showPicker(ctx); } };
+const fabClick = () => { if (ctx.store) { haptic('light'); showPicker(ctx); } };
+$('#fab').onclick = fabClick;
+if ($('#btnAddTop')) $('#btnAddTop').onclick = fabClick;
 let fabT = 0, fabTop = 0;
-const fabShow = () => { const f = $('#fab'); f.classList.remove('mini'); clearTimeout(fabT); fabT = setTimeout(() => f.classList.add('mini'), 3200); };
+const fabShow = () => {
+  const f = $('#fab'); if (!f) return;
+  const showFab = ['cross', 'mine', 'cal'].includes(ctx.view);
+  f.classList.toggle('hidden', !showFab);
+  if (!showFab) return;
+  f.classList.remove('mini');
+  clearTimeout(fabT);
+  fabT = setTimeout(() => f.classList.add('mini'), 2800);
+};
 fabShow();
 $('#view').addEventListener('scroll', () => {
   const f = $('#fab'), t = $('#view').scrollTop;
@@ -2219,19 +2341,7 @@ function planExpiredNow() {
   return !!(snap && planInfo(snap).state === 'expired');
 }
 
-function placeOrb(anim) {
-  const nav = document.querySelector('.nav'); if (!nav) return;
-  const on = nav.querySelector('button.on'), orb = nav.querySelector('.orb');
-  if (!on || !orb || !nav.offsetWidth) return;
-  const pill = on.querySelector('.pill');
-  if (orb.dataset.v !== on.dataset.v && pill && pill.querySelector('svg')) {
-    const first = !orb.dataset.v;
-    orb.innerHTML = pill.innerHTML; orb.dataset.v = on.dataset.v;
-    if (anim && !first) { orb.classList.remove('go'); void orb.offsetWidth; orb.classList.add('go'); }
-  }
-  nav.style.setProperty('--nx', (on.offsetLeft + on.offsetWidth / 2) + 'px');
-}
-window.addEventListener('resize', () => placeOrb(false));
+
 
 function showLoader(on) {
   if (!on) { try { $('#authCard').classList.remove('busy', 'ok'); } catch { /* ignore */ } }

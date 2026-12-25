@@ -8,11 +8,11 @@ service cloud.firestore {
     //
     // Collection: events/{id}
     //   Owner, studio teammates (teamEmails), and crossing invitees/watchers (members).
-    //   Fields: id, title, type, block, date, start, end, venue, groom, bride, client,
-    //           clientPhone, kind, ownerEmail (immutable), ownerName, assigned, assignedPhone,
-    //           fromName, fromContact, inviteeEmail, status, notes, checks, remind, total,
-    //           clientTotal, advance, crossFee, payments, programs, services, gender, hires,
-    //           hiredName, hiredPhone, hiredFee, hiredPaid, phase, holdUntil, watchers,
+    //   Fields: id, title, type, types, block, date, start, end, venue, venueMap, groom, bride,
+    //           brideSide, groomSide, client, clientPhone, kind, ownerEmail (immutable), ownerName,
+    //           assigned, assignedPhone, fromName, fromContact, inviteeEmail, status, notes, checks,
+    //           remind, total, clientTotal, advance, crossFee, payments, programs, services, gender,
+    //           hires, hiredName, hiredPhone, hiredFee, hiredPaid, phase, holdUntil, watchers,
     //           studio, paid, feePaid, paidBy, cancelledAt, happened, deletedAt, deletedBy,
     //           lastBy, lastByName, createdAt, updatedAt, teamEmails, members
     //
@@ -82,7 +82,46 @@ service cloud.firestore {
     }
 
     function validOptStr(data, field, maxLen) {
-      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+      return !(field in data)
+          || data[field] == null
+          || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function validOptBool(data, field) {
+      return !(field in data) || data[field] == null || data[field] is bool;
+    }
+
+    function validOptNum(data, field) {
+      return !(field in data) || data[field] == null || data[field] is number;
+    }
+
+    function validOptList(data, field, maxLen) {
+      return !(field in data)
+          || data[field] == null
+          || (data[field] is list && data[field].size() <= maxLen);
+    }
+
+    function validOptMap(data, field, maxLen) {
+      return !(field in data)
+          || data[field] == null
+          || (data[field] is map && data[field].size() <= maxLen);
+    }
+
+    function lowerStr(val) {
+      return val is string ? val.lower() : '';
+    }
+
+    function mapOrEmpty(val) {
+      return val is map ? val : {};
+    }
+
+    function isValidPaidByPatch(reqData, resData) {
+      return !reqData.diff(resData).affectedKeys().hasAny(['paidBy'])
+          || ('paidBy' in reqData
+              && reqData.paidBy is map
+              && reqData.paidBy.diff(mapOrEmpty(resData.get('paidBy', {}))).affectedKeys().hasOnly([me()])
+              && (!(me() in reqData.paidBy)
+                  || reqData.paidBy[me()] is bool));
     }
 
     // Plan: purana account (koi plan nahi) chalta rahe ga; trial/paid ki muddat baaqi honi chahiye
@@ -121,8 +160,8 @@ service cloud.firestore {
 
     function isValidEvent(d, id) {
       return d.keys().hasOnly([
-               'id', 'title', 'type', 'block', 'date', 'start', 'end', 'venue',
-               'groom', 'bride', 'client', 'clientPhone', 'kind', 'ownerEmail', 'ownerName',
+               'id', 'title', 'type', 'types', 'block', 'date', 'start', 'end', 'venue', 'venueMap',
+               'groom', 'bride', 'brideSide', 'groomSide', 'client', 'clientPhone', 'kind', 'ownerEmail', 'ownerName',
                'assigned', 'assignedPhone', 'fromName', 'fromContact', 'inviteeEmail',
                'status', 'notes', 'checks', 'remind', 'total', 'clientTotal', 'advance',
                'crossFee', 'payments', 'programs', 'services', 'gender', 'hires',
@@ -131,16 +170,20 @@ service cloud.firestore {
                'happened', 'deletedAt', 'deletedBy', 'lastBy', 'lastByName',
                'createdAt', 'updatedAt', 'teamEmails', 'members'
              ])
-          && validOptStr(d, 'id', 120) && d.get('id', id) == id
+          && validOptStr(d, 'id', 120) && (d.get('id', id) == null || d.get('id', id) == '' || d.get('id', id) == id)
           && validOptStr(d, 'title', 300)
           && validOptStr(d, 'type', 120)
-          && (!('block' in d) || d.block is bool)
+          && validOptList(d, 'types', 30)
+          && validOptBool(d, 'block')
           && validOptStr(d, 'date', 30)
           && validOptStr(d, 'start', 20)
           && validOptStr(d, 'end', 20)
           && validOptStr(d, 'venue', 500)
+          && validOptStr(d, 'venueMap', 120)
           && validOptStr(d, 'groom', 150)
           && validOptStr(d, 'bride', 150)
+          && validOptBool(d, 'brideSide')
+          && validOptBool(d, 'groomSide')
           && validOptStr(d, 'client', 200)
           && validOptStr(d, 'clientPhone', 40)
           && d.get('kind', 'personal') in ['personal', 'received', 'given']
@@ -151,39 +194,39 @@ service cloud.firestore {
           && validOptStr(d, 'fromName', 150)
           && validOptStr(d, 'fromContact', 150)
           && validOptStr(d, 'inviteeEmail', 150)
-          && d.get('status', '') in ['', 'pending', 'accepted', 'declined']
+          && (d.get('status', '') == null || d.get('status', '') in ['', 'pending', 'accepted', 'declined'])
           && validOptStr(d, 'notes', 5000)
-          && (!('checks' in d) || (d.checks is map && d.checks.size() <= 30))
-          && (!('remind' in d) || d.remind is bool)
-          && (!('total' in d) || d.total is number)
-          && (!('clientTotal' in d) || d.clientTotal is number)
-          && (!('advance' in d) || d.advance is number)
-          && (!('crossFee' in d) || d.crossFee is number)
-          && (!('payments' in d) || (d.payments is list && d.payments.size() <= 200))
-          && (!('programs' in d) || (d.programs is list && d.programs.size() <= 50))
-          && (!('services' in d) || (d.services is map && d.services.size() <= 15))
-          && (!('gender' in d) || (d.gender is map && d.gender.size() <= 10))
-          && (!('hires' in d) || (d.hires is list && d.hires.size() <= 50))
+          && validOptMap(d, 'checks', 30)
+          && validOptBool(d, 'remind')
+          && validOptNum(d, 'total')
+          && validOptNum(d, 'clientTotal')
+          && validOptNum(d, 'advance')
+          && validOptNum(d, 'crossFee')
+          && validOptList(d, 'payments', 200)
+          && validOptList(d, 'programs', 50)
+          && validOptMap(d, 'services', 15)
+          && validOptMap(d, 'gender', 10)
+          && validOptList(d, 'hires', 50)
           && validOptStr(d, 'hiredName', 150)
           && validOptStr(d, 'hiredPhone', 40)
-          && (!('hiredFee' in d) || d.hiredFee is number)
-          && (!('hiredPaid' in d) || d.hiredPaid is bool)
-          && d.get('phase', 'confirmed') in ['confirmed', 'hold', 'cancelled']
+          && validOptNum(d, 'hiredFee')
+          && validOptBool(d, 'hiredPaid')
+          && (d.get('phase', 'confirmed') == null || d.get('phase', 'confirmed') in ['confirmed', 'hold', 'cancelled'])
           && validOptStr(d, 'holdUntil', 30)
-          && (!('watchers' in d) || (d.watchers is list && d.watchers.size() <= 30))
+          && validOptList(d, 'watchers', 30)
           && validOptStr(d, 'studio', 150)
-          && (!('paid' in d) || d.paid is bool)
-          && (!('feePaid' in d) || d.feePaid is bool)
-          && (!('paidBy' in d) || (d.paidBy is map && d.paidBy.size() <= 30))
+          && validOptBool(d, 'paid')
+          && validOptBool(d, 'feePaid')
+          && validOptMap(d, 'paidBy', 30)
           && validOptStr(d, 'cancelledAt', 60)
-          && (!('happened' in d) || d.happened is bool)
+          && validOptBool(d, 'happened')
           && validOptStr(d, 'deletedAt', 60)
           && validOptStr(d, 'deletedBy', 150)
           && validOptStr(d, 'lastBy', 150)
           && validOptStr(d, 'lastByName', 150)
           && validOptStr(d, 'createdAt', 60)
           && validOptStr(d, 'updatedAt', 60)
-          && (!('teamEmails' in d) || (d.teamEmails is list && d.teamEmails.size() <= 30))
+          && validOptList(d, 'teamEmails', 30)
           && 'members' in d && d.members is list && d.members.size() >= 1 && d.members.size() <= 50;
     }
 
@@ -307,38 +350,51 @@ service cloud.firestore {
                   && (me() in resource.data.members || isAdmin());
       allow create: if isApproved()
                     && isValidEvent(request.resource.data, id)
-                    && me() == request.resource.data.ownerEmail
+                    && me() == lowerStr(request.resource.data.ownerEmail)
                     && me() in request.resource.data.members;
       allow update: if isApproved()
                     && isValidEvent(request.resource.data, id)
                     && (
-                      // Owner ya studio teammates (ownerEmail aur createdAt nahi badal sakte)
-                      ((me() == resource.data.ownerEmail || me() in resource.data.get('teamEmails', []))
+                      // Owner, studio teammates, ya admin (if member) — ownerEmail aur createdAt immutable
+                      ((me() == lowerStr(resource.data.get('ownerEmail', ''))
+                          || ('teamEmails' in resource.data
+                              && resource.data.teamEmails is list
+                              && me() in resource.data.teamEmails)
+                          || (isAdmin() && me() in resource.data.members))
                         && request.resource.data.ownerEmail == resource.data.ownerEmail
                         && (!('createdAt' in resource.data)
+                            || resource.data.createdAt == ''
+                            || resource.data.createdAt == null
                             || request.resource.data.get('createdAt', '') == resource.data.createdAt))
                       ||
-                      // External invitee/watcher: sirf apna response, phase (if accepted), aur apni paidBy entry update kar sakta hai
+                      // External crossing recipient (inviteeEmail, jab tak declined na ho):
+                      // response, phase, payment recording (payments/advance/paid), happened, aur apni paidBy entry update kar sakta hai
                       (me() in resource.data.members
+                        && lowerStr(resource.data.get('inviteeEmail', '')) != ''
+                        && me() == lowerStr(resource.data.get('inviteeEmail', ''))
+                        && resource.data.get('status', '') != 'declined'
                         && request.resource.data.diff(resource.data).affectedKeys()
-                             .hasOnly(['status', 'phase', 'paidBy', 'updatedAt', 'cancelledAt'])
+                             .hasOnly(['status', 'phase', 'paidBy', 'updatedAt', 'cancelledAt', 'payments', 'advance', 'paid', 'happened'])
                         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['status'])
-                            || (me() == resource.data.get('inviteeEmail', '')
-                                && request.resource.data.get('status', '') in ['pending', 'accepted', 'declined']))
+                            || request.resource.data.get('status', '') in ['pending', 'accepted', 'declined'])
                         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['phase', 'cancelledAt'])
-                            || (me() == resource.data.get('inviteeEmail', '')
-                                && (resource.data.get('status', '') == 'accepted'
-                                    || request.resource.data.get('status', '') == 'accepted')
+                            || ((resource.data.get('status', '') == 'accepted'
+                                 || request.resource.data.get('status', '') == 'accepted')
                                 && request.resource.data.get('phase', 'confirmed') in ['confirmed', 'hold', 'cancelled']))
-                        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['paidBy'])
-                            || ('paidBy' in request.resource.data
-                                && request.resource.data.paidBy.diff(resource.data.get('paidBy', {})).affectedKeys().hasOnly([me()])
-                                && (!(me() in request.resource.data.paidBy)
-                                    || request.resource.data.paidBy[me()] is bool))))
+                        && isValidPaidByPatch(request.resource.data, resource.data))
+                      ||
+                      // Other members (watchers jo inviteeEmail nahi hain): sirf apni paidBy[me()] entry aur updatedAt
+                      (me() in resource.data.members
+                        && me() != lowerStr(resource.data.get('inviteeEmail', ''))
+                        && request.resource.data.diff(resource.data).affectedKeys()
+                             .hasOnly(['paidBy', 'updatedAt'])
+                        && isValidPaidByPatch(request.resource.data, resource.data))
                     );
       allow delete: if isApproved()
-                    && (me() == resource.data.ownerEmail
-                        || me() in resource.data.get('teamEmails', []));
+                    && (me() == lowerStr(resource.data.get('ownerEmail', ''))
+                        || ('teamEmails' in resource.data
+                            && resource.data.teamEmails is list
+                            && me() in resource.data.teamEmails));
     }
 
     // Notifications (bell): approved users kisi ko bhi; pending user sirf admin ko signup_req bhej sakta hai

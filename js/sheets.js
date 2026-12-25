@@ -10,8 +10,8 @@ import { driveNative, driveStatus, isOwner } from './backup.js';
 import {
   VERB, canDelete, canEdit, canPhase, clientPhoneOf, crewClashes, crossOutDue,
   crossOutPaid, crossOutTotal, hireDue, hirePaid, hiresOf, incomeDue, incomeGot,
-  incomeTotal, isMine, isPaid, isStudioPartner, live, nameOf, payOK, payTx,
-  pendingIn, phaseOf, sortDesc, studioOf, svcOf, titleOf
+  incomeTotal, isMine, isPaid, isStudioPartner, live, nameOf, overlap, payOK, payTx,
+  pendingIn, phaseOf, sideLabel, sortDesc, studioOf, svcOf, titleOf
 } from './model.js';
 import {
   ACCP, KROLE, acct, formatKhataStatement, khataData, partySuggestions,
@@ -98,23 +98,32 @@ export function venueSearch(q, ctx, immediate = false) {
   clearTimeout(vT);
   const box = $('#vSug'); if (!box) return;
   const ml = $('#mapLink');
-  if (ml) ml.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q);
+  const pin = val('fVenueMap');
+  if (ml) ml.href = mapUrl(q, pin);
 
   const ql = q.trim().toLowerCase();
-  const local = recentVenues(ctx.events).filter(v => !ql || v.toLowerCase().includes(ql)).slice(0, 3).map(full => ({ full, tag: 'Karachi' }));
-  const built = ql ? KHI_VENUES.filter(v => v.toLowerCase().includes(ql)).slice(0, 4).map(full => ({ full, tag: 'Karachi' })) : [];
+  const recent = recentVenues(ctx.events).filter(v => !ql || v.toLowerCase().includes(ql)).slice(0, 3).map(full => {
+    const prevEv = ctx.events.find(ev => ev.venue === full && ev.venueMap);
+    const [la, ln] = prevEv && prevEv.venueMap ? prevEv.venueMap.split(',').map(Number) : [0, 0];
+    return { full, lat: la || 0, lng: ln || 0, tag: prevEv && prevEv.venueMap ? 'Saved Pin' : 'Recent' };
+  });
+  const built = ql ? KHI_VENUES.filter(v => v.toLowerCase().includes(ql)).slice(0, 5).map(full => ({ full, lat: 0, lng: 0, tag: 'Karachi' })) : [];
   const similar = ql.length >= 3 ? fuzzyPick(q, [...recentVenues(ctx.events), ...KHI_VENUES]) : [];
   const renderList = (remote = []) => {
     const seen = new Set(); const merged = [];
-    [...local, ...built, ...remote, ...similar].forEach(x => { const k = x.full.split(',')[0].trim().toLowerCase(); if (!seen.has(k)) { seen.add(k); merged.push(x); } });
-    const list = merged.slice(0, 8);
+    [...recent, ...built, ...remote, ...similar].forEach(x => {
+      const k = x.full.split(',')[0].trim().toLowerCase();
+      if (!seen.has(k)) { seen.add(k); merged.push(x); }
+    });
+    const list = merged.slice(0, 9);
     if (!list.length || (list.length === 1 && list[0].full.toLowerCase() === ql)) {
       box.innerHTML = ''; box.classList.add('hidden'); return;
     }
     box.classList.remove('hidden');
-    box.innerHTML = list.map(x =>
-      `<button type="button" class="ac-opt" data-vfill="${esc(x.full)}"><div><b>${esc(x.full.split(',')[0])}</b><small>${esc(x.full)}</small></div><span class="pinic">${ic('pin', 's')}</span></button>`
-    ).join('');
+    box.innerHTML = list.map(x => {
+      const hasPin = !!(x.lat && x.lng);
+      return `<button type="button" class="ac-opt" data-vfill="${esc(x.full)}" data-lat="${x.lat || 0}" data-lng="${x.lng || 0}"><div><b>${esc(x.full.split(',')[0])}</b><small>${esc(x.full)}${hasPin ? ' · GPS Pin' : ''}</small></div><span class="pinic">${ic('pin', 's')}</span></button>`;
+    }).join('');
   };
 
   renderList();
@@ -125,7 +134,7 @@ export function venueSearch(q, ctx, immediate = false) {
     const got = await Promise.allSettled([overpassVenues(q, ac.signal), nominatimVenues(q, ac.signal), photonVenues(q, ac.signal)]);
     if (my !== vReq) return;
     renderList(got.flatMap(g => g.status === 'fulfilled' ? g.value : []));
-  }, immediate ? 100 : 500);
+  }, immediate ? 100 : 420);
 }
 
 /* ================= Person / App Lookup ================= */
@@ -202,7 +211,13 @@ export function addProg(name) {
   const i = $('#fProgIn'); if (i) i.value = '';
 }
 
-export const hireHtml = () => FS.hires.map((h, i) => `<div class="hire pop">
+export const HIRE_TYPES = [['photo', 'Photo'], ['video', 'Video'], ['drone', 'Drone']];
+export const hireTypeLbl = k => (HIRE_TYPES.find(x => x[0] === k) || ['', ''])[1];
+const hireTypesOf = h => Array.isArray(h.types) && h.types.length ? h.types : (h.type ? [h.type] : []);
+
+export const hireHtml = () => FS.hires.map((h, i) => {
+  const ts = new Set(hireTypesOf(h));
+  return `<div class="hire pop">
   <div class="ph"><b>Crew / Hire ${i + 1}</b><button type="button" class="icon-btn x" data-act="rmhire" data-i="${i}" aria-label="Hatao">${ic('close')}</button></div>
   <div class="ac-wrap">
     ${fld('hn' + i, 'Naam', h.name, ` autocomplete="off" data-acinput="hn${i}"`)}
@@ -214,28 +229,41 @@ export const hireHtml = () => FS.hires.map((h, i) => `<div class="hire pop">
   </div>
   <button type="button" class="btn-tonal pick" data-pick="hn${i}|hp${i}||hh${i}">${ic('person', 's')}Phone Contacts se chunein</button>
   <p class="hint" id="hh${i}"></p>
-  <div class="sub" style="margin:2px 0 4px">Kaam ki qisam</div>
-  <div class="seg htype">${HIRE_TYPES.map(([k, l]) => `<button type="button" data-htype="${k}" data-i="${i}" class="${h.type === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+  <div class="pcard" style="margin-top:8px">
+    <div class="pl" style="margin-top:2px">Services</div>
+    <div class="pck">${HIRE_TYPES.map(([k, l]) => ckb(`data-htchk="${i}|${k}"`, l, ts.has(k))).join('')}</div>
+    <div class="pl">Photographer</div>
+    <div class="pck">${GEN.map(([k, l]) => ckb(`data-hgchk="${i}|${k}"`, l, !!h[k])).join('')}</div>
+  </div>
   <p class="hint warnh hidden" id="hclash${i}"></p>
   <div class="two">
     ${fld('hf' + i, 'Agreed Rate / Fee (Rs)', h.fee || '', 'inputmode="numeric" placeholder="0"')}
     ${fld('ha' + i, 'Advance diya (Rs)', h.advance || '', 'inputmode="numeric" placeholder="0"')}
   </div>
   ${ckb(`id="hd${i}"`, 'Poori payment de di (Clear)', h.paid)}
-</div>`).join('') || '';
-
-export const HIRE_TYPES = [['photo', 'Photo'], ['video', 'Video'], ['drone', 'Drone']];
-export const hireTypeLbl = k => (HIRE_TYPES.find(x => x[0] === k) || ['', ''])[1];
+</div>`;
+}).join('') || '';
 
 export function readHires() {
-  FS.hires = FS.hires.map((h, i) => ({
-    name: val('hn' + i, h.name),
-    phone: val('hp' + i, h.phone),
-    fee: num(val('hf' + i, h.fee)),
-    advance: num(val('ha' + i, h.advance)),
-    type: h.type || '',
-    paid: $('#hd' + i) ? $('#hd' + i).checked : !!h.paid
-  }));
+  FS.hires = FS.hires.map((h, i) => {
+    const types = HIRE_TYPES.filter(([k]) => {
+      const el = document.querySelector(`[data-htchk="${i}|${k}"]`);
+      return el ? el.checked : hireTypesOf(h).includes(k);
+    }).map(([k]) => k);
+    const maleEl = document.querySelector(`[data-hgchk="${i}|male"]`);
+    const femaleEl = document.querySelector(`[data-hgchk="${i}|female"]`);
+    return {
+      name: val('hn' + i, h.name),
+      phone: val('hp' + i, h.phone),
+      fee: num(val('hf' + i, h.fee)),
+      advance: num(val('ha' + i, h.advance)),
+      type: types[0] || '',
+      types,
+      male: maleEl ? maleEl.checked : !!h.male,
+      female: femaleEl ? femaleEl.checked : !!h.female,
+      paid: $('#hd' + i) ? $('#hd' + i).checked : !!h.paid
+    };
+  });
 }
 
 export const drawHires = ctx => {
@@ -247,6 +275,16 @@ export const drawHires = ctx => {
 export function checkAllHireClashes(ctx) {
   const date = val('fDate'), start = val('fStart'), end = val('fEnd');
   const excl = ctx.editing ? ctx.editing.id : '';
+  const warnEl = $('#evClashWarn');
+  if (warnEl && date) {
+    const evClashes = ctx.events.filter(o => o.id !== excl && o.date === date && live(o) && phaseOf(o) !== 'cancelled' && o.kind !== 'given' && overlap({ start, end }, o));
+    if (evClashes.length) {
+      warnEl.classList.remove('hidden');
+      warnEl.innerHTML = `${ic('alert', 's')} Is waqt pehle se ${evClashes.length} event/hold hai: ${evClashes.slice(0, 2).map(x => esc(titleOf(x))).join(', ')}`;
+    } else {
+      warnEl.classList.add('hidden'); warnEl.textContent = '';
+    }
+  }
   FS.hires.forEach((h, i) => {
     const el = $('#hclash' + i); if (!el) return;
     const nm = val('hn' + i, h.name), ph = val('hp' + i, h.phone);
@@ -313,8 +351,10 @@ export function waReminder(e, nm) {
   if (!isToday && e.date) lines.push('Tareekh: ' + fmtDate(e.date));
   if (e.groom) lines.push('Dulha: ' + e.groom);
   if (e.bride) lines.push('Dulhan: ' + e.bride);
+  const side = sideLabel(e);
+  if (side) lines.push('Side: ' + side);
   lines.push('Waqt: ' + (e.start ? t12(e.start) + (e.end ? ' – ' + t12(e.end) : '') : 'Poora din'));
-  if (e.venue) { lines.push('Jagah: ' + e.venue); lines.push('Map: ' + mapUrl(e.venue)); }
+  if (e.venue) { lines.push('Jagah: ' + e.venue); lines.push('Map: ' + mapUrl(e.venue, e.venueMap)); }
   return lines.join('\n');
 }
 
@@ -329,8 +369,8 @@ function quickActs(e) {
   addP(e.fromName ? e.fromName + ' (Studio)' : 'Studio', findNum(e.fromContact || '') || e.fromContact, e.fromName);
   hiresOf(e).forEach(h => addP(h.name ? h.name + ' (Crew)' : 'Crew', h.phone, h.name));
   const extra = [];
-  if (e.venue) extra.push(`<a class="btn-s tonal" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(e.venue)}">${ic('pin', 's')}Map</a>`);
-  extra.push(`<button class="btn-s tonal" data-act="share">${ic('share', 's')}Share</button>`);
+  if (e.venue || e.venueMap) extra.push(`<a class="btn-s tonal" target="_blank" rel="noopener" href="${esc(mapUrl(e.venue, e.venueMap))}">${ic('pin', 's')}Google Maps</a>`);
+  extra.push(`<button class="btn-s tonal" data-act="share">${ic('share', 's')}Call Sheet / Share</button>`);
   return `<div class="qbox">${rows.join('')}<div class="qrow">${extra.join('')}</div></div>`;
 }
 
@@ -376,7 +416,12 @@ export function showDetail(e, ctx) {
   const row = (l, v) => v ? `<div class="drow"><span>${l}</span><b>${v}</b></div>` : '';
   const pg = (e.programs || []).map(p => `<div class="drow"><span>${esc(p.name)}</span><b>${[p.photo && 'Photo', p.video && 'Video', p.drone && 'Drone', p.male && 'Male', p.female && 'Female'].filter(Boolean).join(' · ') || '-'}</b></div>`).join('');
   const sv = e.kind !== 'personal' ? svcOf(e).join(' · ') : '';
-  const hs = hiresOf(e).map((h, i) => `${esc(h.name)}${h.type ? ' · ' + hireTypeLbl(h.type) : ''} (${rs(h.fee)} · Baqi ${rs(hireDue(e, i, h))})`).join('<br>');
+  const hs = hiresOf(e).map((h, i) => {
+    const ts = hireTypesOf(h).map(hireTypeLbl).filter(Boolean);
+    const gs = [h.male && 'Male', h.female && 'Female'].filter(Boolean);
+    const tag = [...ts, ...gs].join(' · ');
+    return `${esc(h.name)}${tag ? ' (' + esc(tag) + ')' : ''} (${rs(h.fee)} · Baqi ${rs(hireDue(e, i, h))})`;
+  }).join('<br>');
 
   let moneyRows = '';
   if (e.kind === 'given') {
@@ -410,6 +455,7 @@ export function showDetail(e, ctx) {
         ${row('Jagah', esc(e.venue || ''))}
         ${row('Client', esc((e.client || '') + (e.clientPhone ? ' ' + e.clientPhone : '')))}
         ${row('Dulha', esc(e.groom || ''))}${row('Dulhan', esc(e.bride || ''))}
+        ${row('Side', esc(sideLabel(e)))}
         ${pg}${row('Services', sv)}${moneyRows}${row('Crew / Hires', hs)}${row('Notes', esc(e.notes || ''))}
       </div>
       ${incoming ? `<label class="ck pay"><input type="checkbox" data-paidin="1" ${isPaid(e, ctx.me, ctx.team) ? 'checked' : ''} ${payOK(e) ? '' : 'disabled'}><span>Payment mil gayi${payOK(e) ? '' : ' (event ke baad)'}</span></label>` : ''}
@@ -446,6 +492,7 @@ export function showForm(e, kind, ctx, presetDate = '') {
         <div class="ac-drop hidden" data-ac="fClient" data-pid="fClientNo" data-role="client"></div>
       </div>
       <div class="two">${fld('fGroom', 'Dulha ka naam', v('groom'), 'placeholder="Dulha" autocomplete="off"')}${fld('fBride', 'Dulhan ka naam', v('bride'), 'placeholder="Dulhan" autocomplete="off"')}</div>
+      <div class="pcard" style="margin-top:8px"><div class="pl" style="margin-top:2px">Coverage Side</div><div class="pck">${ckb('id="fBrideSide"', 'Bride Side (Dulhan)', v('brideSide'))}${ckb('id="fGroomSide"', 'Groom Side (Dulha)', v('groomSide'))}</div></div>
       <div class="sub">Kya kya programs hain?</div>
       <div id="progs">${progHtml()}</div>
       <div class="progadd"><input id="fProgIn" placeholder="Program" autocomplete="off"><button type="button" class="btn-s fill" data-act="addprog">Add</button></div>
@@ -495,12 +542,17 @@ export function showForm(e, kind, ctx, presetDate = '') {
     ${top}
     ${fld('fDate', 'Tareekh', e ? v('date') : (presetDate || today()), 'type="date"')}
     <div class="two">${fld('fStart', 'Shuru ka waqt', v('start'), `type="time" ${e && !e.start ? 'disabled' : ''}`)}${fld('fEnd', 'Khatam ka waqt', v('end'), `type="time" ${e && !e.start ? 'disabled' : ''}`)}</div>
+    <p class="hint warnh hidden" id="evClashWarn"></p>
     <label class="ck fullday"><input type="checkbox" id="fFull" ${e && !e.start ? 'checked' : ''}><span>Poora din (Full day) — koi waqt nahi</span></label>
     <div class="ac-wrap">
       ${fld('fVenue', 'Jagah / Location', v('venue'), 'autocomplete="off"')}
+      <input type="hidden" id="fVenueMap" value="${esc(v('venueMap'))}">
       <div class="ac-drop hidden" id="vSug"></div>
     </div>
-    <a class="link maplink" id="mapLink" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(v('venue'))}">${ic('pin', 's')}Google Maps mein kholein</a>
+    <div class="maprow">
+      <a class="link maplink" id="mapLink" target="_blank" rel="noopener" href="${esc(mapUrl(v('venue'), v('venueMap')))}">${ic('pin', 's')}<span id="mapLinkLbl">${v('venueMap') ? 'Saved GPS Pin · Maps mein kholein' : 'Google Maps mein kholein'}</span></a>
+      <button type="button" class="btn-s tonal" data-act="gpspin">${ic('pin', 's')}GPS Pin</button>
+    </div>
     ${!X ? `<div class="ac-wrap">
       ${fld('fClientNo', 'Client ka number', v('clientPhone') || findNum(v('client')), 'type="tel" inputmode="tel" placeholder="03xx xxxxxxx" autocomplete="off" data-acinput="fClientNo"')}
       <div class="ac-drop hidden" data-ac="fClientNo" data-nid="fClient" data-pid="fClientNo" data-role="client"></div>
@@ -527,7 +579,6 @@ export function showForm(e, kind, ctx, presetDate = '') {
     </div>
     <label class="f"><span>Note</span><textarea id="fNotes" rows="3" >${esc(v('notes'))}</textarea></label>
     ${!X ? `<details class="acc"><summary>Photography Checklist <span class="cnt" id="ckCnt">${doneN}/${CHECKS.length}</span></summary><div class="cks">${CHECKS.map((c, i) => `<label class="ck"><input type="checkbox" data-ck="${i}" ${checks[c] ? 'checked' : ''}><span>${c}</span></label>`).join('')}</div></details>` : ''}
-    <div class="row-sw"><div class="tx"><b>Reminder Notification</b></div><label class="sw"><input type="checkbox" id="fRemind" ${e && e.remind === false ? '' : 'checked'}><i></i></label></div>
     ${e && canDelete(e, ctx.me, ctx.team) ? '<button class="btn-del" data-act="del">Dustbin mein daalo (Delete)</button>' : ''}`;
 
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${e ? 'Event Edit Karo' : (X ? 'Nayi Crossing' : 'Naya Event')}</div><button class="btn-text strong" data-act="save">Save</button></div><div class="sh-body">${body}</div>`, 'tall');

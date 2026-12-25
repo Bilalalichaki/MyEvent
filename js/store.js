@@ -1,6 +1,7 @@
 import { firebaseConfig } from '../firebase-config.js';
 import { normPhone } from './utils.js';
 import { ADMIN_EMAIL } from './i18n.js';
+import { sanitizeEvent } from './model.js';
 
 export function localStore() {
   const get = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
@@ -60,9 +61,15 @@ export function localStore() {
     onEvents(cb) { evCb = cb; emit(); return () => {}; },
     async save(ev) {
       const a = get('me_events', []);
-      const i = a.findIndex(x => x.id === ev.id);
-      if (i >= 0) a[i] = ev; else a.push(ev);
+      const s = sanitizeEvent(ev);
+      const i = a.findIndex(x => x.id === s.id);
+      if (i >= 0) a[i] = s; else a.push(s);
       set('me_events', a); emit();
+    },
+    async patchEvent(id, patch) {
+      const a = get('me_events', []);
+      const i = a.findIndex(x => x.id === id);
+      if (i >= 0) { a[i] = sanitizeEvent({ ...a[i], ...patch }); set('me_events', a); emit(); }
     },
     async remove(id) { set('me_events', get('me_events', []).filter(x => x.id !== id)); emit(); },
     onStudios(cb) { sCb = cb; emitS(); return () => {}; },
@@ -271,7 +278,8 @@ export async function firebaseStore() {
     },
     async saveStudio(x) { await F.setDoc(F.doc(db, 'studios', x.id), x); },
     async delStudio(id) { await F.deleteDoc(F.doc(db, 'studios', id)); },
-    async save(ev) { await F.setDoc(F.doc(db, 'events', ev.id), ev); },
+    async save(ev) { await F.setDoc(F.doc(db, 'events', ev.id), sanitizeEvent(ev)); },
+    async patchEvent(id, patch) { await F.updateDoc(F.doc(db, 'events', id), patch); },
     async remove(id) { await F.deleteDoc(F.doc(db, 'events', id)); },
     onNotifs(cb, errCb) {
       const q = F.query(F.collection(db, 'notifs'), F.where('to', '==', mail()));

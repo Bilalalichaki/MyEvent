@@ -151,7 +151,11 @@ export function haptic(type = 'light') {
   } catch { /* ignore */ }
 }
 
-export const mapUrl = v => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(v);
+export const mapUrl = (v, pin = '') => {
+  const p = String(pin || '').trim();
+  const q = /^-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?$/.test(p) ? p : String(v || '').trim();
+  return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q);
+};
 
 /* Is hafte ki hadd: Monday se Sunday tak */
 export const weekRange = () => {

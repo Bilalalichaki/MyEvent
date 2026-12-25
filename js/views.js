@@ -4,7 +4,7 @@ import {
   VERB, attending, canPhase, countdown, crewOf, crossOutDue, crossOutTotal,
   hay, hireDue, hiresOf, incomeDue, incomeGot, incomeTotal, isIn, isMine, isOut, isPaid,
   isPersonal, isStudioPartner, isTeam, isUp, live, nameOf, payOK, pendingIn,
-  phaseOf, sortDesc, sortUp, split, studioOf, svcOf, titleOf
+  phaseOf, sideLabel, sortDesc, sortUp, split, studioOf, svcOf, titleOf
 } from './model.js';
 import { KTAB, khCat, khataBreakdown, khataData } from './ledger.js';
 
@@ -41,6 +41,8 @@ export function evItem(e, i = 0, acts = false, past = false, ctx = {}) {
   else if (e.title && e.type) chips.push(`<span class="chip pri">${esc(e.type)}</span>`);
 
   const sv = svcOf(e);
+  const side = sideLabel(e);
+  if (side) chips.push(`<span class="chip pri">${esc(side)}</span>`);
   if (sv.length) chips.push(`<span class="chip">${ic('camera', 's')}${sv.join(' · ')}</span>`);
   if (!e.date) chips.push('<span class="chip">Tareekh nahi</span>');
 
@@ -155,7 +157,8 @@ const byTime = l => [...l].sort((a, b) => (a.start || '99') < (b.start || '99') 
 function todayHtml(ctx) {
   const { events } = ctx;
   const t = today(), td = byTime(events.filter(e => live(e) && e.date === t));
-  return sec(tr('today_schedule'), `<span class="badge-pill">${td.length}</span>`)
+  const actBtn = td.length ? `<button class="link" data-act="roster" data-rdate="${t}">${ic('share', 's')}Duty Roster</button> ` : '';
+  return sec(tr('today_schedule'), `${actBtn}<span class="badge-pill">${td.length}</span>`)
     + (td.length ? td.map((e, i) => agendaRow(e, i, ctx)).join('') : empty('check', tr('no_today')));
 }
 
@@ -209,14 +212,19 @@ function hisabHtml(ctx) {
   const L = khCat(k, events, studios, me, team);
   const recv = L.reduce((s, o) => s + o.st.recv, 0), owe = L.reduce((s, o) => s + o.st.owe, 0);
   const upR = L.reduce((s, o) => s + o.st.upRecv, 0), upO = L.reduce((s, o) => s + o.st.upOwe, 0);
+  const curYm = today().slice(0, 7);
+  const monEvs = events.filter(e => live(e) && phaseOf(e) !== 'hold' && e.date && e.date.slice(0, 7) === curYm && isStudioPartner(e, me, team) && (e.kind === 'personal' || e.kind === 'received'));
+  const monBooked = monEvs.reduce((s, e) => s + incomeTotal(e), 0);
+  const monGot = monEvs.reduce((s, e) => s + incomeGot(e, me, team), 0);
   const top = L.filter(o => o.st.recv > 0 || o.st.owe > 0).slice(0, 4);
   return `<div class="money hisab">
-    <div class="mh">${ic('wallet', 's')}<span>Hisab</span><button class="link" data-v="khata">${tr('nav_khata')} &rarr;</button></div>
+    <div class="mh">${ic('wallet', 's')}<span>Hisab &amp; Monthly Snapshot</span><button class="link" data-v="khata">${tr('nav_khata')} &rarr;</button></div>
     <div class="seg dkt">${T.map(([x, l]) => `<button type="button" data-dkt="${x}" class="${k === x ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="mg two">
       <div><b style="color:var(--warn)">${rs(recv)}</b><span>Milna baqi</span></div>
       <div><b style="color:var(--bad)">${rs(owe)}</b><span>Dena baqi</span></div>
     </div>
+    ${monEvs.length ? `<div class="mrev"><span>Is Mahine (${monEvs.length} events)</span><b>Booked ${rs(monBooked)} · Collected ${rs(monGot)}</b></div>` : ''}
     ${(upR || upO) ? `<div class="hint" style="margin:6px 2px 0">Aane wale events ke baad: ${upR ? 'Milna ' + rs(upR) : ''}${upR && upO ? ' · ' : ''}${upO ? 'Dena ' + rs(upO) : ''}</div>` : ''}
     ${top.length ? `<div class="hsl">${top.map(o => `<button type="button" class="hsr" data-kh="${esc(o.key)}"><span class="hsn">${esc(o.name)}</span><span class="hsa ${o.st.owe > 0 && !o.st.recv ? 'bad' : ''}">${o.st.recv > 0 ? 'Milna ' + rs(o.st.recv) : ''}${o.st.recv > 0 && o.st.owe > 0 ? ' · ' : ''}${o.st.owe > 0 ? 'Dena ' + rs(o.st.owe) : ''}</span></button>`).join('')}</div>` : '<div class="hint" style="margin:8px 2px 0">Koi baqi hisab nahi</div>'}
   </div>`;

@@ -680,10 +680,12 @@ export function openAddGearModal(ctx) {
         ${GEAR_TYPES.map(t => `<button type="button" class="qt-pill ${state.type === t.key ? 'on' : ''}" data-gmtype="${t.key}">${esc(t.label)}</button>`).join('')}
       </div>
       <div class="qt-lbl" style="margin-top:10px">Operator Gender</div>
-      <div class="seg" style="margin:0">
-        <button type="button" class="${state.gender === 'male' ? 'on' : ''}" data-gmgen="male">Male</button>
-        <button type="button" class="${state.gender === 'female' ? 'on' : ''}" data-gmgen="female">Female</button>
-        <button type="button" class="${state.gender === 'any' ? 'on' : ''}" data-gmgen="any">Any</button>
+      <div class="pcard" style="margin:0;padding:6px 12px">
+        <div class="pck">
+          <label class="ck sm"><input type="checkbox" data-gmgen="male" ${state.gender === 'male' ? 'checked' : ''}><span>Male</span></label>
+          <label class="ck sm"><input type="checkbox" data-gmgen="female" ${state.gender === 'female' ? 'checked' : ''}><span>Female</span></label>
+          <label class="ck sm"><input type="checkbox" data-gmgen="any" ${state.gender === 'any' ? 'checked' : ''}><span>Any</span></label>
+        </div>
       </div>
       <div class="two" style="margin-top:10px">
         <div>
