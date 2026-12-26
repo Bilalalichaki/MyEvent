@@ -86,13 +86,13 @@ if ! grep -q "com.whatsapp" "$M"; then
   sed -i "s#<application#<queries><package android:name=\"com.whatsapp\" /><package android:name=\"com.whatsapp.w4b\" /></queries>\n    <application#" "$M"
 fi
 if ! grep -q "default_notification_channel_id" "$M"; then
-  sed -i "s#</application>#    <meta-data android:name=\"com.google.firebase.messaging.default_notification_channel_id\" android:value=\"events_v3\" />\n        <meta-data android:name=\"com.google.firebase.messaging.default_notification_icon\" android:resource=\"@drawable/ic_stat_myevent\" />\n    </application>#" "$M"
+  sed -i "s#</application>#    <meta-data android:name=\"com.google.firebase.messaging.default_notification_channel_id\" android:value=\"events_chime_v4\" />\n        <meta-data android:name=\"com.google.firebase.messaging.default_notification_icon\" android:resource=\"@drawable/ic_stat_myevent\" />\n    </application>#" "$M"
 fi
 
-# Notification awaaz (chime): agar ye step fail ho to default awaaz chalti hai
+# Notification awaaz (4 tones): agar ye step fail ho to default awaaz chalti hai
 (
   mkdir -p android/app/src/main/res/raw
-  python3 make_tone.py android/app/src/main/res/raw/myevent_chime.wav
+  python3 make_tone.py android/app/src/main/res/raw
 ) || echo "Tone step skip ho gaya"
 
 # App icon (agar ye step fail ho to bhi APK ban jaye gi)

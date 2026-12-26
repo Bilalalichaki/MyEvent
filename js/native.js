@@ -7,6 +7,52 @@ export const RELEASES = `https://github.com/${REPO}/releases/latest`;
 export const APK_URL = `https://github.com/${REPO}/releases/latest/download/MyEvent.apk`;
 export const PUSH_URL = 'https://myevent-push.bilalalichaki.workers.dev/';
 
+export const TONES = [
+  { id: 'chime', label: 'Studio Chime', sub: 'Crystal warm triad', ch: 'events_chime_v4', sound: 'myevent_chime.wav', seq: [[659.25, 0, .55], [880, .13, .6], [1174.66, .26, .75], [1318.51, .4, .85]] },
+  { id: 'bell', label: 'Soft Bell', sub: 'Gentle double glass bell', ch: 'events_bell_v4', sound: 'myevent_bell.wav', seq: [[987.77, 0, .7], [1318.51, .22, .9]] },
+  { id: 'marimba', label: 'Marimba Pluck', sub: 'Light rhythmic arpeggio', ch: 'events_marimba_v4', sound: 'myevent_marimba.wav', seq: [[523.25, 0, .25], [659.25, .10, .25], [783.99, .20, .28], [1046.50, .31, .55]] },
+  { id: 'pulse', label: 'Executive Pulse', sub: 'Clean crisp studio ping', ch: 'events_pulse_v4', sound: 'myevent_pulse.wav', seq: [[880, 0, .32], [1396.91, .15, .55]] }
+];
+export const getToneId = () => {
+  const v = lsGet('me_tone', 'chime');
+  return TONES.some(t => t.id === v) ? v : 'chime';
+};
+export const setToneId = id => {
+  const ok = TONES.find(t => t.id === id) ? id : 'chime';
+  lsSet('me_tone', ok);
+  schedSig = '';
+  return ok;
+};
+const activeTone = () => TONES.find(t => t.id === getToneId()) || TONES[0];
+
+let audioCtx = null;
+export function previewTone(id = getToneId()) {
+  const tn = TONES.find(t => t.id === id) || TONES[0];
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return false;
+    if (!audioCtx || audioCtx.state === 'closed') audioCtx = new AC();
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    const t0 = audioCtx.currentTime + 0.02;
+    tn.seq.forEach(([freq, off, dur]) => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = tn.id === 'marimba' ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, t0 + off);
+      gain.gain.setValueAtTime(0.0001, t0 + off);
+      gain.gain.exponentialRampToValueAtTime(0.22, t0 + off + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + off + dur);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(t0 + off);
+      osc.stop(t0 + off + dur + 0.02);
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export const remList = () => {
   try {
     const a = JSON.parse(lsGet('me_rem', ''));
@@ -100,23 +146,17 @@ async function ensureChannel() {
         visibility: 1,
         vibration: true
       });
-      await LN.createChannel({
-        id: 'events_v3',
-        name: 'MyEvent Alerts',
-        description: 'Event reminders aur partner updates',
-        importance: 5,
-        visibility: 1,
-        sound: 'myevent_chime.wav',
-        vibration: true
-      });
-      await LN.createChannel({
-        id: 'events_v2',
-        name: 'MyEvent Priority Alerts',
-        description: 'Instant partner & reminder alerts',
-        importance: 5,
-        visibility: 1,
-        vibration: true
-      });
+      for (const tn of TONES) {
+        await LN.createChannel({
+          id: tn.ch,
+          name: `MyEvent · ${tn.label}`,
+          description: `Event reminders (${tn.label})`,
+          importance: 5,
+          visibility: 1,
+          sound: tn.sound,
+          vibration: true
+        });
+      }
       const p = await LN.checkPermissions();
       if (p.display !== 'granted') await LN.requestPermissions();
       chanReady = true;
@@ -133,7 +173,7 @@ export function queueSync(getCtx) {
 export async function syncNotifications({ events, me, team }) {
   const LN = await ensureChannel();
   if (!LN || !me) return;
-  const from = Date.now() + 5000, items = [];
+  const from = Date.now() + 5000, items = [], chId = activeTone().ch;
   events.filter(e => (attending(e, me, team) || isStudioPartner(e, me, team)) && live(e)).forEach(e => {
     slots(e, me, team).forEach(s => {
       if (s.at.getTime() > from) {
@@ -142,7 +182,7 @@ export async function syncNotifications({ events, me, team }) {
           title: s.title,
           body: s.body,
           schedule: { at: s.at, allowWhileIdle: true },
-          channelId: 'events_v3',
+          channelId: chId,
           ...(contactFor(e).num && e.kind !== 'block' ? { actionTypeId: 'REM' } : {}),
           extra: { id: e.id }
         });
@@ -151,7 +191,7 @@ export async function syncNotifications({ events, me, team }) {
   });
   items.sort((a, b) => a.schedule.at - b.schedule.at);
   const lst = items.slice(0, 120);
-  const sig = JSON.stringify(lst.map(i => [i.id, +i.schedule.at, i.title, i.body]));
+  const sig = JSON.stringify([chId, ...lst.map(i => [i.id, +i.schedule.at, i.title, i.body])]);
   if (sig === schedSig) return;
   try {
     const p = await LN.getPending();
@@ -170,7 +210,7 @@ export async function pushLocal(title, body, id, eventId) {
       id: nidVal,
       title,
       body,
-      channelId: 'events_v3',
+      channelId: activeTone().ch,
       ...(eventId ? { actionTypeId: 'INVITE', extra: { eventId } } : {})
     };
     try {
@@ -442,12 +482,14 @@ export function webReminders(events, me, team) {
 }
 
 export async function testNote(store, me, callbacks) {
+  previewTone();
   const LN = await ensureChannel();
   if (LN) {
     try {
       await initNative(store, me, callbacks);
-      await LN.schedule({ notifications: [{ id: 7, title: 'MyEvent', body: 'Reminder aur partner alerts bilkul theek chal rahe hain', channelId: 'events_v3' }] });
-      toast('3 second mein notification aaye gi');
+      const tn = activeTone();
+      await LN.schedule({ notifications: [{ id: 7, title: 'MyEvent', body: `Alert (${tn.label}) bilkul theek chal raha hai`, channelId: tn.ch }] });
+      toast(`Test alert (${tn.label}) bhej diya`);
     } catch (er) { toast('Notification ki ijazat dein: ' + (er.message || er)); }
   } else if ('Notification' in window) {
     const p = await Notification.requestPermission();

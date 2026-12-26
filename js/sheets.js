@@ -17,7 +17,7 @@ import {
   ACCP, KROLE, acct, formatKhataStatement, khataData, partySuggestions,
   recentVenues, sixMonthSeries, ymOf
 } from './ledger.js';
-import { DAY_REM, dayRemOn, latestUpdate, remLbl, remList } from './native.js';
+import { DAY_REM, TONES, dayRemOn, getToneId, latestUpdate, remLbl, remList } from './native.js';
 import { empty, evItem, sec } from './views.js';
 import { attachPw } from './secure.js';
 
@@ -1122,6 +1122,15 @@ export function showSettings(ctx, page) {
       </div>`;
   } else if (page === 'not') {
     body = `
+      ${sec('Notification Tone (4 Sounds)')}
+      <div class="tonelist" id="toneList">${TONES.map(tn => {
+        const cur = getToneId() === tn.id;
+        return `<button type="button" class="tonerow${cur ? ' on' : ''}" data-tone="${tn.id}">
+          <span class="tn-ic">${ic('bell', 's')}</span>
+          <span class="tn-tx"><b>${esc(tn.label)}</b><small>${esc(tn.sub)}</small></span>
+          <span class="tn-dot">${cur ? ic('check', 's') : 'Preview'}</span>
+        </button>`;
+      }).join('')}</div>
       ${sec('Roz ke Reminders')}
       ${DAY_REM.map(([k, l, tm]) => `<div class="row-sw"><div class="tx"><b>${l}</b><small>${tm}</small></div><label class="sw"><input type="checkbox" data-dayrem="${k}" ${dayRemOn(k) ? 'checked' : ''}><i></i></label></div>`).join('')}
       ${sec('Event ke Waqt ke Hisab se')}

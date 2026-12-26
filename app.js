@@ -24,8 +24,8 @@ import { applyBg, bgClear, bgLoad, bgPalette, bgReadFile, bgSave } from './js/bg
 import { driveConnect, driveDisconnect, driveEmail, driveFindBackup, driveMarkConnected, driveProbe, driveNative, driveInteractiveProbe, driveRestoreFile, driveSync, isOwner, driveUploadDirect, queueAutoBackup, restoreFromBackupId, restoreFromFile, runAutoBackup, setAutoBackup, setBackupId, setDriveClientId, shareBackupToDrive } from './js/backup.js';
 import { formatKhataStatement, khKey, khataData } from './js/ledger.js';
 import {
-  batteryAsk, calEnable, calPick, checkUpdate, dayRem, initNative, latestUpdate, pushLocal,
-  pushPing, pushSetup, queueCal, queueSync, remList, resetSchedSig, saveToken, setDayRem,
+  batteryAsk, calEnable, calPick, checkUpdate, dayRem, getToneId, initNative, latestUpdate, previewTone, pushLocal,
+  pushPing, pushSetup, queueCal, queueSync, remList, resetSchedSig, saveToken, setDayRem, setToneId,
   showUpdate, testNote, webReminders
 } from './js/native.js';
 import { buildStatementPdf } from './js/statement.js';
@@ -1645,6 +1645,15 @@ document.addEventListener('click', async ev => {
   if (d.hap) return answerHappened(d.id, d.hap === 'yes');
   if (d.padd) return addProg(d.padd);
   if (d.xk) return setXK(d.xk, ctx);
+  if (d.tone) {
+    const id = setToneId(d.tone);
+    previewTone(id);
+    queueSync(() => ctx);
+    saveSettingsCloud();
+    toast('Notification tone change ho gayi');
+    showSettings(ctx, 'not');
+    return;
+  }
   if (d.rem !== undefined) {
     const m = Number(d.rem), cur = remList();
     const nxt = cur.includes(m) ? cur.filter(x => x !== m) : [...cur, m].sort((a, b) => b - a);
@@ -2537,6 +2546,7 @@ function currentSettings() {
     accent: ctx.accentPref,
     rem: remList(),
     dayRem: dayRem(),
+    tone: getToneId(),
     cal: lsGet('me_cal', '1'),
     calAsk: lsGet('me_cal_ask', ''),
     calId: lsGet('me_cal_id', ''),
@@ -2596,6 +2606,7 @@ function applyProfileFields(p, u, liveUpdate = false) {
   if (themeChanged) applyTheme();
   if (Array.isArray(s.rem)) { lsSet('me_rem', JSON.stringify(s.rem)); resetSchedSig(); }
   if (s.dayRem && typeof s.dayRem === 'object') { lsSet('me_dayrem', JSON.stringify(s.dayRem)); resetSchedSig(); }
+  if (s.tone) setToneId(s.tone);
   if (s.cal !== undefined) lsSet('me_cal', String(s.cal));
   if (s.calAsk) lsSet('me_cal_ask', String(s.calAsk));
   if (s.calId) lsSet('me_cal_id', String(s.calId));

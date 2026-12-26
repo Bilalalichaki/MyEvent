@@ -260,14 +260,7 @@ export function rDash(ctx) {
   const stat = (n, l, c, i, k) =>
     `<div class="stat tap s${i}" data-stat="${k}" style="--i:${i}"><b style="color:${c}" data-n="${n}">${n}</b><span>${l}</span></div>`;
 
-  return `<div class="qa-bar">
-      <button class="qa-btn" data-kind="personal">${ic('camera', 's')}<span>${tr('qa_personal')}</span></button>
-      <button class="qa-btn" data-kind="received">${ic('swap', 's')}<span>${tr('qa_cross')}</span></button>
-      <button class="qa-btn" data-v="khata">${ic('wallet', 's')}<span>${tr('qa_khata')}</span></button>
-      <button class="qa-btn" data-v="cal">${ic('calm', 's')}<span>${tr('qa_cal')}</span></button>
-      <button class="qa-btn" data-v="quote">${ic('quote', 's')}<span>Quotation</span></button>
-    </div>
-    ${me.email === ADMIN_EMAIL && pendingUsers.length ? `<button class="alert upd-ban" data-act="approvals">${ic('users')}<span>${pendingUsers.length} account par aap ki approval / plan ka intezar hai</span>${ic('chev')}</button>` : ''}
+  return `${me.email === ADMIN_EMAIL && pendingUsers.length ? `<button class="alert upd-ban" data-act="approvals">${ic('users')}<span>${pendingUsers.length} account par aap ki approval / plan ka intezar hai</span>${ic('chev')}</button>` : ''}
     ${ctx.planBan ? `<button class="alert upd-ban" data-act="buyplan">${ic('rocket')}<span>${ctx.planBan}</span>${ic('chev')}</button>` : ''}
     ${latestUpdate ? `<button class="alert upd-ban" data-act="updshow">${ic('rocket')}<span>Update Build ${latestUpdate.n} tayar hai — Download karein</span>${ic('chev')}</button>` : ''}
     ${past ? `<button class="alert" data-act="pastask">${ic('check')}<span>${past} ${tr('past_ask')}</span>${ic('chev')}</button>` : ''}
