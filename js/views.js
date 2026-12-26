@@ -93,11 +93,13 @@ export function evItem(e, i = 0, acts = false, past = false, ctx = {}) {
     if (ph === 'hold' && canPhase(e, me, team)) btn.push(`<button class="btn-s fill" data-ph="confirmed" data-id="${eid}">Done</button>`, `<button class="btn-s tonal" data-ph="cancelled" data-id="${eid}">Reject</button>`);
   }
 
+  const showStuTop = !!studioOf(e) && (e.kind === 'received' || e.kind === 'given');
   return `<div class="item k-${esc(e.kind)}${past || off ? ' past' : ''}${ph === 'hold' ? ' hold' : ''}" style="--i:${Math.min(i, 8)}" data-open="${esc(e.id)}">
     <div class="lead">${lead}</div>
     <div class="ibody">
+      ${showStuTop ? studioTag(e, me) : ''}
       ${(crew.length && !incoming) ? `<div class="t">${esc(crew.join(', '))}</div><div class="t2">${ic('camera', 's')}${esc(titleOf(e))}</div>` : `<div class="t">${esc(titleOf(e))}</div>`}
-      ${studioTag(e, me)}
+      ${showStuTop ? '' : studioTag(e, me)}
       ${meta.length ? `<div class="m">${meta.join('')}</div>` : ''}
       ${chips.length ? `<div class="chips">${chips.join('')}</div>` : ''}
       ${e.createdAt ? `<div class="stamp">${ph === 'hold' ? 'Hold lagi' : 'Booking'}: ${esc(nameOf(e, me))} · ${fmtStamp(e.createdAt)}</div>` : ''}
@@ -137,11 +139,13 @@ function agendaRow(e, i, ctx) {
   if (isIn(e, me) && !isMine(e, me) && !isStudioPartner(e, me, team)) {
     c.push(e.status === 'accepted' ? '<span class="chip ok">Qubool</span>' : '<span class="chip warn">Jawab ka intezar</span>');
   }
+  const showStuTop = !!studioOf(e) && (e.kind === 'received' || e.kind === 'given');
   return `<div class="item k-${esc(e.kind)}${ph === 'hold' ? ' hold' : ''}" style="--i:${Math.min(i, 8)}" data-open="${esc(e.id)}">
     <div class="lead">${e.start ? hhmm(e.start) : ic('cal')}</div>
     <div class="ibody">
+      ${showStuTop ? studioTag(e, me) : ''}
       <div class="t">${esc(titleOf(e))}</div>
-      ${studioTag(e, me)}
+      ${showStuTop ? '' : studioTag(e, me)}
       <div class="m">${roleLine(e, me, team)}</div>
       ${e.venue ? `<div class="m"><span class="mi">${ic('pin', 's')}${esc(e.venue)}</span></div>` : ''}
       ${c.length ? `<div class="chips">${c.join('')}</div>` : ''}
@@ -189,19 +193,32 @@ function payDueHtml(events, me, team) {
   const R = base.filter(e => !incomeTotal(e) && !e.paid && !incomeGot(e, me, team)).sort((a, b) => (a.date < b.date ? -1 : 1));
   if (!L.length && !R.length) return '';
   const tgt = e => e.kind === 'received' ? 'studio_in' : 'client';
+  const rowLabels = e => {
+    const party = studioOf(e) || e.assigned || e.client || '';
+    const t = titleOf(e);
+    if (!party) return { top: t, sub: '' };
+    const cleanSub = (e.type && t.toLowerCase().startsWith(party.toLowerCase())) ? e.type : (t.toLowerCase() === party.toLowerCase() ? (e.type || 'Event') : t);
+    return { top: party, sub: cleanSub };
+  };
   return `<div class="payd">
     <div class="pdh">${ic('money', 's')}<b>Baqi Payment (Due)</b><span>${rs(L.reduce((x, e) => x + incomeDue(e, me, team), 0))}</span></div>
-    ${L.slice(0, 4).map(e => `<div class="pdr" data-open="${esc(e.id)}">
-      <div><b>${esc(titleOf(e))}</b><small>${esc(studioOf(e) || e.client || '')} · ${shortDate(e.date)}</small></div>
+    ${L.slice(0, 4).map(e => {
+      const { top, sub } = rowLabels(e);
+      return `<div class="pdr" data-open="${esc(e.id)}">
+      <div><b>${esc(top)}</b><small>${sub ? esc(sub) + ' · ' : ''}${shortDate(e.date)}</small></div>
       <span class="pa">${rs(incomeDue(e, me, team))}</span>
       <button class="btn-s fill" data-payadd="${esc(e.id)}|${tgt(e)}|0">Payment Mili</button>
-    </div>`).join('')}
+    </div>`;
+    }).join('')}
     ${L.length > 4 ? `<div class="pdm" data-v="khata">+${L.length - 4} aur · Khata mein dekhein</div>` : ''}
-    ${R.slice(0, 3).map(e => `<div class="pdr" data-open="${esc(e.id)}">
-      <div><b>${esc(titleOf(e))}</b><small>${esc(studioOf(e) || e.client || '')} · ${shortDate(e.date)} · Rate likha nahi</small></div>
+    ${R.slice(0, 3).map(e => {
+      const { top, sub } = rowLabels(e);
+      return `<div class="pdr" data-open="${esc(e.id)}">
+      <div><b>${esc(top)}</b><small>${sub ? esc(sub) + ' · ' : ''}${shortDate(e.date)} · Rate likha nahi</small></div>
       <span class="pa" style="color:var(--warn,#b45309)">Rate?</span>
       <button class="btn-s tonal" data-open="${esc(e.id)}">Rate likhein</button>
-    </div>`).join('')}
+    </div>`;
+    }).join('')}
   </div>`;
 }
 

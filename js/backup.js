@@ -335,9 +335,11 @@ export async function driveSync(ctx, quiet = false) {
     if (!quiet) toast('Google Drive mein backup ho gaya (' + driveEmail(me) + ')');
     return true;
   } catch (er) {
-    lsSet(gk(me, 'err'), String((er && er.message) || er).slice(0, 120));
-    reportBug('backup.driveSync', er, ctx);
-    if (!quiet) toast((er && er.message) || 'Drive backup nahi hua');
+    const msg = String((er && er.message) || er || '');
+    lsSet(gk(me, 'err'), msg.slice(0, 120));
+    const isTransientNet = /failed to fetch|network|err_|timeout|offline|abort/i.test(msg);
+    if (!quiet || !isTransientNet) reportBug('backup.driveSync', er, ctx);
+    if (!quiet) toast(msg || 'Drive backup nahi hua');
     return false;
   }
 }

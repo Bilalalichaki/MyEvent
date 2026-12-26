@@ -3,7 +3,7 @@ import {
   jget, lsDel, lsGet, lsSet, mapUrl, normPhone, num, rs, t12, today, toast
 } from './js/utils.js';
 import {
-  bioCheck, getLockCfg, isAppLocked, noteAppBackground, openPinSetup, pauseAutoLock,
+  bioCheck, bioPrompt, getLockCfg, handleLockBack, isAppLocked, noteAppBackground, openPinSetup, pauseAutoLock,
   requireUnlock, saveLockCfg, shouldLockOnResume
 } from './js/applock.js';
 import {
@@ -2453,10 +2453,12 @@ if ($('#btnBioLogin')) {
         await playUnlockAndOpen(u, 'Biometric Verified');
       } else {
         haptic('error');
-        $('#aErr').textContent = (r && r.msg) || 'Biometric verify nahi hua — Password ya PIN use karein';
+        const cancelled = r && (r.code === 10 || r.code === 13 || /cancel|negative/i.test(String(r.error || '')));
+        $('#aErr').textContent = cancelled ? 'Fingerprint cancel hui — Password ya PIN use karein' : ((r && r.error) || 'Biometric verify nahi hua — Password ya PIN use karein');
       }
-    } catch {
+    } catch (er) {
       b.classList.remove('scanning');
+      reportBug('auth.bio', er, ctx);
       $('#aErr').textContent = 'Biometric check nahi ho saka — Password ya PIN use karein';
     }
   };
@@ -3291,7 +3293,7 @@ $('#btnGoogle').onclick = async () => {
       }
     });
     App.addListener('backButton', () => {
-      if (isAppLocked()) return;
+      if (isAppLocked()) { handleLockBack(); return; }
       const dl = $('#dlg');
       if (!dl.classList.contains('hidden')) { const c = dl.querySelector('[data-d="0"]'); if (c) c.click(); return; }
       if (sheetOpen()) {
