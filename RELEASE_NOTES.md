@@ -1,7 +1,9 @@
 ## MyEvent 4.0 (Beta)
+- Notification Tone Fix & Preview: Settings -> Notification mein 4 Studio Tones ab tap karte hi live play aur save hote hain
+- Full-Screen PIN Keypad: Keypad screen se card box hata kar clean full-screen PIN pad aur zero-glitch typing
+- Instant Plan / Approvals Sheet: Plan banner ya Accounts & Plans tap karne par sheet turant khulti hai (background sync ke sath)
+- Dashboard Tab Rename: Bottom tab bar par Home ka naam ab Dashboard kar diya hai
 - Dashboard Cleanup: Header ke neeche wale Quick Action tab buttons hata diye taake screen saaf rahe
-- PIN Keypad Glitch Fix: PIN code aur setup keypad ab bina blink/flicker ke har digit par smoothly respond karta hai
-- 4 Naye Notification Tones: Settings -> Notification mein ab 4 naye Studio Tones (Studio Chime, Soft Bell, Marimba Pluck, Executive Pulse) live preview ke sath select kar sakte hain
 - Commercial Pro UI Upgrade: compact 4-column Dashboard KPI strip with accent washes, sleek Next Event hero card, Event Picker subtitles, Calendar "Today" jump pill & sheet backdrop blur
 - Bug & Stability Fixes: pixel-exact sliding Bottom Nav indicator alignment, unique Quotation numbering (`nextQuoteNo`), Ek Sath Payment empty-tab state, Android Back on prompt dialogs & StatusBar/theme sync across all accents
 - Biometric Login & Passcode Fixes: Login page Biometric button ka error fix, Android Back button se Passcode screen se wapsi (bina extra text button ke)

@@ -1209,20 +1209,23 @@ async function processTeamNotifs() {
 async function refreshPendingUsers() {
   if (!ctx.me || ctx.me.email !== ADMIN_EMAIL) return;
   try {
-    if (ctx.store.getAppConfig) {
-      try { ctx.appConfig = await ctx.store.getAppConfig(); } catch { /* ignore */ }
-    }
-    if (ctx.store.listErrors) {
-      try { ctx.errLogs = await ctx.store.listErrors(); } catch { /* ignore */ }
-    }
+    const tasks = [];
+    if (ctx.store.getAppConfig) tasks.push(ctx.store.getAppConfig().then(cfg => { if (cfg) ctx.appConfig = cfg; }).catch(() => {}));
+    if (ctx.store.listErrors) tasks.push(ctx.store.listErrors().then(l => { ctx.errLogs = l || []; }).catch(() => {}));
     if (ctx.store.listUsers) {
-      ctx.allUsers = await ctx.store.listUsers();
-      /* Trial par aaye jis account ko 6 mahine guzar gaye aur package nahi liya, wo khud hat jata hai */
-      const old = ctx.allUsers.filter(u => u.email !== ADMIN_EMAIL && u.role !== 'member' && u.plan === 'trial' && Number(u.trialEnd) && Number(u.trialEnd) + 182 * 86400000 < Date.now());
-      for (const u of old) { try { await ctx.store.removeUser(u.email); } catch { /* ignore */ } }
-      if (old.length) ctx.allUsers = ctx.allUsers.filter(u => !old.includes(u));
-      ctx.pendingUsers = ctx.allUsers.filter(needsAction); }
-    else ctx.pendingUsers = await ctx.store.listPendingUsers();
+      tasks.push(ctx.store.listUsers().then(all => {
+        ctx.allUsers = all || [];
+        const old = ctx.allUsers.filter(u => u.email !== ADMIN_EMAIL && u.role !== 'member' && u.plan === 'trial' && Number(u.trialEnd) && Number(u.trialEnd) + 182 * 86400000 < Date.now());
+        if (old.length) {
+          ctx.allUsers = ctx.allUsers.filter(u => !old.includes(u));
+          old.forEach(u => Promise.resolve(ctx.store.removeUser(u.email)).catch(() => {}));
+        }
+        ctx.pendingUsers = ctx.allUsers.filter(needsAction);
+      }).catch(() => {}));
+    } else if (ctx.store.listPendingUsers) {
+      tasks.push(ctx.store.listPendingUsers().then(l => { ctx.pendingUsers = l || []; }).catch(() => {}));
+    }
+    await Promise.all(tasks);
     schedRender();
   } catch { /* ignore */ }
 }
@@ -1465,7 +1468,7 @@ document.addEventListener('click', async ev => {
     document.querySelectorAll('.ac-drop').forEach(d => d.classList.add('hidden'));
   }
   if (ev.target.closest('a[href]')) return;
-  const t = ev.target.closest('[data-act],[data-ans],[data-ph],[data-open],[data-nopen],[data-day],[data-nav],[data-v],[data-kind],[data-cf],[data-th],[data-accent],[data-pick],[data-kh],[data-acpick],[data-stat],[data-hap],[data-padd],[data-vfill],[data-xk],[data-rem],[data-accp],[data-sumaccp],[data-ktab],[data-dkt],[data-payadd],[data-paysave],[data-paydel],[data-qamt],[data-sharekh],[data-adddate],[data-wa],[data-bulk],[data-bdir],[data-qbulk],[data-remadd],[data-lang],[data-setlang],[data-appr],[data-htype],[data-qact],[data-qflt],[data-qcat],[data-qalb],[data-qtplm],[data-qtplt]');
+  const t = ev.target.closest('[data-act],[data-ans],[data-ph],[data-open],[data-nopen],[data-day],[data-nav],[data-v],[data-kind],[data-cf],[data-th],[data-accent],[data-pick],[data-kh],[data-acpick],[data-stat],[data-hap],[data-padd],[data-vfill],[data-xk],[data-tone],[data-rem],[data-accp],[data-sumaccp],[data-ktab],[data-dkt],[data-payadd],[data-paysave],[data-paydel],[data-qamt],[data-sharekh],[data-adddate],[data-wa],[data-bulk],[data-bdir],[data-qbulk],[data-remadd],[data-lang],[data-setlang],[data-appr],[data-htype],[data-qact],[data-qflt],[data-qcat],[data-qalb],[data-qtplm],[data-qtplt]');
   if (!t) return;
   const d = t.dataset;
 
@@ -1648,10 +1651,14 @@ document.addEventListener('click', async ev => {
   if (d.tone) {
     const id = setToneId(d.tone);
     previewTone(id);
+    document.querySelectorAll('#toneList .tonerow').forEach(row => {
+      const on = row.dataset.tone === id;
+      row.classList.toggle('on', on);
+      const dot = row.querySelector('.tn-dot');
+      if (dot) dot.innerHTML = on ? ic('check', 's') : 'Preview';
+    });
     queueSync(() => ctx);
     saveSettingsCloud();
-    toast('Notification tone change ho gayi');
-    showSettings(ctx, 'not');
     return;
   }
   if (d.rem !== undefined) {
@@ -1762,12 +1769,18 @@ document.addEventListener('click', async ev => {
   if (d.act === 'restore') return restoreEv(d.id);
   if (d.act === 'purge') return purgeEv(d.id);
   if (d.act === 'summary') return showSummary(ctx);
-  if (d.act === 'approvals') { await refreshPendingUsers(); return showApprovals(ctx); }
+  if (d.act === 'approvals') {
+    showApprovals(ctx);
+    refreshPendingUsers().then(() => { if ($('#admMinBuild')) showApprovals(ctx); });
+    return;
+  }
   if (d.act === 'errlogs') {
     if (!ctx.me || ctx.me.email !== ADMIN_EMAIL || !ctx.store.listErrors) return;
-    toast('Bug logs load ho rahe hain...');
-    try { ctx.errLogs = await ctx.store.listErrors(); } catch { ctx.errLogs = []; }
-    openSheet(renderErrorLogsHtml(ctx.errLogs, closeBtn), 'full');
+    openSheet(renderErrorLogsHtml(ctx.errLogs || [], closeBtn), 'full');
+    ctx.store.listErrors().then(l => {
+      ctx.errLogs = l || [];
+      if (document.querySelector('[data-act="errlogdl"]')) openSheet(renderErrorLogsHtml(ctx.errLogs, closeBtn), 'full');
+    }).catch(() => {});
     return;
   }
   if (d.act === 'errlogdl') {

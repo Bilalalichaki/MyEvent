@@ -25,28 +25,76 @@ export const setToneId = id => {
 };
 const activeTone = () => TONES.find(t => t.id === getToneId()) || TONES[0];
 
-let audioCtx = null;
+let audioCtx = null, previewEl = null;
+const wavCache = new Map();
+function buildWavDataUri(tn) {
+  if (wavCache.has(tn.id)) return wavCache.get(tn.id);
+  const rate = 22050;
+  const maxEnd = Math.max(...tn.seq.map(([, off, dur]) => off + dur)) + 0.05;
+  const len = Math.ceil(rate * maxEnd);
+  const mixBuf = new Float32Array(len);
+  for (const [freq, off, dur] of tn.seq) {
+    const start = Math.floor(off * rate), count = Math.floor(dur * rate);
+    for (let i = 0; i < count && start + i < len; i++) {
+      const t = i / rate;
+      const env = Math.min(1, t / 0.006) * Math.exp(-t * (tn.id === 'marimba' ? 8.5 : 4.6));
+      const wave = tn.id === 'marimba'
+        ? (Math.sin(2 * Math.PI * freq * t) + 0.16 * Math.sin(4 * Math.PI * freq * t))
+        : (Math.sin(2 * Math.PI * freq * t) + 0.3 * Math.sin(4 * Math.PI * freq * t) + 0.1 * Math.sin(6 * Math.PI * freq * t));
+      mixBuf[start + i] += (wave / 1.4) * env * 0.5;
+    }
+  }
+  let peak = 0;
+  for (let i = 0; i < len; i++) peak = Math.max(peak, Math.abs(mixBuf[i]));
+  peak = peak || 1;
+  const bytes = new Uint8Array(44 + len * 2);
+  const dv = new DataView(bytes.buffer);
+  const wStr = (o, s) => { for (let i = 0; i < s.length; i++) bytes[o + i] = s.charCodeAt(i); };
+  wStr(0, 'RIFF'); dv.setUint32(4, 36 + len * 2, true); wStr(8, 'WAVEfmt ');
+  dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+  dv.setUint32(24, rate, true); dv.setUint32(28, rate * 2, true);
+  dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+  wStr(36, 'data'); dv.setUint32(40, len * 2, true);
+  for (let i = 0; i < len; i++) dv.setInt16(44 + i * 2, Math.max(-1, Math.min(1, (mixBuf[i] / peak) * 0.9)) * 32767, true);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  const uri = 'data:audio/wav;base64,' + btoa(bin);
+  wavCache.set(tn.id, uri);
+  return uri;
+}
+
 export function previewTone(id = getToneId()) {
   const tn = TONES.find(t => t.id === id) || TONES[0];
+  try {
+    if (typeof Audio !== 'undefined') {
+      if (previewEl) { try { previewEl.pause(); previewEl.currentTime = 0; } catch { /* ignore */ } }
+      previewEl = new Audio(buildWavDataUri(tn));
+      previewEl.volume = 1;
+      const p = previewEl.play();
+      if (p && p.catch) p.catch(() => {});
+      return true;
+    }
+  } catch { /* fallback to WebAudio */ }
   try {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return false;
     if (!audioCtx || audioCtx.state === 'closed') audioCtx = new AC();
-    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
-    const t0 = audioCtx.currentTime + 0.02;
-    tn.seq.forEach(([freq, off, dur]) => {
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = tn.id === 'marimba' ? 'triangle' : 'sine';
-      osc.frequency.setValueAtTime(freq, t0 + off);
-      gain.gain.setValueAtTime(0.0001, t0 + off);
-      gain.gain.exponentialRampToValueAtTime(0.22, t0 + off + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + off + dur);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start(t0 + off);
-      osc.stop(t0 + off + dur + 0.02);
-    });
+    Promise.resolve(audioCtx.state === 'suspended' ? audioCtx.resume() : null).then(() => {
+      const t0 = audioCtx.currentTime + 0.02;
+      tn.seq.forEach(([freq, off, dur]) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = tn.id === 'marimba' ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(freq, t0 + off);
+        gain.gain.setValueAtTime(0.0001, t0 + off);
+        gain.gain.exponentialRampToValueAtTime(0.24, t0 + off + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + off + dur);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(t0 + off);
+        osc.stop(t0 + off + dur + 0.02);
+      });
+    }).catch(() => {});
     return true;
   } catch {
     return false;
