@@ -1,13 +1,20 @@
 import {
-  $, CHECKS, NATIVE, Plug, ask, cleanUser, esc, fmtDate, haptic, hydrate, ic,
+  $, CHECKS, NATIVE, Plug, ask, cleanUser, clearFieldErrs, esc, fieldErr, fmtDate, haptic, hydrate, ic,
   jget, lsDel, lsGet, lsSet, mapUrl, normPhone, num, rs, t12, today, toast
 } from './js/utils.js';
+import {
+  bioCheck, getLockCfg, isAppLocked, noteAppBackground, openPinSetup, pauseAutoLock,
+  requireUnlock, saveLockCfg, shouldLockOnResume
+} from './js/applock.js';
+import {
+  flushErrorQueue, initErrorTracker, renderErrorLogsHtml, reportBug, shareBugLogFile
+} from './js/errtrack.js';
 import { ADMIN_EMAIL, getLang, setLang, tr } from './js/i18n.js';
 import {
   canDelete, canEdit, crewClashes, crossOutDue, crossOutPaid, crossOutTotal,
   hireDue, hirePaid, hiresOf, incomeDue, incomeGot, incomeTotal, isMine,
   isPaid, isStudioPartner, live, norm, overlap, payOK, payTx, pendingIn,
-  phaseOf, studioOf, titleOf
+  phaseOf, sideLabel, studioOf, titleOf
 } from './js/model.js';
 import { firebaseStore, localStore } from './js/store.js';
 import { googleNative, googlePick } from './js/gauth.js';
@@ -24,6 +31,12 @@ import {
 import { buildStatementPdf } from './js/statement.js';
 import { callEvent, sendMsgFlow } from './js/msg.js';
 import { buildReportPdf } from './js/report.js';
+import {
+  DEFAULT_PRICES, QBUF, buildQuotePdf, buildQuoteWhatsappText, deleteQuote,
+  getQuoteCfg, loadQuotes, openAddGearModal, rQuote, readCompressedImage,
+  redrawQuoteGearAndCust, refreshQuoteBuilderTotals, saveQuoteCfg, setQBuf,
+  showQuoteForm, showQuotePreview, showQuoteSettings, upsertQuote
+} from './js/quote.js';
 import { WA_NUM, effStatus, needsAction, ownerEmailOf, planInfo } from './js/plan.js';
 import {
   crossList, khataList, mineList, rCal, rCross, rDash, rKhata, rMine, statItems
@@ -51,6 +64,8 @@ const ctx = {
   notifs: [],
   pendingUsers: [],
   allUsers: [],
+  errLogs: [],
+  bioAvail: false,
   appConfig: { minBuild: 0 },
   plan: null,
   planBan: '',
@@ -75,7 +90,8 @@ const ctx = {
     if (m === 'black') return 'mono';
     return 'teal';
   })(),
-  qs: { cross: '', mine: '', khata: '' },
+  qs: { cross: '', mine: '', khata: '', quote: '' },
+  qFilter: 'all',
   accp: lsGet('me_accp', 'month'),
   curKt: (() => { const v = lsGet('me_ktab', 'studio'); return ['studio', 'hire', 'client', 'all'].includes(v) ? v : 'studio'; })(),
   latestUpdate: null,
@@ -103,6 +119,7 @@ function applyLangUI() {
   set('#nvMine', tr('nav_events'));
   set('#nvCal', tr('nav_cal'));
   set('#nvKhata', tr('nav_khata'));
+  set('#nvQuote', tr('nav_quote'));
   set('#fabLbl', tr('new_event'));
   set('#btnGateRefresh', tr('check_status'));
   set('#btnGateLogout', tr('logout'));
@@ -177,6 +194,7 @@ function showBgPicker(startFile) {
 
 /* WhatsApp / GitHub: seedha app mein kholo, browser mein nahi */
 function waGo(num, text) {
+  pauseAutoLock();
   num = String(num || '').replace(/\D/g, '');
   const q = text ? encodeURIComponent(text) : '';
   const web = 'https://wa.me/' + num + (q ? '?text=' + q : '');
@@ -194,7 +212,11 @@ document.addEventListener('click', ev => {
   ev.preventDefault();
   try { const u = new URL(a.href); waGo(u.pathname.slice(1), u.searchParams.get('text') || ''); } catch { /* ignore */ }
 }, true);
-const blockedSt = st => st === 'pending' || st === 'rejected' || st === 'expired' || st === 'outdated' || st === 'blocked';
+const blockedSt = st => st === 'pending' || st === 'rejected' || st === 'expired' || st === 'outdated' || st === 'blocked' || st === 'maintenance';
+const flagOn = k => !ctx.appConfig || !ctx.appConfig.flags || ctx.appConfig.flags[k] !== false;
+let sessionUnlockedFor = '';
+let lockedUser = null;
+let workspaceLoadedFor = '';
 function openGH() { window.location.href = 'https://github.com/Bilalalichaki'; }
 
 let bootT0 = (typeof performance !== 'undefined' ? performance.now() : 0);
@@ -234,7 +256,7 @@ function rotTick() {
 
 function setBar() {
   if (!ctx.me) return;
-  const titles = { dash: null, cross: tr('nav_cross'), mine: tr('nav_events'), cal: tr('nav_cal'), khata: tr('nav_khata') };
+  const titles = { dash: null, cross: tr('nav_cross'), mine: tr('nav_events'), cal: tr('nav_cal'), khata: tr('nav_khata'), quote: tr('nav_quote') };
   $('#abTitle').textContent = ctx.view === 'dash' ? (ctx.me.studio || ctx.me.name || 'MyEvent') : titles[ctx.view];
   if (ctx.view === 'dash') rotTick();
   else {
@@ -267,18 +289,38 @@ function countUp() {
   });
 }
 
+function updateNavInd() {
+  const ind = $('#navInd');
+  const on = document.querySelector('.nav button.on');
+  if (!ind || !on || !ind.parentElement) return;
+  const pill = on.querySelector('.pill') || on;
+  const navRect = ind.parentElement.getBoundingClientRect();
+  const r = pill.getBoundingClientRect();
+  if (!r.width || !navRect.width) return;
+  ind.style.width = r.width + 'px';
+  ind.style.transform = `translate3d(${Math.round(r.left - navRect.left)}px, 0, 0)`;
+  ind.style.opacity = '1';
+}
+window.addEventListener('resize', () => { requestAnimationFrame(updateNavInd); });
+
 function render() {
   if (!ctx.me || blockedSt(ctx.me.status)) return;
   ctx.latestUpdate = latestUpdate;
-  const fn = { dash: rDash, cross: rCross, mine: rMine, cal: rCal, khata: rKhata }[ctx.view];
-  const h = fn(ctx), key = ctx.view + '|' + getLang() + '|' + h;
-  if (key === render.k) { setBar(); return; }
+  let h;
+  if (ctx.view === 'quote' && !flagOn('quote') && ctx.me.email !== ADMIN_EMAIL) {
+    h = `<div class="empty" style="padding:48px 16px"><div style="font-weight:700;font-size:15px">Quotation Feature Temporarily Off</div><div class="muted" style="margin-top:6px">Admin ne abhi Quotation tab band kiya hua hai.</div></div>`;
+  } else {
+    const fn = { dash: rDash, cross: rCross, mine: rMine, cal: rCal, khata: rKhata, quote: rQuote }[ctx.view];
+    h = fn(ctx);
+  }
+  const key = ctx.view + '|' + getLang() + '|' + h;
+  if (key === render.k) { setBar(); requestAnimationFrame(updateNavInd); return; }
   render.k = key;
   $('#view').innerHTML = h;
   if (ctx.view === 'dash' && countNext) { countNext = false; countUp(); }
   document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('on', b.dataset.v === ctx.view));
-  placeOrb(true);
-  requestAnimationFrame(() => placeOrb(false));
+  requestAnimationFrame(updateNavInd);
+  fabShow();
   setBar();
 }
 
@@ -397,16 +439,31 @@ function rollbackEv(prev) {
   schedRender();
 }
 
+function saveEvPatch(ev, patch, prev, failTag = 'event.patch') {
+  const exec = (ctx.store && ctx.store.patchEvent)
+    ? Promise.resolve(ctx.store.patchEvent(ev.id, patch)).catch(er => {
+        if (er && er.code === 'not-found') return ctx.store.save(norm(ev));
+        throw er;
+      })
+    : Promise.resolve(ctx.store.save(norm(ev)));
+  return exec.catch(er => {
+    rollbackEv(prev);
+    reportBug(failTag, er, ctx);
+    toast('Cloud sync masla: ' + (er && er.message ? er.message : er));
+    return false;
+  });
+}
+
 async function answerInvite(id, ans) {
   const e = ctx.events.find(x => x.id === id); if (!e) return false;
-  const ev = { ...e, status: ans, updatedAt: new Date().toISOString() };
+  const now = new Date().toISOString();
+  const ev = { ...e, status: ans, updatedAt: now };
   const prev = commitEv(ev);
   if (sheetOpen()) closeSheet(ctx);
   schedRender();
   toast(ans === 'accepted' ? 'Crossing qubool kar li' : 'Crossing radd kar di');
-  Promise.resolve(ctx.store.save(ev))
-    .then(() => notify(ev, ans, others(ev)))
-    .catch(er => { rollbackEv(prev); toast('Nahi hua: ' + (er.message || er)); });
+  saveEvPatch(ev, { status: ans, updatedAt: now }, prev, 'event.answerInvite')
+    .then(ok => { if (ok !== false) notify(ev, ans, others(ev)); });
   return true;
 }
 
@@ -472,13 +529,19 @@ async function saveForm() {
 
     readProgs(); readHires();
     const hold = on('fHold'), date = g('fDate');
+    clearFieldErrs();
+    if (!date) return fieldErr('fDate', 'Event ki tareekh chunein');
+    if (hold && g('fHoldUntil') && g('fHoldUntil') < date) return fieldErr('fHoldUntil', 'Hold tareekh event ke din ya baad ki ho');
     const checks = {};
     CHECKS.forEach((c, i) => { const el = document.querySelector(`[data-ck="${i}"]`); checks[c] = !!(el && el.checked); });
 
     const hires = FS.hires.filter(h => h.name || h.phone || h.fee || h.advance).map((h, i) => {
       const oldH = old ? hiresOf(old)[i] : null;
+      const types = Array.isArray(h.types) && h.types.length ? h.types : (h.type ? [h.type] : []);
       return {
-        name: h.name, phone: h.phone, type: h.type || '', fee: num(h.fee),
+        name: h.name, phone: h.phone, type: types[0] || '', types,
+        male: !!h.male, female: !!h.female,
+        fee: num(h.fee),
         advance: num(h.advance),
         paid: !!h.paid || (oldH ? !!oldH.paid : false)
       };
@@ -506,9 +569,12 @@ async function saveForm() {
       id: old ? old.id : 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
       title,
       type: X ? '' : (programs[0] ? programs[0].name : ''),
-      date, start: on('fFull') ? '' : g('fStart'), end: on('fFull') ? '' : g('fEnd'), venue: g('fVenue'),
+      date, start: on('fFull') ? '' : g('fStart'), end: on('fFull') ? '' : g('fEnd'),
+      venue: g('fVenue'), venueMap: g('fVenueMap'),
       groom: X ? (old ? old.groom || '' : '') : g('fGroom'),
       bride: X ? (old ? old.bride || '' : '') : g('fBride'),
+      brideSide: X ? false : on('fBrideSide'),
+      groomSide: X ? false : on('fGroomSide'),
       client: X && !given ? (old && old.kind === 'received' ? old.client || '' : '') : client,
       clientPhone: X && !given ? (old && old.kind === 'received' ? old.clientPhone || '' : '') : clientPhone,
       kind,
@@ -522,7 +588,7 @@ async function saveForm() {
       status: old ? old.status || '' : (kind === 'received' ? 'accepted' : (inviteeEmail ? 'pending' : '')),
       notes: g('fNotes'),
       checks: X ? (old ? old.checks || {} : {}) : checks,
-      remind: $('#fRemind') ? $('#fRemind').checked : true,
+      remind: old ? (old.remind !== false) : true,
       total: given ? 0 : total,
       clientTotal,
       advance: adv,
@@ -574,6 +640,7 @@ async function saveForm() {
       .then(() => { afterSave(old, ev); autoSaveContactsFromEvent(ev); })
       .catch(er => {
         rollbackEv(prev);
+        reportBug('event.saveForm', er, ctx);
         toast('Cloud sync masla: ' + (er && er.message ? er.message : er));
       });
   } finally {
@@ -650,16 +717,16 @@ async function setPhase(e, ph, quiet) {
     ? (was === 'hold' ? 'Ye hold reject kar dun? Tareekh khali ho jaye gi aur partners ko khabar jaye gi.' : 'Ye event cancel / reject kar dun? Tareekh khali ho jaye gi aur partners ko khabar jaye gi.')
     : ph === 'hold' ? 'Is event ko HOLD par daal dun? Partners ko alert jaye ga.' : '';
   if (!quiet && text && !(await ask(text, ph === 'hold' ? 'Hold karein' : ph === 'cancelled' && was === 'hold' ? 'Reject karo' : 'Cancel / Reject', 'Nahi'))) return;
-  const ev = { ...e, phase: ph, updatedAt: new Date().toISOString(), cancelledAt: ph === 'cancelled' ? new Date().toISOString() : '' };
+  const now = new Date().toISOString(), cancelAt = ph === 'cancelled' ? now : '';
+  const ev = { ...e, phase: ph, updatedAt: now, cancelledAt: cancelAt };
   const prev = commitEv(ev);
   haptic('light');
   if (!quiet && sheetOpen()) closeSheet(ctx);
   schedRender();
   toast(ph === 'confirmed' ? (was === 'hold' ? 'Done! Date pakki ho gayi' : 'Event dobara chalu') : ph === 'hold' ? 'Date Hold par daal di' : 'Event reject/cancel, tareekh khali');
   const ntype = ph === 'confirmed' ? (was === 'hold' ? 'done' : 'update') : ph === 'hold' ? 'hold' : (was === 'hold' ? 'reject' : 'cancel');
-  Promise.resolve(ctx.store.save(ev))
-    .then(() => notify(ev, ntype, others(ev)))
-    .catch(er => { rollbackEv(prev); toast('Nahi hua: ' + (er.message || er)); });
+  saveEvPatch(ev, { phase: ph, cancelledAt: cancelAt, updatedAt: now }, prev, 'event.setPhase')
+    .then(ok => { if (ok !== false) notify(ev, ntype, others(ev)); });
 }
 
 async function savePayment(eventId, target, targetIdx) {
@@ -723,12 +790,15 @@ async function savePayment(eventId, target, targetIdx) {
   schedRender();
   queueAutoBackup(ctx);
 
-  Promise.resolve(ctx.store.save(ev))
-    .then(() => {
-      const teamTargets = (ev.teamEmails || []).filter(m => m !== ctx.me.email);
-      if (teamTargets.length) notify(ev, 'payment', teamTargets, `${ctx.me.name} ne ${titleOf(ev)} mein ${rs(amt)} (${method}) payment record ki.`);
-    })
-    .catch(er => { rollbackEv(prev); toast('Save nahi hua: ' + (er.message || er)); });
+  const patch = { payments: ev.payments, advance: ev.advance, paid: ev.paid, feePaid: ev.feePaid, hires: ev.hires, updatedAt: ev.updatedAt };
+  if (ev.inviteeEmail === ctx.me.email && !isStudioPartner(ev, ctx.me, ctx.team)) {
+    delete patch.feePaid; delete patch.hires;
+  }
+  saveEvPatch(ev, patch, prev, 'payment.save').then(ok => {
+    if (ok === false) return;
+    const teamTargets = (ev.teamEmails || []).filter(m => m !== ctx.me.email);
+    if (teamTargets.length) notify(ev, 'payment', teamTargets, `${ctx.me.name} ne ${titleOf(ev)} mein ${rs(amt)} (${method}) payment record ki.`);
+  });
 }
 
 /* Ek payment event par lagao (savePayment jaisa hisab) — bulk ke liye */
@@ -785,7 +855,14 @@ async function saveBulkPay() {
   if (ctx.khCur) showKhata(ctx.khCur, ctx); else closeSheet(ctx);
   schedRender();
   queueAutoBackup(ctx);
-  for (const s of saved) Promise.resolve(ctx.store.save(s.ev)).catch(er => { rollbackEv(s.prev); toast('Nahi hua: ' + (er.message || er)); });
+  for (const s of saved) {
+    const ev = s.ev;
+    const patch = { payments: ev.payments, advance: ev.advance, paid: ev.paid, feePaid: ev.feePaid, hires: ev.hires, updatedAt: ev.updatedAt };
+    if (ev.inviteeEmail === ctx.me.email && !isStudioPartner(ev, ctx.me, ctx.team)) {
+      delete patch.feePaid; delete patch.hires;
+    }
+    saveEvPatch(ev, patch, s.prev, 'payment.bulk');
+  }
 }
 
 async function deletePayment(eventId, payId) {
@@ -813,49 +890,55 @@ async function deletePayment(eventId, payId) {
   showPayModal(eventId, tx.target, tx.targetIdx || 0, ctx);
   schedRender();
   queueAutoBackup(ctx);
-  Promise.resolve(ctx.store.save(ev)).catch(er => { rollbackEv(prev); toast('Nahi hua: ' + (er.message || er)); });
+  const patch = { payments: ev.payments, advance: ev.advance, paid: ev.paid, feePaid: ev.feePaid, hires: ev.hires, updatedAt: ev.updatedAt };
+  if (ev.inviteeEmail === ctx.me.email && !isStudioPartner(ev, ctx.me, ctx.team)) {
+    delete patch.feePaid; delete patch.hires;
+  }
+  saveEvPatch(ev, patch, prev, 'payment.delete');
 }
 
 async function setPay(id, role, on, idx) {
   const e = ctx.events.find(x => x.id === id); if (!e) return;
-  const ev = role === 'hired'
-    ? { ...e, hires: hiresOf(e).map((h, i) => i === Number(idx) ? { ...h, paid: on } : h), hiredName: '', hiredPhone: '', hiredFee: 0, hiredPaid: false }
+  const now = new Date().toISOString();
+  const patch = role === 'hired'
+    ? { hires: hiresOf(e).map((h, i) => i === Number(idx) ? { ...h, paid: on } : h), hiredName: '', hiredPhone: '', hiredFee: 0, hiredPaid: false, updatedAt: now }
     : role === 'to'
-      ? { ...e, feePaid: on }
+      ? { feePaid: on, updatedAt: now }
       : isStudioPartner(e, ctx.me, ctx.team)
-        ? { ...e, paid: on }
-        : { ...e, paidBy: { ...(e.paidBy || {}), [ctx.me.email]: on } };
-  ev.updatedAt = new Date().toISOString();
+        ? { paid: on, updatedAt: now }
+        : { paidBy: { ...(e.paidBy || {}), [ctx.me.email]: on }, updatedAt: now };
+  const ev = { ...e, ...patch };
   const prev = commitEv(ev);
   const o = khataData(ctx.events, ctx.studios, ctx.me, ctx.team).find(x => x.key === ctx.khCur);
   const b = $('#khb');
   if (o && b) b.innerHTML = khBody(o, ctx);
   schedRender();
-  Promise.resolve(ctx.store.save(ev)).catch(er => { rollbackEv(prev); toast('Save nahi hua: ' + (er.message || er)); });
+  saveEvPatch(ev, patch, prev, 'payment.setPay');
 }
 
 async function softDelete(e) {
-  const ev = { ...e, deletedAt: new Date().toISOString(), deletedBy: ctx.me.email, updatedAt: new Date().toISOString() };
+  const now = new Date().toISOString();
+  const ev = { ...e, deletedAt: now, deletedBy: ctx.me.email, updatedAt: now };
   const prev = commitEv(ev);
   closeSheet(ctx);
   schedRender();
-  toast('Dustbin mein chala gaya (30 din tak wapas aa sakta hai)');
+  toast('Dustbin mein chala gaya (30 din tak wapas aa sakta hai)', { undo: () => restoreEv(e.id, true), ms: 5200 });
   queueAutoBackup(ctx);
-  Promise.resolve(ctx.store.save(ev))
-    .then(() => notify(ev, 'deleted', others(ev)))
-    .catch(er => { rollbackEv(prev); toast('Delete nahi hua: ' + (er.message || er)); });
+  saveEvPatch(ev, { deletedAt: now, deletedBy: ctx.me.email, updatedAt: now }, prev, 'event.softDelete')
+    .then(ok => { if (ok !== false) notify(ev, 'deleted', others(ev)); });
 }
 
-async function restoreEv(id) {
+async function restoreEv(id, fromUndo = false) {
   const e = ctx.trash.find(x => x.id === id); if (!e) return;
-  const ev = { ...e, deletedAt: '', deletedBy: '', updatedAt: new Date().toISOString(), teamEmails: teamEmailsFor(e), members: membersFor(e) };
+  const now = new Date().toISOString();
+  const ev = { ...e, deletedAt: '', deletedBy: '', updatedAt: now, teamEmails: teamEmailsFor(e), members: membersFor(e) };
   const prev = commitEv(ev);
   toast('Event wapas aa gaya');
-  showTrash(ctx); schedRender();
+  if (!fromUndo || document.querySelector('#sheetBody [data-act="purge"]')) showTrash(ctx);
+  schedRender();
   queueAutoBackup(ctx);
-  Promise.resolve(ctx.store.save(ev))
-    .then(() => notify(ev, 'restored', others(ev)))
-    .catch(er => { rollbackEv(prev); toast('Nahi hua: ' + (er.message || er)); });
+  saveEvPatch(ev, { deletedAt: '', deletedBy: '', updatedAt: now, teamEmails: ev.teamEmails, members: ev.members }, prev, 'event.restore')
+    .then(ok => { if (ok !== false) notify(ev, 'restored', others(ev)); });
 }
 
 async function purgeEv(id) {
@@ -899,9 +982,9 @@ async function answerHappened(id, yes) {
   }
   schedRender();
   queueAutoBackup(ctx);
-  Promise.resolve(ctx.store.save(ev))
-    .then(() => { if (!yes) notify(ev, was === 'hold' ? 'reject' : 'cancel', others(ev)); })
-    .catch(er => { rollbackEv(prev); toast('Cloud sync masla: ' + (er.message || er)); });
+  const patch = yes ? { happened: true, updatedAt: now } : { phase: 'cancelled', cancelledAt: now, updatedAt: now };
+  saveEvPatch(ev, patch, prev, 'event.answerHappened')
+    .then(ok => { if (ok !== false && !yes) notify(ev, was === 'hold' ? 'reject' : 'cancel', others(ev)); });
 }
 
 /* ================= Team, Studios Sync & Admin Approvals ================= */
@@ -1107,6 +1190,9 @@ async function refreshPendingUsers() {
     if (ctx.store.getAppConfig) {
       try { ctx.appConfig = await ctx.store.getAppConfig(); } catch { /* ignore */ }
     }
+    if (ctx.store.listErrors) {
+      try { ctx.errLogs = await ctx.store.listErrors(); } catch { /* ignore */ }
+    }
     if (ctx.store.listUsers) {
       ctx.allUsers = await ctx.store.listUsers();
       /* Trial par aaye jis account ko 6 mahine guzar gaye aur package nahi liya, wo khud hat jata hai */
@@ -1170,10 +1256,11 @@ async function renameParty(old, nw) {
 }
 
 async function saveStudio(id) {
-  const name = ($('#stName')?.value || '').trim(); if (!name) return toast('Naam likhein');
+  clearFieldErrs();
+  const name = ($('#stName')?.value || '').trim(); if (!name) return fieldErr('stName', 'Party / Studio ka naam likhein');
   const role = ($('#stRole')?.value || 'from').trim();
   const old = id ? ctx.studios.find(y => y.id === id) : null;
-  if (!old && ctx.studios.some(y => khKey(y.name) === khKey(name))) return toast('Is naam ka khata pehle se hai');
+  if (!old && ctx.studios.some(y => khKey(y.name) === khKey(name))) return fieldErr('stName', 'Is naam ka khata pehle se hai');
   const x = {
     id: old ? old.id : 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
     owner: old ? old.owner : ctx.me.email,
@@ -1197,7 +1284,47 @@ async function saveStudio(id) {
 }
 
 async function shareEv(e) {
-  const text = `${titleOf(e)}${phaseOf(e) === 'hold' ? ' (HOLD)' : ''}\n${e.date ? fmtDate(e.date) : ''}${e.start ? ', ' + t12(e.start) + (e.end ? ' - ' + t12(e.end) : '') : ''}\n${e.venue ? 'Jagah: ' + e.venue + '\nMap: ' + mapUrl(e.venue) + '\n' : ''}${e.client ? 'Client: ' + e.client + '\n' : ''}${e.notes ? 'Note: ' + e.notes : ''}`.trim();
+  const side = sideLabel(e);
+  const sv = svcOf(e).join(', ');
+  const crew = hiresOf(e).map(h => {
+    const ts = (Array.isArray(h.types) && h.types.length ? h.types : [h.type]).filter(Boolean).join('/');
+    return `${h.name}${ts ? ` (${ts})` : ''}${h.phone ? ' ' + h.phone : ''}`;
+  }).join(', ');
+  const lines = [
+    `*${titleOf(e)}*${phaseOf(e) === 'hold' ? ' (HOLD)' : ''}`,
+    e.date ? `Date: ${fmtDate(e.date)}${e.start ? ' · ' + t12(e.start) + (e.end ? ' - ' + t12(e.end) : '') : ''}` : '',
+    side ? `Side: ${side}` : '',
+    sv ? `Services: ${sv}` : '',
+    e.groom || e.bride ? `Couple: ${[e.groom && 'Dulha: ' + e.groom, e.bride && 'Dulhan: ' + e.bride].filter(Boolean).join(' · ')}` : '',
+    e.venue ? `Venue: ${e.venue}` : '',
+    (e.venue || e.venueMap) ? `Map: ${mapUrl(e.venue, e.venueMap)}` : '',
+    e.client ? `Client: ${e.client}${e.clientPhone ? ' (' + e.clientPhone + ')' : ''}` : '',
+    crew ? `Crew: ${crew}` : '',
+    e.notes ? `Note: ${e.notes}` : ''
+  ].filter(Boolean);
+  const text = lines.join('\n');
+  try { if (navigator.share) { await navigator.share({ text }); return; } } catch { return; }
+  waGo('', text);
+}
+
+async function shareRoster(rdate) {
+  const dt = rdate || today();
+  const list = ctx.events.filter(e => live(e) && e.date === dt).sort((a, b) => (a.start || '99') < (b.start || '99') ? -1 : 1);
+  if (!list.length) return toast('Aaj koi event nahi');
+  const studio = (ctx.me && ctx.me.studio) || 'MyEvent Studio';
+  const blocks = list.map((e, i) => {
+    const side = sideLabel(e);
+    const crew = hiresOf(e).map(h => h.name).filter(Boolean).join(', ');
+    return [
+      `${i + 1}. *${titleOf(e)}*`,
+      `   Time: ${e.start ? t12(e.start) + (e.end ? ' - ' + t12(e.end) : '') : 'Full Day'}`,
+      side ? `   Side: ${side}` : '',
+      e.venue ? `   Venue: ${e.venue}` : '',
+      (e.venue || e.venueMap) ? `   Map: ${mapUrl(e.venue, e.venueMap)}` : '',
+      crew ? `   Crew: ${crew}` : ''
+    ].filter(Boolean).join('\n');
+  });
+  const text = `*${studio} — Duty Roster (${fmtDate(dt)})*\n\n${blocks.join('\n\n')}`;
   try { if (navigator.share) { await navigator.share({ text }); return; } } catch { return; }
   waGo('', text);
 }
@@ -1218,6 +1345,7 @@ async function shareKhata(key) {
 }
 
 async function sharePdfFile(pdf, fname, title) {
+  pauseAutoLock();
   const Fs = Plug('Filesystem'), Sh = Plug('Share');
   if (Fs && Sh) {
     try {
@@ -1247,6 +1375,7 @@ async function exportReport() {
 
 /* ================= Contacts Picker ================= */
 async function pickContact(spec) {
+  pauseAutoLock();
   const C = Plug('Contacts');
   if (!C) return toast('Phone Contacts sirf Android app mein chalte hain.');
   try {
@@ -1314,7 +1443,7 @@ document.addEventListener('click', async ev => {
     document.querySelectorAll('.ac-drop').forEach(d => d.classList.add('hidden'));
   }
   if (ev.target.closest('a[href]')) return;
-  const t = ev.target.closest('[data-act],[data-ans],[data-ph],[data-open],[data-nopen],[data-day],[data-nav],[data-v],[data-kind],[data-cf],[data-th],[data-accent],[data-pick],[data-kh],[data-acpick],[data-stat],[data-hap],[data-padd],[data-vfill],[data-xk],[data-rem],[data-accp],[data-sumaccp],[data-ktab],[data-dkt],[data-payadd],[data-paysave],[data-paydel],[data-qamt],[data-sharekh],[data-adddate],[data-wa],[data-bulk],[data-bdir],[data-qbulk],[data-remadd],[data-lang],[data-setlang],[data-appr],[data-htype]');
+  const t = ev.target.closest('[data-act],[data-ans],[data-ph],[data-open],[data-nopen],[data-day],[data-nav],[data-v],[data-kind],[data-cf],[data-th],[data-accent],[data-pick],[data-kh],[data-acpick],[data-stat],[data-hap],[data-padd],[data-vfill],[data-xk],[data-rem],[data-accp],[data-sumaccp],[data-ktab],[data-dkt],[data-payadd],[data-paysave],[data-paydel],[data-qamt],[data-sharekh],[data-adddate],[data-wa],[data-bulk],[data-bdir],[data-qbulk],[data-remadd],[data-lang],[data-setlang],[data-appr],[data-htype],[data-qact],[data-qflt],[data-qcat],[data-qalb],[data-qtplm],[data-qtplt]');
   if (!t) return;
   const d = t.dataset;
 
@@ -1331,8 +1460,161 @@ document.addEventListener('click', async ev => {
 
   {
     const inSet = !!document.querySelector('#sheetBody .setmenu, #sheetBody [data-act="setback"]');
-    if (inSet && ['team', 'trash', 'bgpick', 'approvals'].includes(d.act)) ctx.retSet = true;
+    if (inSet && ['team', 'trash', 'bgpick', 'approvals', 'qset', 'errlogs'].includes(d.act)) ctx.retSet = true;
     else if (inSet && d.act === 'close') ctx.retSet = false;
+  }
+
+  if (d.qflt) { ctx.qFilter = d.qflt; return render(); }
+  if (d.qcat && QBUF) {
+    QBUF.category = d.qcat;
+    document.querySelectorAll('#qCatSeg button').forEach(b => b.classList.toggle('on', b.dataset.qcat === d.qcat));
+    const ti = $('#qfTitle'); if (ti) ti.placeholder = d.qcat === 'commercial' ? 'e.g. Product Launch Shoot' : 'e.g. Mehndi, Barat & Walima Coverage';
+    if (d.qcat === 'commercial' && Array.isArray(QBUF.addons)) {
+      const ca = QBUF.addons.find(a => a.key === 'commercialShoot');
+      if (ca && !ca.on) {
+        ca.on = true;
+        const cb = document.querySelector(`[data-qaddon="${QBUF.addons.indexOf(ca)}|on"]`);
+        if (cb) cb.checked = true;
+      }
+    }
+    refreshQuoteBuilderTotals(ctx);
+    return;
+  }
+  if (d.qalb && QBUF) {
+    const cfg = getQuoteCfg(ctx.me);
+    QBUF.album = QBUF.album || { on: true, qty: 1, sheets: 40 };
+    QBUF.album.type = d.qalb;
+    QBUF.album.unitPrice = d.qalb === 'simple' ? (cfg.prices.albumSimple || 15000) : (cfg.prices.albumFancy || 30000);
+    const pr = $('#qfAlbPrice'); if (pr) pr.value = QBUF.album.unitPrice;
+    document.querySelectorAll('[data-qalb]').forEach(b => b.classList.toggle('on', b.dataset.qalb === d.qalb));
+    refreshQuoteBuilderTotals(ctx);
+    return;
+  }
+  if (d.qtplm) {
+    const cfg = getQuoteCfg(ctx.me);
+    cfg.templateMode = d.qtplm; saveQuoteCfg(ctx.me, cfg);
+    document.querySelectorAll('#qsTplMode button').forEach(b => b.classList.toggle('on', b.dataset.qtplm === d.qtplm));
+    $('#qsBuiltinBox')?.classList.toggle('hidden', d.qtplm === 'custom');
+    $('#qsCustomBox')?.classList.toggle('hidden', d.qtplm !== 'custom');
+    return;
+  }
+  if (d.qtplt) {
+    const cfg = getQuoteCfg(ctx.me);
+    cfg.templateTheme = d.qtplt; saveQuoteCfg(ctx.me, cfg);
+    document.querySelectorAll('[data-qtplt]').forEach(b => b.classList.toggle('on', b.dataset.qtplt === d.qtplt));
+    return;
+  }
+  if (d.qact) {
+    if (d.qact === 'new') return showQuoteForm(null, ctx, openSheet, closeBtn);
+    if (d.qact === 'settings') return showQuoteSettings(ctx, openSheet, closeBtn);
+    if (d.qact === 'edit') {
+      const q = loadQuotes(ctx.me).find(x => x.id === d.id);
+      if (q) showQuoteForm(q, ctx, openSheet, closeBtn);
+      return;
+    }
+    if (d.qact === 'preview') {
+      const q = loadQuotes(ctx.me).find(x => x.id === d.id);
+      if (q) showQuotePreview(q, ctx, openSheet, closeBtn);
+      return;
+    }
+    if (d.qact === 'dup') {
+      const q = loadQuotes(ctx.me).find(x => x.id === d.id);
+      if (!q) return;
+      const copy = { ...JSON.parse(JSON.stringify(q)), id: 'q' + Date.now().toString(36), quoteNo: 'QT-' + new Date().getFullYear() + '-' + String(loadQuotes(ctx.me).length + 1).padStart(3, '0'), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+      upsertQuote(ctx.me, copy); toast('Quotation duplicated'); render(); return;
+    }
+    if (d.qact === 'del') {
+      const old = loadQuotes(ctx.me).find(x => x.id === d.id);
+      if (old && await ask('Delete this quotation?', 'Delete', 'Cancel')) {
+        deleteQuote(ctx.me, d.id);
+        render();
+        toast('Quotation deleted', { undo: () => { upsertQuote(ctx.me, old); render(); toast('Quotation wapas aa gaya'); }, ms: 5200 });
+      }
+      return;
+    }
+    if (d.qact === 'addgear') return openAddGearModal(ctx);
+    if (d.qact === 'rmgear' && QBUF) { QBUF.gear.splice(+d.i, 1); return redrawQuoteGearAndCust(ctx); }
+    if (d.qact === 'addcust' && QBUF) { QBUF.customItems = [...(QBUF.customItems || []), { label: '', qty: 1, unitPrice: 0 }]; return redrawQuoteGearAndCust(ctx); }
+    if (d.qact === 'rmcust' && QBUF) { QBUF.customItems.splice(+d.i, 1); return redrawQuoteGearAndCust(ctx); }
+    if ((d.qact === 'daysm' || d.qact === 'daysp') && QBUF) {
+      const nextDays = Math.max(1, Math.min(30, (Number(QBUF.days) || 1) + (d.qact === 'daysp' ? 1 : -1)));
+      QBUF.days = nextDays;
+      const fd = $('#qfDays'); if (fd) fd.value = nextDays;
+      (QBUF.gear || []).forEach(g => { g.days = nextDays; });
+      return redrawQuoteGearAndCust(ctx);
+    }
+    if ((d.qact === 'save' || d.qact === 'finish') && QBUF) {
+      QBUF.clientName = ($('#qfClient')?.value || '').trim();
+      QBUF.clientPhone = ($('#qfPhone')?.value || '').trim();
+      QBUF.days = Math.max(1, Number($('#qfDays')?.value) || QBUF.days || 1);
+      QBUF.eventTitle = ($('#qfTitle')?.value || '').trim();
+      QBUF.pkgSubtitle = ($('#qfSub')?.value || '').trim();
+      QBUF.dailyHours = ($('#qfHours')?.value || '').trim();
+      QBUF.eventDate = ($('#qfDate')?.value || '').trim();
+      QBUF.venue = ($('#qfVenue')?.value || '').trim();
+      QBUF.discount = num($('#qfDisc')?.value || 0);
+      QBUF.quoteNo = ($('#qfNo')?.value || '').trim() || QBUF.quoteNo;
+      QBUF.notes = ($('#qfNotes')?.value || '').trim();
+      QBUF.updatedAt = new Date().toISOString();
+      upsertQuote(ctx.me, QBUF);
+      const savedQ = QBUF;
+      render();
+      if (d.qact === 'finish') return showQuotePreview(savedQ, ctx, openSheet, closeBtn);
+      closeSheet(ctx); toast('Quotation saved'); return;
+    }
+    if (d.qact === 'picklogo') { const f = $('#qsLogoFile'); if (f) f.click(); return; }
+    if (d.qact === 'clrlogo') { const cfg = getQuoteCfg(ctx.me); cfg.logo = ''; saveQuoteCfg(ctx.me, cfg); saveSettingsCloud(); return showQuoteSettings(ctx, openSheet, closeBtn); }
+    if (d.qact === 'picktpl') { const f = $('#qsTplFile'); if (f) f.click(); return; }
+    if (d.qact === 'clrtpl') { const cfg = getQuoteCfg(ctx.me); cfg.templateImg = ''; cfg.templateMode = 'builtin'; saveQuoteCfg(ctx.me, cfg); saveSettingsCloud(); return showQuoteSettings(ctx, openSheet, closeBtn); }
+    if (d.qact === 'saveset') {
+      const cfg = getQuoteCfg(ctx.me);
+      cfg.studioName = ($('#qsName')?.value || '').trim();
+      cfg.tagline = ($('#qsTag')?.value || '').trim();
+      cfg.address = ($('#qsAddr')?.value || '').trim();
+      cfg.phone = ($('#qsPhone')?.value || '').trim();
+      cfg.email = ($('#qsEmail')?.value || '').trim();
+      cfg.facebook = ($('#qsFb')?.value || '').trim();
+      cfg.instagram = ($('#qsIg')?.value || '').trim();
+      cfg.tiktok = ($('#qsTt')?.value || '').trim();
+      cfg.terms = ($('#qsTerms')?.value || '').trim();
+      cfg.customShowHeader = $('#qsCustHdr') ? $('#qsCustHdr').checked : true;
+      cfg.customTopPad = Number($('#qsTopPad')?.value) || 125;
+      cfg.showItemPrices = !!($('#qsShowItemPrices') && $('#qsShowItemPrices').checked);
+      cfg.commType = ($('#qsCommType')?.value === 'rs') ? 'rs' : 'pct';
+      cfg.commVal = Math.max(0, Number($('#qsCommVal')?.value) || 0);
+      Object.keys(DEFAULT_PRICES).forEach(k => {
+        const el = $('#qp_' + k);
+        if (el) cfg.prices[k] = Math.max(0, Number(el.value) || 0);
+      });
+      saveQuoteCfg(ctx.me, cfg);
+      saveSettingsCloud();
+      toast('Quotation settings saved');
+      if (ctx.retSet) { ctx.retSet = false; showSettings(ctx, ''); } else closeSheet(ctx);
+      if (ctx.view === 'quote') render();
+      return;
+    }
+    if (d.qact === 'sharepdf') {
+      const q = loadQuotes(ctx.me).find(x => x.id === d.id) || QBUF;
+      if (!q) return;
+      toast('Generating PDF...');
+      try {
+        const cfg = getQuoteCfg(ctx.me);
+        const pdf = await buildQuotePdf(q, cfg, ctx.me);
+        const safeName = (q.clientName || q.quoteNo || 'Quotation').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'Quotation';
+        await sharePdfFile(pdf, `Quotation-${safeName}.pdf`, `Quotation - ${q.clientName || q.quoteNo}`);
+      } catch (er) {
+        toast('PDF error: ' + ((er && er.message) || er));
+      }
+      return;
+    }
+    if (d.qact === 'sharewa') {
+      const q = loadQuotes(ctx.me).find(x => x.id === d.id) || QBUF;
+      if (!q) return;
+      const text = buildQuoteWhatsappText(q, getQuoteCfg(ctx.me), ctx.me);
+      waGo(q.clientPhone || '', text);
+      return;
+    }
+    return;
   }
 
   if (d.appr) { const [st, em] = d.appr.split('|'); return handleApproval(st, em); }
@@ -1377,15 +1659,44 @@ document.addEventListener('click', async ev => {
     return;
   }
   if (d.vfill) {
-    const inp = $('#fVenue');
+    const inp = $('#fVenue'), pinInp = $('#fVenueMap');
+    const lat = Number(d.lat) || 0, lng = Number(d.lng) || 0;
+    const pin = (lat && lng) ? `${lat.toFixed(6)},${lng.toFixed(6)}` : '';
+    if (pinInp) pinInp.value = pin;
     if (inp) {
       inp.value = d.vfill;
-      const ml = $('#mapLink');
-      if (ml) ml.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(d.vfill);
+      const ml = $('#mapLink'), lbl = $('#mapLinkLbl');
+      if (ml) ml.href = mapUrl(d.vfill, pin);
+      if (lbl) lbl.textContent = pin ? 'Saved GPS Pin · Maps mein kholein' : 'Google Maps mein kholein';
     }
     const b = $('#vSug'); if (b) { b.innerHTML = ''; b.classList.add('hidden'); }
     return;
   }
+  if (d.act === 'gpspin') {
+    if (!navigator.geolocation) return toast('Is device par GPS support nahi hai');
+    pauseAutoLock();
+    toast('Current GPS location pakad rahe hain...');
+    navigator.geolocation.getCurrentPosition(async pos => {
+      const lat = pos.coords.latitude.toFixed(6), lng = pos.coords.longitude.toFixed(6);
+      const pin = `${lat},${lng}`;
+      const pinInp = $('#fVenueMap'); if (pinInp) pinInp.value = pin;
+      const ml = $('#mapLink'), lbl = $('#mapLinkLbl');
+      if (ml) ml.href = mapUrl($('#fVenue')?.value || '', pin);
+      if (lbl) lbl.textContent = 'GPS Pin Save · Maps mein kholein';
+      const inp = $('#fVenue');
+      if (inp && !inp.value.trim()) {
+        inp.value = `GPS Location (${lat}, ${lng})`;
+        try {
+          const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`);
+          const j = await r.json();
+          if (j && j.display_name) inp.value = String(j.display_name).split(',').slice(0, 4).join(',').trim();
+        } catch { /* keep coordinates */ }
+      }
+      toast('Exact GPS Pin lag gaya!');
+    }, () => toast('Location permission on karein (GPS nahi mila)'), { enableHighAccuracy: true, timeout: 10000 });
+    return;
+  }
+  if (d.act === 'roster') return shareRoster(d.rdate);
 
   if (d.act === 'remopen') { const bx = $('#remBox'); if (bx) bx.classList.toggle('hidden'); return; }
   if (d.remadd !== undefined) {
@@ -1421,14 +1732,74 @@ document.addEventListener('click', async ev => {
   if (d.act === 'purge') return purgeEv(d.id);
   if (d.act === 'summary') return showSummary(ctx);
   if (d.act === 'approvals') { await refreshPendingUsers(); return showApprovals(ctx); }
+  if (d.act === 'errlogs') {
+    if (!ctx.me || ctx.me.email !== ADMIN_EMAIL || !ctx.store.listErrors) return;
+    toast('Bug logs load ho rahe hain...');
+    try { ctx.errLogs = await ctx.store.listErrors(); } catch { ctx.errLogs = []; }
+    openSheet(renderErrorLogsHtml(ctx.errLogs, closeBtn), 'full');
+    return;
+  }
+  if (d.act === 'errlogdl') {
+    if (!ctx.me || ctx.me.email !== ADMIN_EMAIL) return;
+    try { await shareBugLogFile(ctx.errLogs || [], ctx); } catch (er) { toast('Export fail: ' + ((er && er.message) || er)); }
+    return;
+  }
+  if (d.act === 'errlogdel') {
+    if (!ctx.me || ctx.me.email !== ADMIN_EMAIL || !ctx.store.removeError) return;
+    try {
+      await ctx.store.removeError(d.id);
+      ctx.errLogs = (ctx.errLogs || []).filter(x => x.id !== d.id);
+      openSheet(renderErrorLogsHtml(ctx.errLogs, closeBtn), 'full');
+      toast('Bug log hata diya');
+    } catch { toast('Nahi hata saka'); }
+    return;
+  }
+  if (d.act === 'errlogclrall') {
+    if (!ctx.me || ctx.me.email !== ADMIN_EMAIL || !ctx.store.clearErrors) return;
+    if (!await ask('Sab bug logs clear kar dein?', 'Clear All', 'Cancel')) return;
+    try {
+      await ctx.store.clearErrors();
+      ctx.errLogs = [];
+      openSheet(renderErrorLogsHtml([], closeBtn), 'full');
+      toast('Sab bug logs clear ho gaye');
+    } catch { toast('Clear nahi ho saka'); }
+    return;
+  }
+  if (d.act === 'setuppin') {
+    if (await openPinSetup(ctx.me, {})) {
+      sessionUnlockedFor = ctx.me.email;
+      bioCheck(true).then(r => { ctx.bioAvail = !!(r && r.available); });
+      showSettings(ctx, 'sec');
+    }
+    return;
+  }
+  if (d.act === 'changepin') {
+    if (await openPinSetup(ctx.me, { verifyFirst: true })) showSettings(ctx, 'sec');
+    return;
+  }
+  if (d.act === 'sendverify') {
+    try { await ctx.store.sendVerifyEmail(); toast('Verification email bhej di gayi. Apna inbox/spam check karein.'); }
+    catch { toast('Email nahi bheji ja saki'); }
+    return;
+  }
   if (d.act === 'saveminbuild') {
     if (!ctx.me || ctx.me.email !== ADMIN_EMAIL || !ctx.store.saveAppConfig) return;
     const minBuild = Math.max(0, parseInt(($('#admMinBuild')?.value || '0'), 10) || 0);
-    try { await ctx.store.saveAppConfig({ minBuild }, ctx.me.email); ctx.appConfig = { ...(ctx.appConfig || {}), minBuild }; toast(`Min Build ${minBuild} save ho gaya`); }
+    const maintenanceOn = !!($('#admMaintOn') && $('#admMaintOn').checked);
+    const maintenanceMsg = ($('#admMaintMsg')?.value || '').trim().slice(0, 400);
+    const flags = {
+      quote: !$('#admFlgQuote') || $('#admFlgQuote').checked,
+      drive: !$('#admFlgDrive') || $('#admFlgDrive').checked,
+      signup: !$('#admFlgSignup') || $('#admFlgSignup').checked,
+      backup: !$('#admFlgBackup') || $('#admFlgBackup').checked
+    };
+    const nextCfg = { minBuild, maintenanceOn, maintenanceMsg, flags };
+    try { await ctx.store.saveAppConfig(nextCfg, ctx.me.email); ctx.appConfig = nextCfg; toast('Security & Feature Flags save ho gaye'); }
     catch { toast('Save nahi hua'); }
     return;
   }
   if (d.act === 'profile') return showSettings(ctx);
+  if (d.act === 'qset') return showQuoteSettings(ctx, openSheet, closeBtn);
   if (d.act === 'team') return showTeam(ctx);
   if (d.act === 'addteam') return addTeam();
   if (d.act === 'mkmember') return makeMember();
@@ -1480,6 +1851,7 @@ document.addEventListener('click', async ev => {
     return;
   }
   if (d.act === 'locked' || ((d.act === 'drvconnect' || d.act === 'drvnow' || d.act === 'drvrestore') && ctx.plan && ctx.plan.state === 'trial')) return toast('Purchase ke baghair ye nahi chalega');
+  if ((d.act === 'drvconnect' || d.act === 'drvnow' || d.act === 'drvrestore') && !flagOn('drive') && ctx.me.email !== ADMIN_EMAIL) return toast('Google Drive backup abhi Admin ne band kiya hua hai');
   if (d.act === 'drvconnect') { if (await driveConnect(ctx)) { try { ctx.store.saveProfile({ email: ctx.me.email, name: ctx.me.name, driveEmail: driveEmail(ctx.me) }).catch(() => {}); } catch { /* ignore */ } showSettings(ctx); } return; }
   if (d.act === 'drvrestore') { await driveRestoreFlow(false); return; }
   if (d.act === 'drvnow') { await driveSync(ctx, false); showSettings(ctx); return; }
@@ -1540,7 +1912,71 @@ document.addEventListener('click', async ev => {
 
 document.addEventListener('change', async ev => {
   const t = ev.target;
+  if (t.id === 'qsLogoFile') {
+    const f = t.files && t.files[0]; if (!f) return;
+    try {
+      const data = await readCompressedImage(f, 400, 400, true);
+      const cfg = getQuoteCfg(ctx.me); cfg.logo = data; saveQuoteCfg(ctx.me, cfg); saveSettingsCloud();
+      toast('Studio logo uploaded'); showQuoteSettings(ctx, openSheet, closeBtn);
+    } catch { toast('Could not load logo image'); }
+    t.value = ''; return;
+  }
+  if (t.id === 'qsTplFile') {
+    const f = t.files && t.files[0]; if (!f) return;
+    try {
+      const data = await readCompressedImage(f, 1000, 1420, false);
+      const cfg = getQuoteCfg(ctx.me); cfg.templateImg = data; cfg.templateMode = 'custom'; saveQuoteCfg(ctx.me, cfg); saveSettingsCloud();
+      toast('Template picture uploaded'); showQuoteSettings(ctx, openSheet, closeBtn);
+    } catch { toast('Could not load picture'); }
+    t.value = ''; return;
+  }
+  if (QBUF && t.id === 'qfUsbOn') { QBUF.usb.on = t.checked; $('#qfUsbWrap')?.classList.toggle('hidden', !t.checked); refreshQuoteBuilderTotals(ctx); return; }
+  if (QBUF && t.id === 'qfAlbOn') { QBUF.album.on = t.checked; $('#qfAlbWrap')?.classList.toggle('hidden', !t.checked); refreshQuoteBuilderTotals(ctx); return; }
+  if (QBUF && t.dataset && t.dataset.qgear) {
+    const [ix, k] = t.dataset.qgear.split('|'); const g = QBUF.gear[+ix];
+    if (g) { g[k] = k === 'gender' ? t.value : Math.max(k === 'unitPrice' ? 0 : 1, Number(t.value) || 0); redrawQuoteGearAndCust(ctx); }
+    return;
+  }
+  if (QBUF && t.dataset && t.dataset.qaddon) {
+    const [ix, k] = t.dataset.qaddon.split('|'); const a = QBUF.addons[+ix];
+    if (a) { a[k] = k === 'on' ? t.checked : Math.max(0, Number(t.value) || 0); refreshQuoteBuilderTotals(ctx); }
+    return;
+  }
   if (t.dataset && t.dataset.dayrem) { setDayRem(t.dataset.dayrem, t.checked); resetSchedSig(); queueSync(() => ctx); saveSettingsCloud(); return; }
+  if (t.id === 'secPinOn') {
+    const lk = getLockCfg(ctx.me);
+    if (t.checked) {
+      const ok = await openPinSetup(ctx.me, {});
+      if (ok) {
+        sessionUnlockedFor = ctx.me.email;
+        bioCheck(true).then(r => { ctx.bioAvail = !!(r && r.available); });
+      }
+      showSettings(ctx, 'sec');
+    } else if (lk.enabled) {
+      const ok = await openPinSetup(ctx.me, { verifyFirst: true, onlyVerify: true });
+      if (ok) {
+        saveLockCfg(ctx.me, { ...lk, enabled: !!(lk.bio && ctx.bioAvail), pinHash: '', salt: '' });
+        toast('App PIN lock band kar diya');
+      }
+      showSettings(ctx, 'sec');
+    }
+    return;
+  }
+  if (t.id === 'secBioOn') {
+    const lk = getLockCfg(ctx.me);
+    const nextEn = t.checked ? true : !!lk.pinHash;
+    saveLockCfg(ctx.me, { ...lk, enabled: nextEn, bio: t.checked });
+    if (t.checked) sessionUnlockedFor = ctx.me.email;
+    toast(t.checked ? 'Biometric unlock ON ho gaya' : 'Biometric unlock OFF ho gaya');
+    showSettings(ctx, 'sec');
+    return;
+  }
+  if (t.id === 'secLockWait') {
+    const lk = getLockCfg(ctx.me);
+    saveLockCfg(ctx.me, { ...lk, timeoutSec: Math.max(0, Number(t.value) || 0) });
+    toast('Auto-lock time save ho gaya');
+    return;
+  }
   if (t.id === 'fBeta') { lsSet('me_beta', t.checked ? '1' : '0'); toast(t.checked ? 'Beta updates ON' : 'Sirf stable updates'); return; }
   if (t.id === 'fAutoBk') { setAutoBackup(t.checked); saveSettingsCloud(); toast(t.checked ? 'Auto-Backup har event par ON hai' : 'Auto-Backup band'); return; }
   if (t.id === 'restoreFile') {
@@ -1565,11 +2001,13 @@ document.addEventListener('change', async ev => {
   }
   if (t.dataset.pay) { const [id, role, ix] = t.dataset.pay.split('|'); return setPay(id, role, t.checked, ix); }
   if (t.dataset.paidin && ctx.editing) {
-    const ev2 = { ...ctx.editing, paidBy: { ...(ctx.editing.paidBy || {}), [ctx.me.email]: t.checked }, updatedAt: new Date().toISOString() };
+    const now = new Date().toISOString();
+    const paidBy = { ...(ctx.editing.paidBy || {}), [ctx.me.email]: t.checked };
+    const ev2 = { ...ctx.editing, paidBy, updatedAt: now };
     const prev = commitEv(ev2);
     ctx.editing = ev2;
     schedRender();
-    Promise.resolve(ctx.store.save(ev2)).catch(er => { rollbackEv(prev); toast('Save nahi hua: ' + (er.message || er)); });
+    saveEvPatch(ev2, { paidBy, updatedAt: now }, prev, 'event.paidin');
     return;
   }
   if (t.dataset.ck === undefined || !ctx.editing) return;
@@ -1577,7 +2015,8 @@ document.addEventListener('change', async ev => {
   const n = Object.values(checks).filter(Boolean).length;
   const cnt = $('#ckCnt'); if (cnt) cnt.textContent = `${n}/${CHECKS.length}`;
   ctx.editing = { ...ctx.editing, checks };
-  try { await ctx.store.save(ctx.editing); } catch { /* ignore */ }
+  const prev = commitEv(ctx.editing);
+  saveEvPatch(ctx.editing, { checks, updatedAt: new Date().toISOString() }, prev, 'event.checklist');
 });
 
 let whoT = 0;
@@ -1585,13 +2024,49 @@ document.addEventListener('input', ev => {
   const t = ev.target, id = t.id;
   if (id === 'fTotal' || id === 'fAdvance' || id === 'fClientTotal') calcRem(ctx);
   else if (id === 'bAmt') bulkPreview();
-  else if (id === 'fVenue') venueSearch(t.value, ctx);
+  else if (id === 'fVenue') {
+    const pm = $('#fVenueMap'), lbl = $('#mapLinkLbl');
+    if (pm && pm.value) { pm.value = ''; if (lbl) lbl.textContent = 'Google Maps mein kholein'; }
+    venueSearch(t.value, ctx);
+  }
   if (t.dataset && t.dataset.acinput) showAutocomplete(t, ctx);
   if (/^(hn|hp)\d+$/.test(id)) checkAllHireClashes(ctx);
   if (t.dataset && t.dataset.who) {
     clearTimeout(whoT);
     const hint = t.dataset.who.split('|')[2];
     whoT = setTimeout(() => whoRefresh(hint, ctx), 400);
+  }
+  if (id === 'qQuoteIn') {
+    ctx.qs.quote = t.value;
+    const ql = $('#quoteList');
+    if (ql) { const tmp = document.createElement('div'); tmp.innerHTML = rQuote(ctx); const nl = tmp.querySelector('#quoteList'); if (nl) ql.innerHTML = nl.innerHTML; }
+  }
+  if (QBUF && (id === 'qfDays' || id === 'qfUsbQty' || id === 'qfUsbPrice' || id === 'qfUsbLbl' || id === 'qfAlbQty' || id === 'qfAlbPrice' || id === 'qfAlbSheets' || id === 'qfDisc' || (t.dataset && (t.dataset.qgear || t.dataset.qaddon || t.dataset.qcust)))) {
+    if (id === 'qfDays') {
+      const nd = Math.max(1, Math.min(30, Number(t.value) || 1));
+      QBUF.days = nd;
+      (QBUF.gear || []).forEach(g => { g.days = nd; });
+      redrawQuoteGearAndCust(ctx);
+      return;
+    }
+    if (id === 'qfUsbQty') QBUF.usb.qty = Math.max(1, Number(t.value) || 1);
+    else if (id === 'qfUsbPrice') QBUF.usb.unitPrice = Math.max(0, Number(t.value) || 0);
+    else if (id === 'qfUsbLbl') QBUF.usb.label = t.value;
+    else if (id === 'qfAlbQty') QBUF.album.qty = Math.max(1, Number(t.value) || 1);
+    else if (id === 'qfAlbPrice') QBUF.album.unitPrice = Math.max(0, Number(t.value) || 0);
+    else if (id === 'qfAlbSheets') QBUF.album.sheets = Math.max(10, Number(t.value) || 40);
+    else if (id === 'qfDisc') QBUF.discount = Math.max(0, Number(t.value) || 0);
+    else if (t.dataset.qgear) {
+      const [ix, k] = t.dataset.qgear.split('|'); const g = QBUF.gear[+ix];
+      if (g) { g[k] = k === 'gender' ? t.value : Math.max(k === 'unitPrice' ? 0 : 1, Number(t.value) || 0); }
+    } else if (t.dataset.qaddon) {
+      const [ix, k] = t.dataset.qaddon.split('|'); const a = QBUF.addons[+ix];
+      if (a && k === 'unitPrice') a.unitPrice = Math.max(0, Number(t.value) || 0);
+    } else if (t.dataset.qcust) {
+      const [ix, k] = t.dataset.qcust.split('|'); const c = QBUF.customItems[+ix];
+      if (c) c[k] = k === 'label' ? t.value : Math.max(0, Number(t.value) || 0);
+    }
+    refreshQuoteBuilderTotals(ctx);
   }
   if (id === 'qIn') {
     ctx.qs[ctx.view] = t.value;
@@ -1655,9 +2130,18 @@ $('#sheetBody').addEventListener('touchend', e => {
 }, { passive: true });
 
 /* AppBar, FAB, Sheet Backdrop */
-$('#fab').onclick = () => { if (ctx.store) { haptic('light'); showPicker(ctx); } };
+const fabClick = () => { if (ctx.store) { haptic('light'); showPicker(ctx); } };
+$('#fab').onclick = fabClick;
 let fabT = 0, fabTop = 0;
-const fabShow = () => { const f = $('#fab'); f.classList.remove('mini'); clearTimeout(fabT); fabT = setTimeout(() => f.classList.add('mini'), 3200); };
+const fabShow = () => {
+  const f = $('#fab'); if (!f) return;
+  const showFab = ctx.view !== 'quote';
+  f.classList.toggle('hidden', !showFab);
+  if (!showFab) return;
+  f.classList.remove('mini');
+  clearTimeout(fabT);
+  fabT = setTimeout(() => f.classList.add('mini'), 2800);
+};
 fabShow();
 $('#view').addEventListener('scroll', () => {
   const f = $('#fab'), t = $('#view').scrollTop;
@@ -1713,19 +2197,30 @@ const AUTH_ERR = {
   'auth/too-many-requests': 'Thori der baad dobara try karein'
 };
 
+let authFailCount = 0;
+let authCoolUntil = 0;
 $('#btnAuth').onclick = async () => {
   if (!ctx.store) return ($('#aErr').textContent = 'Thora ruken, app tayar ho rahi hai');
+  clearFieldErrs($('#authCard') || document);
+  if (authCoolUntil > Date.now()) {
+    const s = Math.ceil((authCoolUntil - Date.now()) / 1000);
+    return ($('#aErr').textContent = `Zyada ghalat koshish — ${s} seconds baad try karein`);
+  }
+  if (authMode === 'up' && !flagOn('signup')) {
+    return ($('#aErr').textContent = 'Naye accounts abhi temporary band hain. Admin se rabta karein.');
+  }
   const name = $('#aName').value.trim(), email = $('#aEmail').value.trim().toLowerCase(), pass = $('#aPass').value, b = $('#btnAuth');
   $('#aErr').textContent = '';
-  if (!email || pass.length < 6) return ($('#aErr').textContent = 'Email/username aur kam az kam 6 harf ka password likhein');
+  if (!email) return fieldErr('aEmail', 'Apna email ya username likhein');
+  if (pass.length < 6) return fieldErr('aPass', 'Kam az kam 6 harf ka password likhein');
   if (authMode === 'up' && pwCommon(pass)) return pwFx.throwOut('Bohat aam password. 3-4 lafzon ka jumla try karein.');
   if (authMode === 'up' && (pass.length < 8 || pwScore(pass).n < 2)) return pwFx.throwOut('Kamzor password. 8+ harf, harf aur number mila kar likhein.');
-  if (authMode === 'up' && !email.includes('@')) return ($('#aErr').textContent = 'Sahi email likhein');
-  if (authMode === 'up' && !name) return ($('#aErr').textContent = 'Apna naam likhein');
+  if (authMode === 'up' && !email.includes('@')) return fieldErr('aEmail', 'Sahi email likhein');
+  if (authMode === 'up' && !name) return fieldErr('aName', 'Apna naam likhein');
   const studio = authMode === 'up' ? $('#aStudio').value.trim() : '';
-  if (authMode === 'up' && studio.length < 2) return ($('#aErr').textContent = 'Studio ka naam likhein');
+  if (authMode === 'up' && studio.length < 2) return fieldErr('aStudio', 'Studio ka naam likhein');
   const uname = authMode === 'up' ? cleanUser($('#aUser').value) : '';
-  if (authMode === 'up' && !uname) return ($('#aErr').textContent = 'Username 3-20 harf: a-z, 0-9, . _');
+  if (authMode === 'up' && !uname) return fieldErr('aUser', 'Username 3-20 harf: a-z, 0-9, . _');
   b.disabled = true;
   const nPass = pass.length;
   await pwFx.success(); pwFx.reset();
@@ -1737,6 +2232,7 @@ $('#btnAuth').onclick = async () => {
       let done; authHold = new Promise(r => { done = r; });
       try {
         await ctx.store.signUp(name, email, pass, uname, studio, getLang());
+        if (ctx.store.sendVerifyEmail) ctx.store.sendVerifyEmail().catch(() => {});
       } finally {
         done(); authHold = null;
       }
@@ -1750,10 +2246,21 @@ $('#btnAuth').onclick = async () => {
         }).catch(() => {});
         pushPing(ctx.store, [nid]);
       }
+      authFailCount = 0; authCoolUntil = 0;
     } else {
-      await ctx.store.signIn(email, pass);
+      const prevLocked = lockedUser;
+      const signedEmail = await ctx.store.signIn(email, pass);
+      authFailCount = 0; authCoolUntil = 0;
+      const resolvedEmail = signedEmail || (email.includes('@') ? email : '');
+      if (resolvedEmail) sessionUnlockedFor = resolvedEmail;
+      if (prevLocked && (!resolvedEmail || resolvedEmail === prevLocked.email)) {
+        const target = ctx.me && ctx.me.email === prevLocked.email ? ctx.me : prevLocked;
+        await playUnlockAndOpen(target, 'Login ho gaya');
+      }
     }
   } catch (er) {
+    authFailCount++;
+    if (authFailCount >= 5) authCoolUntil = Date.now() + 30000;
     $('#aErr').textContent = AUTH_ERR[er.code] || (er.message || 'Kuch masla hua').replace('Firebase: ', '');
     authBusy(false);
     if (/password|credential/i.test(er.code || '')) pwFx.fail(null, nPass);
@@ -1860,19 +2367,7 @@ function planExpiredNow() {
   return !!(snap && planInfo(snap).state === 'expired');
 }
 
-function placeOrb(anim) {
-  const nav = document.querySelector('.nav'); if (!nav) return;
-  const on = nav.querySelector('button.on'), orb = nav.querySelector('.orb');
-  if (!on || !orb || !nav.offsetWidth) return;
-  const pill = on.querySelector('.pill');
-  if (orb.dataset.v !== on.dataset.v && pill && pill.querySelector('svg')) {
-    const first = !orb.dataset.v;
-    orb.innerHTML = pill.innerHTML; orb.dataset.v = on.dataset.v;
-    if (anim && !first) { orb.classList.remove('go'); void orb.offsetWidth; orb.classList.add('go'); }
-  }
-  nav.style.setProperty('--nx', (on.offsetLeft + on.offsetWidth / 2) + 'px');
-}
-window.addEventListener('resize', () => placeOrb(false));
+
 
 function showLoader(on) {
   if (!on) { try { $('#authCard').classList.remove('busy', 'ok'); } catch { /* ignore */ } }
@@ -1881,7 +2376,119 @@ function showLoader(on) {
   else { clearTimeout(showLoader.t); if (!l.classList.contains('hidden')) { l.classList.add('out'); setTimeout(() => l.classList.add('hidden'), 260); } }
 }
 
+function clearLockedAuthUI() {
+  lockedUser = null;
+  $('#authLockBar')?.classList.add('hidden');
+  $('#bioAuthZone')?.classList.add('hidden');
+  $('#authTabs')?.classList.remove('hidden');
+}
+
+function updateLockBioVisibility(u) {
+  if (!u || !lockedUser || lockedUser.email !== u.email) return;
+  const lk = getLockCfg(u);
+  const canBio = !!(lk.enabled && (lk.bio || ctx.bioAvail));
+  const canPin = !!(lk.enabled && lk.pinHash);
+  $('#btnBioLogin')?.classList.toggle('hidden', !canBio);
+  $('#btnPinLogin')?.classList.toggle('hidden', !canPin);
+}
+
+function showLockedAuth(u) {
+  if (!u || !u.email) return;
+  const same = lockedUser && lockedUser.email === u.email && !$('#auth').classList.contains('hidden');
+  const studio = (u.studio || lsGet('me_studio_' + u.email, '') || u.name || 'MyEvent Studio').trim();
+  lockedUser = { ...u, studio };
+  hideBoot(); showLoader(false);
+  try { closeSheet(ctx); } catch { /* ignore */ }
+  $('#app').classList.add('hidden');
+  $('#gate').classList.add('hidden');
+  $('#gsetup').classList.add('hidden');
+  $('#auth').classList.remove('hidden');
+  if ($('#albAv')) $('#albAv').textContent = (studio || u.name || '?').trim().charAt(0).toUpperCase();
+  if ($('#albStudio')) $('#albStudio').textContent = studio;
+  if ($('#albEmail')) $('#albEmail').textContent = u.email;
+  $('#authLockBar')?.classList.remove('hidden');
+  $('#bioAuthZone')?.classList.remove('hidden');
+  $('#authTabs')?.classList.add('hidden');
+  updateLockBioVisibility(lockedUser);
+  if (!same) {
+    setAuthMode('in');
+    const savedId = lsGet('me_username', '') || u.email;
+    if ($('#aEmail')) $('#aEmail').value = savedId;
+    if ($('#aPass')) { $('#aPass').value = ''; try { pwFx.reset(); } catch { /* ignore */ } }
+    if ($('#aErr')) $('#aErr').textContent = '';
+    const ac = $('#authCard'); if (ac) ac.classList.remove('busy', 'ok');
+  }
+}
+
+async function playUnlockAndOpen(u, msg = 'Unlock ho gaya') {
+  if (!u || !u.email) return;
+  sessionUnlockedFor = u.email;
+  lockedUser = null;
+  const ac = $('#authCard');
+  if (ac && !$('#auth').classList.contains('hidden')) {
+    if ($('#busyTxt')) $('#busyTxt').textContent = msg;
+    ac.classList.add('busy', 'ok');
+    await new Promise(r => setTimeout(r, 720));
+    ac.classList.remove('busy', 'ok');
+  }
+  clearLockedAuthUI();
+  const target = (ctx.me && ctx.me.email === u.email) ? ctx.me : { ...u, studio: u.studio || lsGet('me_studio_' + u.email, ''), role: lsGet('me_role_' + u.email, u.email === ADMIN_EMAIL ? 'admin' : 'user'), status: lsGet('me_status_' + u.email, 'approved') };
+  ctx.me = target;
+  await enterWorkspace(target, workspaceLoadedFor !== target.email, true);
+}
+
+if ($('#btnBioLogin')) {
+  $('#btnBioLogin').onclick = async () => {
+    if (!lockedUser || $('#btnBioLogin').classList.contains('scanning')) return;
+    const u = lockedUser;
+    const b = $('#btnBioLogin');
+    $('#aErr').textContent = '';
+    b.classList.add('scanning');
+    haptic('medium');
+    try {
+      const r = await bioPrompt(u.studio || u.name || 'MyEvent Studio');
+      b.classList.remove('scanning');
+      if (r && r.ok) {
+        haptic('light');
+        await playUnlockAndOpen(u, 'Biometric Verified');
+      } else {
+        haptic('error');
+        $('#aErr').textContent = (r && r.msg) || 'Biometric verify nahi hua — Password ya PIN use karein';
+      }
+    } catch {
+      b.classList.remove('scanning');
+      $('#aErr').textContent = 'Biometric check nahi ho saka — Password ya PIN use karein';
+    }
+  };
+}
+if ($('#btnPinLogin')) {
+  $('#btnPinLogin').onclick = async () => {
+    if (!lockedUser) return;
+    const u = lockedUser;
+    const ok = await requireUnlock(u, {
+      autoBio: false,
+      allowBack: true,
+      onForgotLogout: () => ctx.store && ctx.store.signOut && ctx.store.signOut()
+    });
+    if (ok && (!ctx.me || ctx.me.email === u.email)) {
+      await playUnlockAndOpen(u, 'PIN Verified');
+    }
+  };
+}
+if ($('#btnSwitchAcc')) {
+  $('#btnSwitchAcc').onclick = async () => {
+    clearLockedAuthUI();
+    sessionUnlockedFor = '';
+    workspaceLoadedFor = '';
+    if (ctx.store && ctx.store.signOut) { try { await ctx.store.signOut(); } catch { /* ignore */ } }
+    showAuth();
+  };
+}
+
 function showAuth() {
+  sessionUnlockedFor = '';
+  workspaceLoadedFor = '';
+  clearLockedAuthUI();
   ctx.me = null; ctx.events = []; ctx.allEv = []; ctx.trash = []; ctx.team = [];
   ctx.notifs = []; ctx.studios = []; ctx.pendingUsers = []; evSig = ''; pastShown = false; resetSchedSig();
   try { unsubE(); } catch {} try { unsubN(); } catch {} try { unsubS(); } catch {} try { unsubP(); } catch {}
@@ -1907,7 +2514,14 @@ function currentSettings() {
     accp: ctx.accp,
     ktab: ctx.curKt,
     backupId: lsGet('me_backup_id', ''),
-    autoBk: lsGet('me_auto_bk', '1')
+    autoBk: lsGet('me_auto_bk', '1'),
+    qCfg: (() => {
+      const c = getQuoteCfg(ctx.me);
+      const copy = { ...c };
+      if ((copy.logo || '').length > 120000) copy.logo = '';
+      if ((copy.templateImg || '').length > 260000) copy.templateImg = '';
+      return copy;
+    })()
   };
 }
 
@@ -1960,6 +2574,13 @@ function applyProfileFields(p, u, liveUpdate = false) {
   if (s.ktab) { ctx.curKt = s.ktab; lsSet('me_ktab', s.ktab); }
   if (s.backupId) lsSet('me_backup_id', s.backupId);
   if (s.autoBk !== undefined) lsSet('me_auto_bk', String(s.autoBk));
+  if (s.qCfg && typeof s.qCfg === 'object') {
+    const cur = getQuoteCfg(ctx.me);
+    const merged = { ...cur, ...s.qCfg, prices: { ...cur.prices, ...(s.qCfg.prices || {}) } };
+    if (!s.qCfg.logo && cur.logo) merged.logo = cur.logo;
+    if (!s.qCfg.templateImg && cur.templateImg) merged.templateImg = cur.templateImg;
+    saveQuoteCfg(ctx.me, merged);
+  }
 
   if (liveUpdate) { setBar(); schedRender(); }
 }
@@ -1974,7 +2595,12 @@ function showGate(status) {
   const member = !!(ctx.me && ctx.me.role === 'member');
   const nm = ctx.me ? ctx.me.name : '', em = ctx.me ? ctx.me.email : '', st = ctx.me ? ctx.me.studio : '';
   let title, msg, buy = '', text = '', trial = false;
-  if (status === 'outdated') {
+  if (status === 'maintenance') {
+    title = 'Maintenance Mode';
+    msg = (ctx.appConfig && ctx.appConfig.maintenanceMsg) || 'App update aur maintenance chal rahi hai. Thori der baad dobara kholen.';
+    buy = 'Contact Us';
+    text = `Assalamualaikum, MyEvent app maintenance ke baare mein maloomat chahiye. Email: ${em}.`;
+  } else if (status === 'outdated') {
     title = 'Naya Update Zaroori Hai';
     msg = 'Ye app version purana hai. Official latest MyEvent APK update karein.';
     buy = 'Contact Us';
@@ -2000,15 +2626,33 @@ function showGate(status) {
   const wa = $('#gateWa');
   if (wa) { wa.classList.toggle('hidden', !buy); wa.innerHTML = WA_SVG + '<span>' + buy + '</span>'; wa.onclick = ev => { ev.preventDefault(); openWA(text); }; }
   $('#btnGateRefresh').classList.toggle('hidden', status === 'outdated');
-  $('#btnGateRefresh').textContent = trial ? 'Status Check Karein' : 'Plan Check Karein';
+  $('#btnGateRefresh').textContent = status === 'maintenance' ? 'Dobara Check Karein' : (trial ? 'Status Check Karein' : 'Plan Check Karein');
 }
 
 const WA_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M20.5 3.5A11.8 11.8 0 0 0 .1 11.9c0 2.1.6 4.1 1.6 5.9L0 24l6.4-1.7a11.9 11.9 0 0 0 5.6 1.4h0A11.9 11.9 0 0 0 20.5 3.5zM12 21.7h0a9.8 9.8 0 0 1-5-1.4l-.4-.2-3.8 1 1-3.7-.2-.4A9.8 9.8 0 1 1 12 21.7zm5.4-7.3c-.3-.1-1.7-.9-2-1s-.5-.1-.7.1-.8 1-1 1.2-.4.2-.6.1a8 8 0 0 1-4-3.5c-.3-.5.3-.5.9-1.6.1-.2 0-.4 0-.5l-.9-2.2c-.2-.6-.5-.5-.7-.5h-.6a1.2 1.2 0 0 0-.9.4 3.7 3.7 0 0 0-1.1 2.7 6.4 6.4 0 0 0 1.4 3.4 14.7 14.7 0 0 0 5.6 4.9c2.1.9 2.9 1 4 .8a3.4 3.4 0 0 0 2.2-1.6 2.7 2.7 0 0 0 .2-1.6c-.1-.1-.3-.2-.6-.3z"/></svg>';
-function enterWorkspace(u, first = true) {
+async function enterWorkspace(u, first = true, animate = false) {
   hideBoot(); showLoader(false);
+  if (ctx.appConfig && ctx.appConfig.maintenanceOn && u.email !== ADMIN_EMAIL) {
+    showGate('maintenance');
+    return;
+  }
+  const lk = getLockCfg(u);
+  if (lk.enabled && sessionUnlockedFor !== u.email) {
+    showLockedAuth(u);
+    return;
+  }
+  clearLockedAuthUI();
   lsSet('me_user', JSON.stringify({ email: u.email, name: u.name }));
-  $('#auth').classList.add('hidden'); $('#gate').classList.add('hidden'); $('#gsetup').classList.add('hidden'); $('#app').classList.remove('hidden');
-  if (first) {
+  $('#auth').classList.add('hidden'); $('#gate').classList.add('hidden'); $('#gsetup').classList.add('hidden');
+  const appEl = $('#app');
+  appEl.classList.remove('hidden');
+  if (animate) {
+    appEl.classList.remove('unlock-in');
+    void appEl.offsetWidth;
+    appEl.classList.add('unlock-in');
+  }
+  if (first || workspaceLoadedFor !== u.email) {
+    workspaceLoadedFor = u.email;
     ctx.team = jget('me_team_' + u.email, []);
     evSig = '';
     ctx.allEv = jget('me_ev_' + u.email, []).map(norm).filter(e => (e.members || []).includes(u.email));
@@ -2018,6 +2662,25 @@ function enterWorkspace(u, first = true) {
     setView('dash');
   } else {
     setBar();
+    requestAnimationFrame(updateNavInd);
+  }
+  if (!pastShown && ctx.pastQ().length) {
+    pastShown = true;
+    setTimeout(() => {
+      if (ctx.me && !$('#app').classList.contains('hidden') && !sheetOpen() && $('#dlg').classList.contains('hidden') && ctx.pastQ().length) showPast(ctx);
+    }, 1800);
+  }
+}
+
+async function maybeAskPinLock(u) {
+  if (!u || !ctx.me || ctx.me.email !== u.email || blockedSt(ctx.me.status) || onbBusy) return;
+  const lk = getLockCfg(u);
+  if (lk.enabled || lk.dismissedSetup) return;
+  if ($('#app').classList.contains('hidden') || !$('#dlg').classList.contains('hidden') || sheetOpen()) return;
+  const ok = await openPinSetup(u, { allowSkip: true, skipLabel: 'Abhi Nahi (Settings se lagayein)' });
+  if (ok) {
+    sessionUnlockedFor = u.email;
+    bioCheck(true).then(r => { ctx.bioAvail = !!(r && r.available); });
   }
 }
 
@@ -2107,25 +2770,33 @@ function applyEvents(l, u) {
   queueAutoBackup(ctx);
   webReminders(ctx.events, ctx.me, ctx.team);
   if (!$('#app').classList.contains('hidden')) queueCal(() => ctx);
-  if (!pastShown && ctx.pastQ().length) {
+  if (!pastShown && !$('#app').classList.contains('hidden') && ctx.pastQ().length) {
     pastShown = true;
     setTimeout(() => {
-      if (ctx.me && !sheetOpen() && $('#dlg').classList.contains('hidden') && ctx.pastQ().length) showPast(ctx);
+      if (ctx.me && !$('#app').classList.contains('hidden') && !sheetOpen() && $('#dlg').classList.contains('hidden') && ctx.pastQ().length) showPast(ctx);
     }, 1800);
   }
 }
 
 async function checkMinBuildLock() {
-  if (!NATIVE || !ctx.store || !ctx.store.getAppConfig) return false;
+  if (!ctx.store || !ctx.store.getAppConfig) return false;
   try {
     const cfg = await ctx.store.getAppConfig();
+    const prevFlg = JSON.stringify((ctx.appConfig && ctx.appConfig.flags) || {});
     ctx.appConfig = cfg || { minBuild: 0 };
+    if (cfg && cfg.maintenanceOn && (!ctx.me || ctx.me.email !== ADMIN_EMAIL)) {
+      if (ctx.me) showGate('maintenance');
+      return true;
+    }
     const minB = Number((cfg && cfg.minBuild) || 0);
     const curB = Number(window.APP_BUILD || 0);
-    if (minB > 0 && curB < minB) {
+    if (NATIVE && minB > 0 && curB < minB) {
       showGate('outdated');
       checkUpdate(true, () => {});
       return true;
+    }
+    if (JSON.stringify((ctx.appConfig && ctx.appConfig.flags) || {}) !== prevFlg && ctx.me && !blockedSt(ctx.me.status)) {
+      schedRender();
     }
   } catch { /* ignore */ }
   return false;
@@ -2195,7 +2866,7 @@ async function loadProfile(u, { deferEnter = false } = {}) {
     }
     if (!ctx.me || ctx.me.email !== u.email) return ctx.me.status;
     if (!ctx.me.studio && !profFail && isOwner(ctx.me)) askStudio(async n => { await setStudio(n); setTimeout(maybeAskDrive, 600); });
-    else if (!shown) setTimeout(maybeAskDrive, 1500);
+    else if (!shown) { setTimeout(maybeAskDrive, 1500); setTimeout(() => maybeAskPinLock(u), 2400); }
     if (u.email === ADMIN_EMAIL) refreshPendingUsers();
     if (ctx.team.length) setTimeout(() => { if (ctx.me && ctx.me.email === u.email) syncMembers(); }, 1500);
   }
@@ -2327,6 +2998,8 @@ function connect(u, { deferEnter = false } = {}) {
   if (!ctx.store) return;
   try { unsubE(); } catch {} try { unsubN(); } catch {} try { unsubS(); } catch {} try { unsubP(); } catch {}
   if (!deferEnter) lsSet('me_user', JSON.stringify({ email: u.email, name: u.name }));
+  flushErrorQueue(ctx.store, ctx);
+  bioCheck().then(r => { ctx.bioAvail = !!(r && r.available); });
 
   if (NATIVE && !nativeInit) {
     nativeInit = true;
@@ -2415,6 +3088,7 @@ function connect(u, { deferEnter = false } = {}) {
       try { shown = await driveOnboard(); } catch { /* ignore */ }
       if (!ctx.me || ctx.me.email !== u.email) return;
       if (!ctx.me.studio && profStatus === 'approved' && isOwner(ctx.me)) askStudio(async n => { await setStudio(n); if (!shown) setTimeout(maybeAskDrive, 600); });
+      else if (!shown) setTimeout(() => maybeAskPinLock(u), 900);
     });
   }
 }
@@ -2551,7 +3225,11 @@ $('#btnGoogle').onclick = async () => {
   const b = $('#btnGoogle'); b.disabled = true;
   try {
     const r = await googlePick();
-    if (r && r.idToken) { showLoader(true); await ctx.store.signInGoogle(r.idToken); }
+    if (r && r.idToken) {
+      showLoader(true);
+      const signedEmail = await ctx.store.signInGoogle(r.idToken);
+      if (signedEmail) sessionUnlockedFor = signedEmail;
+    }
   } catch (er) {
     showLoader(false);
     $('#aErr').textContent = AUTH_ERR[er.code] || ((er && er.message) || 'Google login nahi hua').replace('Firebase: ', '');
@@ -2560,14 +3238,29 @@ $('#btnGoogle').onclick = async () => {
 };
 
 (async () => {
+  initErrorTracker(() => ctx);
   try { applyTheme(); hydrate(); applyLangUI(); } catch { /* ignore */ }
+  bioCheck().then(r => {
+    ctx.bioAvail = !!(r && r.available);
+    if (lockedUser) updateLockBioVisibility(lockedUser);
+  });
   try {
     const cu = firebaseConfig ? jget('me_user', null) : null;
-    if (cu && cu.email && (lsGet('me_ev_' + cu.email) || lsGet('me_studio_' + cu.email))) { showUser(cu); hideBoot(); }
+    if (cu && cu.email && (lsGet('me_ev_' + cu.email) || lsGet('me_studio_' + cu.email))) {
+      const lk = getLockCfg(cu);
+      const st = cu.email === ADMIN_EMAIL ? 'approved' : lsGet('me_status_' + cu.email, 'approved');
+      if (lk.enabled && !blockedSt(st) && sessionUnlockedFor !== cu.email) {
+        showLockedAuth({ ...cu, studio: lsGet('me_studio_' + cu.email, '') });
+      } else {
+        showUser(cu);
+        hideBoot();
+      }
+    }
   } catch { /* corrupt cache */ }
   setTimeout(() => { const b = $('#boot'); if (b) b.classList.add('hidden'); }, 4500);
   try { ctx.store = firebaseConfig ? await firebaseStore() : localStore(); }
-  catch {
+  catch (er) {
+    reportBug('store.init', er, ctx);
     if (NATIVE && firebaseConfig) {
       hideBoot(); showLoader(false);
       toast('Server se connect nahi ho saka. Internet check karke app dobara kholen.');
@@ -2586,8 +3279,19 @@ $('#btnGoogle').onclick = async () => {
   setInterval(() => { if (planExpiredNow()) { ctx.me.status = 'expired'; showGate('expired'); return; } webReminders(ctx.events, ctx.me, ctx.team); if (ctx.me && ctx.view === 'dash' && !sheetOpen()) render(); }, 30000);
   const App = Plug('App');
   if (App && App.addListener) {
-    App.addListener('appStateChange', st => { if (st && st.isActive) { checkMinBuildLock(); setTimeout(() => checkUpdate(false, () => render()), 1200); } });
+    App.addListener('appStateChange', st => {
+      if (st && !st.isActive) { noteAppBackground(); return; }
+      if (st && st.isActive) {
+        checkMinBuildLock();
+        if (shouldLockOnResume(ctx.me)) {
+          sessionUnlockedFor = '';
+          showLockedAuth(ctx.me);
+        }
+        setTimeout(() => checkUpdate(false, () => render()), 1200);
+      }
+    });
     App.addListener('backButton', () => {
+      if (isAppLocked()) return;
       const dl = $('#dlg');
       if (!dl.classList.contains('hidden')) { const c = dl.querySelector('[data-d="0"]'); if (c) c.click(); return; }
       if (sheetOpen()) {
@@ -2595,7 +3299,7 @@ $('#btnGoogle').onclick = async () => {
         if (document.querySelector('#sheetBody .setmenu')) ctx.retSet = false;
         return closeSheet(ctx);
       }
-      if (ctx.me && ctx.view !== 'dash') return setView('dash');
+      if (ctx.me && !$('#app').classList.contains('hidden') && ctx.view !== 'dash') return setView('dash');
       if (App.exitApp) App.exitApp();
     });
   }

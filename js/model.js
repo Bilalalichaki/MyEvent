@@ -6,42 +6,90 @@ export const hiresOf = e => (e.hires && e.hires.length)
 
 const VALID_KINDS = new Set(['personal', 'received', 'given']);
 const VALID_PHASES = new Set(['confirmed', 'hold', 'cancelled']);
+const str = v => (v == null ? '' : String(v));
+
+const normHire = h => {
+  const types = Array.isArray(h.types) ? h.types.filter(t => ['photo', 'video', 'drone'].includes(t)) : (['photo', 'video', 'drone'].includes(h.type) ? [h.type] : []);
+  return {
+    name: str(h.name),
+    phone: str(h.phone),
+    type: types[0] || (['photo', 'video', 'drone'].includes(h.type) ? h.type : ''),
+    types,
+    male: !!h.male,
+    female: !!h.female,
+    fee: Number(h.fee) || 0,
+    advance: Number(h.advance) || 0,
+    paid: !!h.paid
+  };
+};
 
 export const norm = e => {
   const k = e.kind === 'crossing' ? 'given' : (e.kind || 'personal');
   const ph = e.phase || 'confirmed';
+  const st = ['pending', 'accepted', 'declined'].includes(e.status) ? e.status : '';
   return {
-  ...e,
-  kind: VALID_KINDS.has(k) ? k : 'personal',
-  phase: VALID_PHASES.has(ph) ? ph : 'confirmed',
-  watchers: e.watchers || [],
-  teamEmails: e.teamEmails || [],
-  payments: Array.isArray(e.payments) ? e.payments : [],
-  total: Number(e.total) || 0,
-  clientTotal: Number(e.clientTotal) || 0,
-  advance: Number(e.advance) || 0,
-  paid: !!e.paid,
-  crossFee: Number(e.crossFee) || 0,
-  feePaid: !!e.feePaid,
-  studio: e.studio || '',
-  hires: hiresOf(e).map(h => ({
-    name: h.name || '',
-    phone: h.phone || '',
-    type: ['photo', 'video', 'drone'].includes(h.type) ? h.type : '',
-    fee: Number(h.fee) || 0,
-    advance: Number(h.advance) || 0,
-    paid: !!h.paid
-  })),
-  programs: e.programs || [],
-  services: e.services || {},
-  gender: e.gender || {},
-  clientPhone: e.clientPhone || '',
-  groom: e.groom || '',
-  bride: e.bride || '',
-  happened: e.happened === true || !!e.paid,
-  deletedAt: e.deletedAt || ''
+    id: str(e.id),
+    title: str(e.title),
+    type: str(e.type),
+    block: !!e.block,
+    date: str(e.date),
+    start: str(e.start),
+    end: str(e.end),
+    venue: str(e.venue),
+    venueMap: str(e.venueMap),
+    groom: str(e.groom),
+    bride: str(e.bride),
+    brideSide: !!e.brideSide,
+    groomSide: !!e.groomSide,
+    client: str(e.client),
+    clientPhone: str(e.clientPhone),
+    kind: VALID_KINDS.has(k) ? k : 'personal',
+    ownerEmail: str(e.ownerEmail).toLowerCase(),
+    ownerName: str(e.ownerName),
+    assigned: str(e.assigned),
+    assignedPhone: str(e.assignedPhone),
+    fromName: str(e.fromName),
+    fromContact: str(e.fromContact),
+    inviteeEmail: str(e.inviteeEmail).toLowerCase(),
+    status: st,
+    notes: str(e.notes),
+    checks: (e.checks && typeof e.checks === 'object' && !Array.isArray(e.checks)) ? e.checks : {},
+    remind: e.remind !== false,
+    total: Number(e.total) || 0,
+    clientTotal: Number(e.clientTotal) || 0,
+    advance: Number(e.advance) || 0,
+    crossFee: Number(e.crossFee) || 0,
+    payments: Array.isArray(e.payments) ? e.payments : [],
+    programs: Array.isArray(e.programs) ? e.programs : [],
+    services: (e.services && typeof e.services === 'object' && !Array.isArray(e.services)) ? e.services : {},
+    gender: (e.gender && typeof e.gender === 'object' && !Array.isArray(e.gender)) ? e.gender : {},
+    hires: hiresOf(e).map(normHire),
+    hiredName: '',
+    hiredPhone: '',
+    hiredFee: 0,
+    hiredPaid: false,
+    phase: VALID_PHASES.has(ph) ? ph : 'confirmed',
+    holdUntil: str(e.holdUntil),
+    watchers: Array.isArray(e.watchers) ? e.watchers : [],
+    studio: str(e.studio),
+    paid: !!e.paid,
+    feePaid: !!e.feePaid,
+    paidBy: (e.paidBy && typeof e.paidBy === 'object' && !Array.isArray(e.paidBy)) ? e.paidBy : {},
+    cancelledAt: str(e.cancelledAt),
+    happened: e.happened === true || !!e.paid,
+    deletedAt: str(e.deletedAt),
+    deletedBy: str(e.deletedBy),
+    lastBy: str(e.lastBy).toLowerCase(),
+    lastByName: str(e.lastByName),
+    createdAt: str(e.createdAt),
+    updatedAt: str(e.updatedAt),
+    teamEmails: Array.isArray(e.teamEmails) ? e.teamEmails.filter(Boolean).map(x => String(x).toLowerCase()) : [],
+    members: Array.isArray(e.members) ? e.members.filter(Boolean).map(x => String(x).toLowerCase()) : []
   };
 };
+
+export const sanitizeEvent = norm;
+export const sideLabel = e => [e && e.brideSide && 'Bride Side', e && e.groomSide && 'Groom Side'].filter(Boolean).join(' · ');
 
 export const phaseOf = e => e.phase || 'confirmed';
 export const titleOf = e => e.title || e.type || 'Event';
@@ -76,8 +124,9 @@ export const nameOf = (e, me) => (me && e.ownerEmail === me.email) ? 'Aap' : (e.
 export const studioOf = e => ((e.kind === 'received' ? e.fromName : e.studio) || '').trim();
 export const crewOf = e => [...hiresOf(e).map(h => h.name).filter(Boolean), ...(e.assigned ? [e.assigned] : [])];
 export const svcOf = e => {
-  const L = e.kind === 'personal' ? (e.programs || []) : [e.services || {}];
-  const f = k => L.some(p => p[k]);
+  const L = e.kind === 'personal' ? (e.programs || []) : [e.services || {}, e.gender || {}];
+  const hs = hiresOf(e);
+  const f = k => L.some(p => p[k]) || hs.some(h => h[k] || h.type === k || (Array.isArray(h.types) && h.types.includes(k)));
   return [f('photo') && 'Photo', f('video') && 'Video', f('drone') && 'Drone', f('male') && 'Male', f('female') && 'Female'].filter(Boolean);
 };
 

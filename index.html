@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#f6f5f0">
 <meta name="color-scheme" content="light dark">
-<script>try{var m=localStorage.getItem('me_theme')||'auto',c=localStorage.getItem('me_accent')||'teal';if(['purple','blue','emerald','crimson'].includes(m)){c=m;m='dark'}if(m==='black'){c='mono';m='dark'}var th=m==='auto'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):m;document.documentElement.dataset.theme=th;document.documentElement.dataset.accent=c}catch(e){}</script>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'self' https://www.gstatic.com https://accounts.google.com https://apis.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com wss://*.firebaseio.com https://api.github.com https://overpass-api.de https://photon.komoot.io https://nominatim.openstreetmap.org https://myevent-push.bilalalichaki.workers.dev https://accounts.google.com; frame-src 'self' https://accounts.google.com https://*.firebaseapp.com; object-src 'none'; base-uri 'self';">
+<script src="theme-init.js"></script>
 <style>html,body{background:var(--bg,#f6f5f0)}html[data-theme=dark],html[data-theme=dark] body{background:var(--bg,#0d0f12)}html[data-theme=jet],html[data-theme=jet] body{background:var(--bg,#000)}</style>
 <link rel="manifest" href="manifest.json">
 <title>MyEvent — Studio Operations &amp; Ledger</title>
@@ -35,7 +36,12 @@
   <div id="modeNote" class="note hidden"></div>
   <div class="auth-card" id="authCard">
     <div class="ac-head"><div class="mark"><i data-ic="aperture"></i></div><div><b>MyEvent</b><small id="authDesc">Events, third-party crossing, crew hiring aur studio khata — ek jagah.</small></div></div>
-    <div class="seg">
+    <div id="authLockBar" class="auth-lockbar hidden">
+      <div class="alb-av" id="albAv">M</div>
+      <div class="alb-txt"><b id="albStudio">Studio</b><small id="albEmail">email</small></div>
+      <span class="alb-pill"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>Protected</span></span>
+    </div>
+    <div class="seg" id="authTabs">
       <button id="tabIn" class="on">Login</button>
       <button id="tabUp">Naya Account</button>
     </div>
@@ -47,6 +53,27 @@
     <label class="f"><span id="lblPass">Password</span><input id="aPass" type="password" autocomplete="current-password" aria-label="Password"></label>
     <div id="aErr" class="err"></div>
     <button id="btnAuth" class="btn">Login</button>
+    <div id="bioAuthZone" class="bio-auth-zone hidden">
+      <button id="btnBioLogin" type="button" class="bio-btn hidden" aria-label="Biometric se unlock karein">
+        <span class="bio-orb" aria-hidden="true">
+          <span class="bio-halo"></span>
+          <span class="bio-halo d2"></span>
+          <span class="bio-ring">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/></svg>
+          </span>
+          <span class="bio-scan"></span>
+        </span>
+        <span class="bio-copy">
+          <b id="bioTitle">Biometric se Kholen</b>
+          <small id="bioSub">Fingerprint lagayein aur Dashboard kholen</small>
+        </span>
+        <span class="bio-arr" aria-hidden="true">&#8250;</span>
+      </button>
+      <div class="bio-sub-acts">
+        <button id="btnPinLogin" type="button" class="bio-pill hidden">4-Digit PIN</button>
+        <button id="btnSwitchAcc" type="button" class="bio-pill">Doosra Account</button>
+      </div>
+    </div>
     <button id="btnForgot" class="linkbtn" type="button">Password bhool gaye?</button>
     <div id="gOr" class="gor hidden"><span>ya</span></div>
     <button id="btnGoogle" class="btn-tonal gbtn hidden" type="button"><svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.7c4.3-4 6.9-9.9 6.9-17.1z"/><path fill="#FBBC05" d="M10.5 28.7c-.5-1.4-.8-3-.8-4.7s.3-3.2.8-4.7l-7.9-6.1C.9 16.4 0 20.1 0 24s.9 7.6 2.6 10.8l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.9 2.3-8.5 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg><span id="gLbl">Google se Login</span></button>
@@ -102,12 +129,13 @@
   <button id="fab" class="fab" aria-label="Naya event"><i data-ic="add"></i><span id="fabLbl">Naya Event</span></button>
 
   <nav class="nav" aria-label="Primary navigation">
-    <span class="orb" aria-hidden="true"></span>
+    <span class="nav-ind" id="navInd" aria-hidden="true"></span>
     <button data-v="dash" class="on"><span class="pill"><i data-ic="home"></i></span><span class="lbl" id="nvDash">Home</span></button>
     <button data-v="cross"><span class="pill"><i data-ic="swap"></i></span><span class="lbl" id="nvCross">Crossing</span></button>
     <button data-v="mine"><span class="pill"><i data-ic="camera"></i></span><span class="lbl" id="nvMine">Events</span></button>
     <button data-v="cal"><span class="pill"><i data-ic="calm"></i></span><span class="lbl" id="nvCal">Calendar</span></button>
     <button data-v="khata"><span class="pill"><i data-ic="wallet"></i></span><span class="lbl" id="nvKhata">Khata</span></button>
+    <button data-v="quote"><span class="pill"><i data-ic="quote"></i></span><span class="lbl" id="nvQuote">Quotation</span></button>
   </nav>
 </div>
 
@@ -115,6 +143,7 @@
 <div id="sheet" class="scrim hidden"><div id="sheetBody" class="sheet"></div></div>
 <!-- DIALOG -->
 <div id="dlg" class="dlg-scrim hidden"></div>
+<div id="appLock" class="applock hidden" role="dialog" aria-modal="true" aria-label="App Lock"></div>
 <div id="toast" class="toast hidden"></div>
 
 <script src="version.js"></script>

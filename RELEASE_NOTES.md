@@ -1,4 +1,16 @@
 ## MyEvent 4.0 (Beta)
+- Login & Biometric Upgrade: app open par ab glitch nahi hota — Username/Password Login page ke saath glowing Biometric Fingerprint button (verified check animation), 4-Digit PIN option aur instant Dashboard unlock
+- Tab & FAB Polish: purana floating + Naya Event button wapas, aur bottom navigation bar par smooth sliding indicator pill + icon spring animations
+- Completed & Legacy Event Fix: Firestore rules update verification aur normalized event patch fallback taake Completed click karne par koi permission error na aaye
+- Commercial Pro UI upgrade: sleek flat-docked bottom navigation bar, non-overlapping buttons, clean tabular numbers
+- Save & Payment Permissions Fix: incoming crossings aur legacy events par payment/confirmation ab bina permission error ke save hoti hai
+- Form & Google Maps Upgrade: Bride Side / Groom Side checkboxes, Hire/Crew mein Photo/Video/Drone + Male/Female checkboxes, 75+ Karachi & Pakistan-wide Google Maps venues + GPS Pin, slot clash warning aur default auto-reminders
+- Naye Features: Dashboard par Monthly Revenue/Collection Snapshot aur 1-tap Team Duty Roster (Call Sheet) share
+- Bank-style Security Lock: app open par 4-Digit PIN aur Fingerprint / Biometric lock, background lock timer aur failed-attempt protection
+- Auto Bug Tracker: kisi bhi phone par crash/error aaye toh auto Firestore log aur Admin panel mein .log file export
+- Remote Security Controls & Feature Flags: Admin se Maintenance Mode aur live features ON/OFF, CSP header, hardened Firestore rules, Undo button aur clear form errors
+- Naya Quotation tab (English): Camera/Video/Drone/Female operator selector, USB, Simple/Fancy Albums, Commercial options aur custom items
+- Quotation Settings: fixed unit rates, hidden commission (client PDF par nazar nahi aata), single-package editorial PDF layout (Royal Maroon + studio logo, socials, custom letterhead picture)
 - Naye phone / reinstall par auto-restore: login par Studio naam, Language, Theme, Reminders aur Google Calendar setting khud wapas aati hai
 - Paid users ke liye silent Google Drive auto-restore (bina naye Firestore data ko overwrite kiye)
 - Security: JS bundle obfuscation, debuggable tamper block, Admin Min-Build lock aur hardened Firestore config rules

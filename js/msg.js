@@ -1,5 +1,5 @@
 import { $, Plug, dayDiff, esc, findNum, fmtDate, mapUrl, t12, telNum, toast } from './utils.js';
-import { clientPhoneOf, svcOf } from './model.js';
+import { clientPhoneOf, sideLabel, svcOf } from './model.js';
 
 /* Kis ko message/call jana hai: personal -> client, mili crossing -> bhejne wala studio, di crossing -> jis ko di */
 export function contactFor(e) {
@@ -24,8 +24,10 @@ export function buildMsg(e, L) {
   out.push(whenPhrase(e, L));
   const sv = svcOf(e).filter(s => s === 'Photo' || s === 'Video' || s === 'Drone');
   if (sv.length) out.push((en ? 'Coverage: ' : 'Coverage: ') + sv.join(', '));
+  const side = sideLabel(e);
+  if (side) out.push((en ? 'Side: ' : 'Side: ') + side);
   if (e.start) out.push((en ? 'Time: ' : 'Waqt: ') + t12(e.start) + (e.end ? ' - ' + t12(e.end) : ''));
-  if (e.venue) out.push((en ? 'Location: ' : 'Jagah: ') + e.venue, mapUrl(e.venue));
+  if (e.venue) out.push((en ? 'Location: ' : 'Jagah: ') + e.venue, mapUrl(e.venue, e.venueMap));
   if (needsInfo(e)) {
     const miss = [];
     if (!e.venue) miss.push(en ? 'the location' : 'jagah (location)');

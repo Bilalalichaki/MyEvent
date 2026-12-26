@@ -1,6 +1,7 @@
 import { firebaseConfig } from '../firebase-config.js';
 import { normPhone } from './utils.js';
 import { ADMIN_EMAIL } from './i18n.js';
+import { sanitizeEvent } from './model.js';
 
 export function localStore() {
   const get = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
@@ -37,6 +38,7 @@ export function localStore() {
       if (!u || u.pass !== pass) throw new Error('Email / username ya password ghalat hai');
       set('me_session', email);
       authCb({ email, name: u.name });
+      return email;
     },
     async resetPassword() { throw new Error('Password reset sirf online app mein chalta hai'); },
     async signOut() { localStorage.removeItem('me_session'); authCb(null); },
@@ -60,9 +62,15 @@ export function localStore() {
     onEvents(cb) { evCb = cb; emit(); return () => {}; },
     async save(ev) {
       const a = get('me_events', []);
-      const i = a.findIndex(x => x.id === ev.id);
-      if (i >= 0) a[i] = ev; else a.push(ev);
+      const s = sanitizeEvent(ev);
+      const i = a.findIndex(x => x.id === s.id);
+      if (i >= 0) a[i] = s; else a.push(s);
       set('me_events', a); emit();
+    },
+    async patchEvent(id, patch) {
+      const a = get('me_events', []);
+      const i = a.findIndex(x => x.id === id);
+      if (i >= 0) { a[i] = sanitizeEvent({ ...a[i], ...patch }); set('me_events', a); emit(); }
     },
     async remove(id) { set('me_events', get('me_events', []).filter(x => x.id !== id)); emit(); },
     onStudios(cb) { sCb = cb; emitS(); return () => {}; },
@@ -137,7 +145,13 @@ export function localStore() {
     async saveBackup(id, data) { set('me_backup_' + id, data); },
     async loadBackup(id) { return get('me_backup_' + id, null); },
     async getAppConfig() { return get('me_app_config', { minBuild: 0 }); },
-    async saveAppConfig(cfg) { set('me_app_config', cfg); }
+    async saveAppConfig(cfg) { set('me_app_config', cfg); },
+    async sendVerifyEmail() {},
+    isEmailVerified() { return true; },
+    async reportError(item) { const a = get('me_err_logs', []); a.unshift(item); set('me_err_logs', a.slice(0, 60)); },
+    async listErrors() { return get('me_err_logs', []); },
+    async removeError(id) { set('me_err_logs', get('me_err_logs', []).filter(x => x.id !== id)); },
+    async clearErrors() { set('me_err_logs', []); }
   };
 }
 
@@ -201,6 +215,7 @@ export async function firebaseStore() {
         email = t.data().email;
       }
       await A.signInWithEmailAndPassword(auth, email, pass);
+      return mail() || email.toLowerCase();
     },
     async resetPassword(email) {
       if (!email.includes('@')) {
@@ -215,6 +230,7 @@ export async function firebaseStore() {
     async getCred() { return null; },
     async signInGoogle(idToken) {
       await A.signInWithCredential(auth, A.GoogleAuthProvider.credential(idToken));
+      return mail();
     },
     async deleteAccount() {
       const u = auth.currentUser, em = mail();
@@ -265,7 +281,8 @@ export async function firebaseStore() {
     },
     async saveStudio(x) { await F.setDoc(F.doc(db, 'studios', x.id), x); },
     async delStudio(id) { await F.deleteDoc(F.doc(db, 'studios', id)); },
-    async save(ev) { await F.setDoc(F.doc(db, 'events', ev.id), ev); },
+    async save(ev) { await F.setDoc(F.doc(db, 'events', ev.id), sanitizeEvent(ev)); },
+    async patchEvent(id, patch) { await F.updateDoc(F.doc(db, 'events', id), patch); },
     async remove(id) { await F.deleteDoc(F.doc(db, 'events', id)); },
     onNotifs(cb, errCb) {
       const q = F.query(F.collection(db, 'notifs'), F.where('to', '==', mail()));
@@ -336,6 +353,31 @@ export async function firebaseStore() {
     },
     async saveAppConfig(cfg, adminEmail) {
       await F.setDoc(F.doc(db, 'config', 'app'), { ...cfg, updatedBy: adminEmail, updatedAt: new Date().toISOString() }, { merge: true });
+    },
+    async sendVerifyEmail() {
+      if (auth.currentUser && !auth.currentUser.emailVerified && A.sendEmailVerification) {
+        await A.sendEmailVerification(auth.currentUser);
+      }
+    },
+    isEmailVerified() {
+      const u = auth.currentUser;
+      if (!u) return true;
+      if (/@member\.myevent\.app$/i.test(u.email || '')) return true;
+      return !!u.emailVerified || (u.providerData || []).some(p => p.providerId === 'google.com');
+    },
+    async reportError(item) {
+      await F.setDoc(F.doc(db, 'errors', item.id), item);
+    },
+    async listErrors() {
+      const s = await F.getDocs(F.query(F.collection(db, 'errors'), F.orderBy('ts', 'desc'), F.limit(60)));
+      return s.docs.map(d => d.data());
+    },
+    async removeError(id) {
+      await F.deleteDoc(F.doc(db, 'errors', id));
+    },
+    async clearErrors() {
+      const s = await F.getDocs(F.query(F.collection(db, 'errors'), F.limit(100)));
+      await Promise.all(s.docs.map(d => F.deleteDoc(d.ref)));
     }
   };
 }

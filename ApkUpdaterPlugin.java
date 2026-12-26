@@ -21,7 +21,11 @@ import android.os.Build;
 import android.os.PowerManager;
 import android.provider.Settings;
 import androidx.activity.result.ActivityResult;
+import androidx.biometric.BiometricManager;
+import androidx.biometric.BiometricPrompt;
+import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
+import androidx.fragment.app.FragmentActivity;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -366,6 +370,79 @@ public class ApkUpdaterPlugin extends Plugin {
         } catch (Exception e) {
             call.reject("Install nahi hua: " + e.getMessage());
         }
+    }
+
+    @PluginMethod
+    public void biometricStatus(PluginCall call) {
+        JSObject r = new JSObject();
+        try {
+            int auth = BiometricManager.Authenticators.BIOMETRIC_STRONG | BiometricManager.Authenticators.BIOMETRIC_WEAK;
+            int code = BiometricManager.from(getContext()).canAuthenticate(auth);
+            r.put("available", code == BiometricManager.BIOMETRIC_SUCCESS);
+            r.put("code", code);
+        } catch (Throwable t) {
+            r.put("available", false);
+            r.put("code", -1);
+        }
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void biometricPrompt(final PluginCall call) {
+        final String title = call.getString("title", "Unlock MyEvent");
+        final String subtitle = call.getString("subtitle", "Verify fingerprint or face to continue");
+        final String negative = call.getString("negative", "Use 4-Digit PIN");
+        Activity act = getActivity();
+        if (!(act instanceof FragmentActivity)) {
+            JSObject r = new JSObject();
+            r.put("ok", false);
+            r.put("error", "Biometric unavailable");
+            call.resolve(r);
+            return;
+        }
+        final FragmentActivity fa = (FragmentActivity) act;
+        fa.runOnUiThread(() -> {
+            try {
+                BiometricPrompt prompt = new BiometricPrompt(
+                    fa,
+                    ContextCompat.getMainExecutor(getContext()),
+                    new BiometricPrompt.AuthenticationCallback() {
+                        @Override
+                        public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+                            JSObject r = new JSObject();
+                            r.put("ok", true);
+                            call.resolve(r);
+                        }
+
+                        @Override
+                        public void onAuthenticationError(int errorCode, CharSequence errString) {
+                            JSObject r = new JSObject();
+                            r.put("ok", false);
+                            r.put("code", errorCode);
+                            r.put("error", errString != null ? errString.toString() : "Cancelled");
+                            call.resolve(r);
+                        }
+
+                        @Override
+                        public void onAuthenticationFailed() {
+                            /* Keep prompt open so user can retry finger */
+                        }
+                    }
+                );
+                BiometricPrompt.PromptInfo info = new BiometricPrompt.PromptInfo.Builder()
+                    .setTitle(title)
+                    .setSubtitle(subtitle)
+                    .setNegativeButtonText(negative)
+                    .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG | BiometricManager.Authenticators.BIOMETRIC_WEAK)
+                    .build();
+                prompt.authenticate(info);
+            } catch (Throwable t) {
+                JSObject r = new JSObject();
+                r.put("ok", false);
+                r.put("error", t.getMessage());
+                call.resolve(r);
+            }
+        });
     }
 
     @PluginMethod
