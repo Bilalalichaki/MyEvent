@@ -9,7 +9,7 @@ import {
 import { KTAB, khCat, khataBreakdown, khataData } from './ledger.js';
 
 export const sec = (t, r = '') => `<div class="sec"><span>${t}</span>${r}</div>`;
-export const empty = (icon, text) => `<div class="empty"><div>${text}</div></div>`;
+export const empty = (icon, text) => `<div class="empty">${icon ? `<span class="em-ic">${ic(icon, 's')}</span>` : ''}<div>${text}</div></div>`;
 export const searchBar = (v, ph = 'Naam, jagah, studio ya client dhoondein') =>
   `<div class="search">${ic('search')}<input id="qIn" type="search" placeholder="${ph}" value="${esc(v)}"></div>`;
 
@@ -282,7 +282,8 @@ export function rDash(ctx) {
     ${payDueHtml(events, me, team)}
     ${nx ? `<div class="hero" data-open="${esc(nx.id)}">
       <div class="hero-top"><small>${tr('next_event')}</small><span class="h-c">${ic('clock', 's')}${countdown(nx)}</span></div>
-      <div class="h-t">${esc(titleOf(nx))}</div>
+      ${studioOf(nx) && (nx.kind === 'received' || nx.kind === 'given') ? `<div class="hero-stu">${esc(studioOf(nx))}</div>` : ''}
+      <div class="hero-row"><div class="h-t">${esc(titleOf(nx))}</div><span class="hero-arr">${ic('chev', 's')}</span></div>
       <div class="h-m">${fmtDate(nx.date)}${nx.start ? ' · ' + t12(nx.start) : ''}${nx.venue ? ' · ' + esc(nx.venue) : ''}</div>
     </div>` : ''}
     ${upcoming7Html(ctx)}
@@ -362,10 +363,11 @@ export function rCal(ctx) {
     ? mon.map(e => { const hd = e.date !== last ? `<div class="dayhd">${fmtDate(e.date)}</div>` : ''; last = e.date; return hd + evItem(e, n++, true, false, ctx); }).join('')
     : empty('calm', 'Is mahine koi event ya crossing nahi');
 
+  const now = new Date(), curMon = y === now.getFullYear() && m === now.getMonth();
   return `<div class="cal">
       <div class="cal-h">
         <button class="icon-btn" data-nav="-1" aria-label="Pichla mahina">${ic('left')}</button>
-        <span>${MONTHS[m]} ${y}</span>
+        <div class="cal-ht"><span>${MONTHS[m]} ${y}</span>${curMon ? '' : `<button type="button" class="cal-today-btn" data-nav="0">Today</button>`}</div>
         <button class="icon-btn" data-nav="1" aria-label="Agla mahina">${ic('right')}</button>
       </div>
       <div class="grid">${cells}</div>

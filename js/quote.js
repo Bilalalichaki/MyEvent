@@ -109,9 +109,13 @@ export function deleteQuote(me, id) {
 }
 
 export function nextQuoteNo(me) {
-  const n = loadQuotes(me).length + 1;
-  const yr = new Date().getFullYear();
-  return `QT-${yr}-${String(n).padStart(3, '0')}`;
+  const yr = String(new Date().getFullYear());
+  const re = new RegExp(`^QT-${yr}-(\\d+)$`, 'i');
+  const maxN = loadQuotes(me).reduce((mx, x) => {
+    const m = re.exec(String(x && x.quoteNo || '').trim());
+    return m ? Math.max(mx, Number(m[1]) || 0) : mx;
+  }, 0);
+  return `QT-${yr}-${String(Math.max(maxN, loadQuotes(me).length) + 1).padStart(3, '0')}`;
 }
 
 export function defaultQuote(me, cfg) {

@@ -33,7 +33,7 @@ import { callEvent, sendMsgFlow } from './js/msg.js';
 import { buildReportPdf } from './js/report.js';
 import {
   DEFAULT_PRICES, QBUF, buildQuotePdf, buildQuoteWhatsappText, deleteQuote,
-  getQuoteCfg, loadQuotes, openAddGearModal, rQuote, readCompressedImage,
+  getQuoteCfg, loadQuotes, nextQuoteNo, openAddGearModal, rQuote, readCompressedImage,
   redrawQuoteGearAndCust, refreshQuoteBuilderTotals, saveQuoteCfg, setQBuf,
   showQuoteForm, showQuotePreview, showQuoteSettings, upsertQuote
 } from './js/quote.js';
@@ -123,6 +123,10 @@ function applyLangUI() {
   set('#fabLbl', tr('new_event'));
   set('#btnGateRefresh', tr('check_status'));
   set('#btnGateLogout', tr('logout'));
+  set('#bioTitle', l === 'en' ? 'Unlock with Biometric' : 'Biometric se Kholen');
+  set('#bioSub', l === 'en' ? 'Use fingerprint or face to open Dashboard' : 'Fingerprint lagayein aur Dashboard kholen');
+  set('#btnPinLogin', l === 'en' ? '4-Digit PIN' : '4-Digit PIN');
+  set('#btnSwitchAcc', l === 'en' ? 'Switch Account' : 'Doosra Account');
   if (ctx.me) { render.k = ''; render(); }
 }
 
@@ -233,10 +237,21 @@ function applyTheme() {
   const isLight = th === 'light';
   document.documentElement.dataset.theme = th;
   document.documentElement.dataset.accent = ctx.accentPref || 'teal';
+  let bgCol = THEME_COLORS[th] || '#0d0f12';
+  try {
+    const cs = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+    if (cs) bgCol = cs;
+  } catch { /* ignore */ }
   const m = document.querySelector('meta[name=theme-color]');
-  if (m) m.setAttribute('content', THEME_COLORS[th] || '#0d0f12');
+  if (m) m.setAttribute('content', bgCol);
   try { applyBg(th); } catch { /* ignore */ }
-  try { const sb = Plug('StatusBar'); if (sb) sb.setStyle({ style: isLight ? 'LIGHT' : 'DARK' }); } catch { /* ignore */ }
+  try {
+    const sb = Plug('StatusBar');
+    if (sb) {
+      sb.setStyle({ style: isLight ? 'LIGHT' : 'DARK' }).catch(() => {});
+      if (sb.setBackgroundColor) sb.setBackgroundColor({ color: bgCol }).catch(() => {});
+    }
+  } catch { /* ignore */ }
 }
 if (mq && mq.addEventListener) mq.addEventListener('change', applyTheme);
 
@@ -297,8 +312,12 @@ function updateNavInd() {
   const navRect = ind.parentElement.getBoundingClientRect();
   const r = pill.getBoundingClientRect();
   if (!r.width || !navRect.width) return;
-  ind.style.width = r.width + 'px';
-  ind.style.transform = `translate3d(${Math.round(r.left - navRect.left)}px, 0, 0)`;
+  const x = Math.round(r.left - navRect.left);
+  const y = Math.round(r.top - navRect.top);
+  ind.style.width = Math.round(r.width) + 'px';
+  ind.style.height = Math.round(r.height) + 'px';
+  ind.style.setProperty('--ind-y', y + 'px');
+  ind.style.transform = `translate3d(${x}px, ${y}px, 0)`;
   ind.style.opacity = '1';
 }
 window.addEventListener('resize', () => { requestAnimationFrame(updateNavInd); });
@@ -1050,8 +1069,11 @@ async function showCred(email) {
 function askName(title, val) {
   return new Promise(res => {
     const d = $('#dlg');
-    d.innerHTML = `<div class="dlg pop"><p><b>${esc(title)}</b></p><input id="rnIn" value="${esc(val)}" autocapitalize="words" autocomplete="off"><div class="dlg-b" style="margin-top:12px"><button class="btn-text" data-rn="0">Nahi</button><button class="btn-text" data-rn="1">Save</button></div></div>`;
+    d.innerHTML = `<div class="dlg pop"><p><b>${esc(title)}</b></p><input id="rnIn" value="${esc(val)}" autocapitalize="words" autocomplete="off"><div class="dlg-b" style="margin-top:12px"><button class="btn-text" data-rn="0">Nahi</button><button class="btn-text strong" data-rn="1">Save</button></div></div>`;
     d.classList.remove('hidden');
+    const inp = $('#rnIn');
+    setTimeout(() => { try { inp && inp.focus(); } catch { /* ignore */ } }, 40);
+    if (inp) inp.addEventListener('keydown', e => { if (e.key === 'Enter') { const ok = d.querySelector('[data-rn="1"]'); if (ok) ok.click(); } });
     d.onclick = ev => {
       const b = ev.target.closest('[data-rn]'); if (!b) return;
       const v = ($('#rnIn').value || '').trim();
@@ -1520,7 +1542,7 @@ document.addEventListener('click', async ev => {
     if (d.qact === 'dup') {
       const q = loadQuotes(ctx.me).find(x => x.id === d.id);
       if (!q) return;
-      const copy = { ...JSON.parse(JSON.stringify(q)), id: 'q' + Date.now().toString(36), quoteNo: 'QT-' + new Date().getFullYear() + '-' + String(loadQuotes(ctx.me).length + 1).padStart(3, '0'), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+      const copy = { ...JSON.parse(JSON.stringify(q)), id: 'q' + Date.now().toString(36), quoteNo: nextQuoteNo(ctx.me), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
       upsertQuote(ctx.me, copy); toast('Quotation duplicated'); render(); return;
     }
     if (d.qact === 'del') {
@@ -1906,7 +1928,12 @@ document.addEventListener('click', async ev => {
   if (d.kh) return showKhata(d.kh, ctx);
   if (d.stat) return showStat(d.stat, statItems, ctx);
   if (d.day) { ctx.calSel = d.day; return render(); }
-  if (d.nav) { ctx.calMonth = new Date(ctx.calMonth.getFullYear(), ctx.calMonth.getMonth() + +d.nav, 1); return render(); }
+  if (d.nav !== undefined) {
+    const step = +d.nav;
+    ctx.calMonth = step === 0 ? new Date() : new Date(ctx.calMonth.getFullYear(), ctx.calMonth.getMonth() + step, 1);
+    if (step === 0) ctx.calSel = today();
+    return render();
+  }
   if (d.v) return setView(d.v);
 });
 
@@ -2664,8 +2691,9 @@ async function enterWorkspace(u, first = true, animate = false) {
     setView('dash');
   } else {
     setBar();
-    requestAnimationFrame(updateNavInd);
   }
+  requestAnimationFrame(updateNavInd);
+  setTimeout(updateNavInd, 90);
   if (!pastShown && ctx.pastQ().length) {
     pastShown = true;
     setTimeout(() => {
@@ -3295,7 +3323,7 @@ $('#btnGoogle').onclick = async () => {
     App.addListener('backButton', () => {
       if (isAppLocked()) { handleLockBack(); return; }
       const dl = $('#dlg');
-      if (!dl.classList.contains('hidden')) { const c = dl.querySelector('[data-d="0"]'); if (c) c.click(); return; }
+      if (!dl.classList.contains('hidden')) { const c = dl.querySelector('[data-d="0"], [data-rn="0"]'); if (c) c.click(); return; }
       if (sheetOpen()) {
         if (document.querySelector('#sheetBody [data-act="setback"]')) return showSettings(ctx, '');
         if (document.querySelector('#sheetBody .setmenu')) ctx.retSet = false;

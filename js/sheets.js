@@ -326,10 +326,10 @@ export function showPicker(ctx, presetDate = '') {
   ctx.presetDate = presetDate;
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Naya Event${presetDate ? ' · ' + shortDate(presetDate) : ''}</div></div>
     <div class="sh-body"><p class="lead-q">Kis type ka event add karna hai?</p>
-      <button class="opt" data-kind="personal"><span class="oi k-personal">${ic('camera')}</span><span class="ot"><b>Apna Event (Client)</b></span>${ic('chev')}</button>
-      <button class="opt" data-kind="received"><span class="oi k-received">${ic('inn')}</span><span class="ot"><b>Crossing Mili (Third-Party se)</b></span>${ic('chev')}</button>
-      <button class="opt" data-kind="given"><span class="oi k-given">${ic('out')}</span><span class="ot"><b>Crossing (Maine Di)</b></span>${ic('chev')}</button>
-      <button class="opt" data-kind="block"><span class="oi k-block">${ic('hold')}</span><span class="ot"><b>Date Band (Family / Personal)</b></span>${ic('chev')}</button>
+      <button class="opt" data-kind="personal"><span class="oi k-personal">${ic('camera')}</span><span class="ot"><b>Apna Event (Client)</b><small>Direct client booking, programs aur checklist</small></span>${ic('chev')}</button>
+      <button class="opt" data-kind="received"><span class="oi k-received">${ic('inn')}</span><span class="ot"><b>Crossing Mili (Third-Party se)</b><small>Doosre studio se mila kaam aur payment hisab</small></span>${ic('chev')}</button>
+      <button class="opt" data-kind="given"><span class="oi k-given">${ic('out')}</span><span class="ot"><b>Crossing (Maine Di)</b><small>Kisi studio ko diya event aur commission tracking</small></span>${ic('chev')}</button>
+      <button class="opt" data-kind="block"><span class="oi k-block">${ic('hold')}</span><span class="ot"><b>Date Band (Family / Personal)</b><small>Busy / off date mark karein taake booking na ho</small></span>${ic('chev')}</button>
     </div>`);
 }
 
@@ -772,10 +772,9 @@ export function showBulkPay(key, dir, ctx) {
       ${fld('bNote', 'Note', '', '')}
       <p class="hint" id="bSum"></p>
       <button type="button" class="btn" data-act="bulksave" data-bulk="${esc(key)}|${dir}">Payment Save Karo</button>`
-      : ``}
-      ${hasOther && !items.length ? '' : ''}
+      : empty('check', dir === 'in' ? 'Is taraf milne wali koi baqi payment nahi' : 'Is taraf dene wali koi baqi payment nahi')}
     </div>`, 'tall');
-  bulkPreview();
+  if (items.length) bulkPreview();
 }
 
 export function showStudioForm(id, ctx) {

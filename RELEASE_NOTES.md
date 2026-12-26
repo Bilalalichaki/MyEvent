@@ -1,9 +1,10 @@
 ## MyEvent 4.0 (Beta)
+- Commercial Pro UI Upgrade: Quick Action icon pills, compact 4-column Dashboard KPI strip with accent washes, sleek Next Event hero card, Event Picker subtitles, Calendar "Today" jump pill & sheet backdrop blur
+- Bug & Stability Fixes: pixel-exact sliding Bottom Nav indicator alignment, unique Quotation numbering (`nextQuoteNo`), Ek Sath Payment empty-tab state, Android Back on prompt dialogs & StatusBar/theme sync across all accents
 - Biometric Login & Passcode Fixes: Login page Biometric button ka error fix, Android Back button se Passcode screen se wapsi (bina extra text button ke)
 - Theme Sync: Login, Forgot Password aur Passcode pages ab app ke active theme & accent colors ke mutabiq hain
 - Bug Log Download & Drive Sync Fix: `.log` files ab direct phone ke Downloads folder aur Android Share sheet mein save/share hoti hain; offline Drive sync ab false error logs nahi bhejta
-- Studio Name & Dashboard Polish: Due Payments aur event lists mein Studio ka naam upar aur event title (Barat/Valima) neeche, aur Dashboard par compact 4-column KPI stats strip
-- Tab & FAB Polish: floating + Naya Event button, aur bottom navigation bar par smooth sliding indicator pill + icon spring animations
+- Studio Name & Hierarchy: Due Payments aur event lists mein Studio ka naam upar aur event title (Barat/Valima) neeche
 - Save & Payment Permissions Fix: incoming crossings aur legacy events par payment/confirmation ab bina permission error ke save hoti hai
 - Form & Google Maps Upgrade: Bride Side / Groom Side checkboxes, Hire/Crew mein Photo/Video/Drone + Male/Female checkboxes, 75+ Karachi & Pakistan-wide Google Maps venues + GPS Pin, slot clash warning aur default auto-reminders
 - Naye Features: Dashboard par Monthly Revenue/Collection Snapshot aur 1-tap Team Duty Roster (Call Sheet) share
