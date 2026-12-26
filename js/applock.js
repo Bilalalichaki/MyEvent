@@ -9,6 +9,13 @@ let bgAt = 0;
 let bypassUntil = 0;
 let activeResolver = null;
 let bioCache = null;
+let cancelFn = null;
+
+export function handleLockBack() {
+  if (!locked) return false;
+  if (typeof cancelFn === 'function') cancelFn();
+  return true;
+}
 
 export function pauseAutoLock(ms = 40000) {
   bypassUntil = Math.max(bypassUntil, Date.now() + ms);
@@ -115,6 +122,7 @@ const SHIELD_SVG = '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" 
 
 function hideOverlay() {
   locked = false;
+  cancelFn = null;
   const ov = $('#appLock');
   if (ov) { ov.classList.add('hidden'); ov.innerHTML = ''; }
   document.body.classList.remove('app-locked');
@@ -155,6 +163,7 @@ export async function requireUnlock(me, opts = {}) {
       bgAt = 0;
       resolve(ok);
     };
+    cancelFn = opts.allowBack ? () => finish(false) : null;
 
     const renderPad = (msg = '', shake = false) => {
       const fs = getFailState(me);
@@ -174,7 +183,7 @@ export async function requireUnlock(me, opts = {}) {
           <button type="button" class="lk-key" data-lk="0" ${waitSec > 0 ? 'disabled' : ''}>0</button>
           <button type="button" class="lk-key act" data-lk="back" aria-label="Backspace">&#9003;</button>
         </div>
-        ${opts.allowBack ? '<button type="button" class="linkbtn lock-forgot" data-lk="cancel">Wapas Login Page par jayein</button>' : '<button type="button" class="linkbtn lock-forgot" data-lk="forgot">PIN bhool gaye? Logout karein</button>'}
+        ${opts.allowBack ? '' : '<button type="button" class="linkbtn lock-forgot" data-lk="forgot">PIN bhool gaye? Logout karein</button>'}
       </div>`;
       ov.classList.remove('hidden');
     };
@@ -274,6 +283,7 @@ export async function openPinSetup(me, opts = {}) {
       hideOverlay();
       resolve(ok);
     };
+    cancelFn = () => finish(false);
 
     const renderSetup = (msg = '', shake = false) => {
       const title = step === 'verify'

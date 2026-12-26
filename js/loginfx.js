@@ -47,7 +47,7 @@ export function attachWire(input, getMode) {
   }
   function state() {
     const v = input.value, up = getMode() === 'up';
-    let s = 12, col = 'rgba(255,255,255,.5)', msg = '', tone = '';
+    let s = 12, col = 'var(--muted)', msg = '', tone = '';
     if (up) {
       if (!v) { s = 26; col = '#ef5350'; msg = 'Kam az kam 8 harf; harf aur number mila kar likhein.'; }
       else if (pwCommon(v)) { s = 26; col = '#ef5350'; msg = 'Aam pattern. Lambai, symbols se behtar hai.'; tone = 'bad'; }

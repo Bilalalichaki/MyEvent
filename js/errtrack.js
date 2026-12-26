@@ -155,11 +155,32 @@ export async function shareBugLogFile(errors, ctx) {
   const text = buildBugLogText(errors, ctx && ctx.me);
   const fname = `myevent-bug-logs-${new Date().toISOString().slice(0, 10)}.log`;
   if (NATIVE) {
+    const AU = Plug('ApkUpdater');
+    let savedPath = '';
+    if (AU && typeof AU.saveDownload === 'function') {
+      try {
+        const res = await AU.saveDownload({ filename: fname, content: text, mime: 'text/plain' });
+        if (res && res.saved) savedPath = res.path || ('Downloads/' + fname);
+      } catch { /* ignore */ }
+    }
+    if (AU && typeof AU.shareBackup === 'function') {
+      try {
+        await AU.shareBackup({ filename: fname, content: text, mime: 'text/plain', title: 'Bug Log File Save ya Share Karein' });
+        toast(savedPath ? `Downloads mein save ho gayi: ${fname}` : 'Share sheet khul gayi');
+        return true;
+      } catch { /* fallback below */ }
+    }
     const FS = Plug('Filesystem'), Sh = Plug('Share');
     if (FS && Sh) {
-      const b64 = btoa(unescape(encodeURIComponent(text)));
-      const res = await FS.writeFile({ path: fname, data: b64, directory: 'CACHE' });
-      await Sh.share({ title: fname, url: res.uri, dialogTitle: 'Share Bug Log File' });
+      try {
+        const res = await FS.writeFile({ path: fname, data: text, directory: 'CACHE', encoding: 'utf8' });
+        await Sh.share({ title: fname, url: res.uri, dialogTitle: 'Share Bug Log File' });
+        toast(savedPath ? `Downloads mein save ho gayi: ${fname}` : 'Share sheet khul gayi');
+        return true;
+      } catch { /* fallback below */ }
+    }
+    if (savedPath) {
+      toast('Log file Downloads mein save ho gayi: ' + fname);
       return true;
     }
   }

@@ -2,8 +2,11 @@ package com.bilal.myevent;
 
 import android.app.Activity;
 import android.accounts.Account;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.content.IntentSender;
+import android.os.Environment;
+import android.provider.MediaStore;
 import com.google.android.gms.auth.api.identity.AuthorizationRequest;
 import com.google.android.gms.auth.api.identity.AuthorizationResult;
 import com.google.android.gms.auth.api.identity.Identity;
@@ -245,8 +248,10 @@ public class ApkUpdaterPlugin extends Plugin {
         final String rawName = call.getString("filename", "MyEvent-Backup.json");
         final String filename = new File(rawName == null ? "MyEvent-Backup.json" : rawName).getName();
         final String content = call.getString("content");
+        final String mime = call.getString("mime", "application/json");
+        final String title = call.getString("title", "Google Drive ya Files mein save karein");
         if (content == null || content.isEmpty()) {
-            call.reject("Backup data khali hai");
+            call.reject("Data khali hai");
             return;
         }
         try {
@@ -258,12 +263,12 @@ public class ApkUpdaterPlugin extends Plugin {
 
             Uri u = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", f);
             Intent send = new Intent(Intent.ACTION_SEND);
-            send.setType("application/json");
+            send.setType(mime != null && !mime.isEmpty() ? mime : "application/json");
             send.putExtra(Intent.EXTRA_STREAM, u);
             send.putExtra(Intent.EXTRA_SUBJECT, filename);
             send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
 
-            Intent chooser = Intent.createChooser(send, "Google Drive ya Files mein save karein");
+            Intent chooser = Intent.createChooser(send, title != null && !title.isEmpty() ? title : "Share File");
             chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             getContext().startActivity(chooser);
 
@@ -272,6 +277,57 @@ public class ApkUpdaterPlugin extends Plugin {
             call.resolve(r);
         } catch (Exception e) {
             call.reject("Share nahi hua: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void saveDownload(final PluginCall call) {
+        final String rawName = call.getString("filename", "MyEvent-File.txt");
+        final String filename = new File(rawName == null ? "MyEvent-File.txt" : rawName).getName();
+        final String content = call.getString("content");
+        final String mime = call.getString("mime", "text/plain");
+        if (content == null) {
+            call.reject("File data khali hai");
+            return;
+        }
+        byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                ContentValues cv = new ContentValues();
+                cv.put(MediaStore.Downloads.DISPLAY_NAME, filename);
+                cv.put(MediaStore.Downloads.MIME_TYPE, mime != null && !mime.isEmpty() ? mime : "text/plain");
+                cv.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                cv.put(MediaStore.Downloads.IS_PENDING, 1);
+                Uri uri = getContext().getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                if (uri == null) throw new Exception("MediaStore URI null");
+                OutputStream os = getContext().getContentResolver().openOutputStream(uri);
+                if (os == null) throw new Exception("Download stream open nahi hui");
+                os.write(bytes);
+                os.flush();
+                os.close();
+                cv.clear();
+                cv.put(MediaStore.Downloads.IS_PENDING, 0);
+                getContext().getContentResolver().update(uri, cv, null, null);
+                JSObject r = new JSObject();
+                r.put("saved", true);
+                r.put("path", "Downloads/" + filename);
+                call.resolve(r);
+                return;
+            }
+            File dir = getContext().getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+            if (dir == null) dir = getContext().getCacheDir();
+            if (!dir.exists()) dir.mkdirs();
+            File f = new File(dir, filename);
+            FileOutputStream fos = new FileOutputStream(f);
+            fos.write(bytes);
+            fos.flush();
+            fos.close();
+            JSObject r = new JSObject();
+            r.put("saved", true);
+            r.put("path", f.getAbsolutePath());
+            call.resolve(r);
+        } catch (Exception e) {
+            call.reject("Save nahi hui: " + e.getMessage());
         }
     }
 
