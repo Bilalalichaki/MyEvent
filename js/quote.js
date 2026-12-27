@@ -401,7 +401,7 @@ export function calcQuoteTotals(q, cfg) {
 }
 
 /* ================= Image Compression Helper ================= */
-export function readCompressedImage(file, maxW = 1200, maxH = 1680, asPng = false) {
+export function readCompressedImage(file, maxW = 1200, maxH = 1680, asPng = false, maxBytes = 0) {
   return new Promise((resolve, reject) => {
     const fr = new FileReader();
     fr.onerror = () => reject(new Error('Could not read image'));
@@ -409,14 +409,40 @@ export function readCompressedImage(file, maxW = 1200, maxH = 1680, asPng = fals
       const im = new Image();
       im.onerror = () => reject(new Error('Invalid image file'));
       im.onload = () => {
-        const sc = Math.min(1, maxW / (im.width || 1), maxH / (im.height || 1));
-        const w = Math.max(1, Math.round((im.width || 1) * sc));
-        const h = Math.max(1, Math.round((im.height || 1) * sc));
-        const cv = document.createElement('canvas');
-        cv.width = w; cv.height = h;
-        const cx = cv.getContext('2d');
-        cx.drawImage(im, 0, 0, w, h);
-        const data = asPng ? cv.toDataURL('image/png') : cv.toDataURL('image/jpeg', 0.80);
+        const drawScaled = (mw, mh, mime, q) => {
+          const sc = Math.min(1, mw / (im.width || 1), mh / (im.height || 1));
+          const w = Math.max(1, Math.round((im.width || 1) * sc));
+          const h = Math.max(1, Math.round((im.height || 1) * sc));
+          const cv = document.createElement('canvas');
+          cv.width = w; cv.height = h;
+          const cx = cv.getContext('2d');
+          if (mime === 'image/jpeg') { cx.fillStyle = '#ffffff'; cx.fillRect(0, 0, w, h); }
+          cx.drawImage(im, 0, 0, w, h);
+          return cv.toDataURL(mime, q);
+        };
+        let data = drawScaled(maxW, maxH, asPng ? 'image/png' : 'image/jpeg', 0.80);
+        if (maxBytes > 0 && data.length > maxBytes) {
+          if (asPng) {
+            for (const q of [0.86, 0.72, 0.56]) {
+              const wp = drawScaled(maxW, maxH, 'image/webp', q);
+              if (wp.startsWith('data:image/webp') && wp.length <= maxBytes) { data = wp; break; }
+            }
+          }
+          if (data.length > maxBytes) {
+            for (const [f, q] of [[0.9, 0.74], [0.75, 0.68], [0.6, 0.6], [0.45, 0.55]]) {
+              const cand = drawScaled(Math.round(maxW * f), Math.round(maxH * f), asPng ? 'image/png' : 'image/jpeg', q);
+              data = cand;
+              if (data.length <= maxBytes) break;
+            }
+            if (data.length > maxBytes) {
+              for (const [f, q] of [[0.65, 0.72], [0.5, 0.6]]) {
+                const cand = drawScaled(Math.round(maxW * f), Math.round(maxH * f), 'image/jpeg', q);
+                data = cand;
+                if (data.length <= maxBytes) break;
+              }
+            }
+          }
+        }
         resolve(data);
       };
       im.src = fr.result;

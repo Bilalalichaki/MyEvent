@@ -68,7 +68,7 @@ export function buildReportPdf(ctx, plan) {
     const tot = given ? crossOutTotal(e) : incomeTotal(e), pd = given ? crossOutPaid(e) : incomeGot(e, me, team);
     const tag = e.kind === 'received' ? 'Crossing mili' : given ? 'Crossing di' : 'Apna event';
     const sub = [tag, e.groom && e.bride ? e.groom + ' & ' + e.bride : '', e.venue, phaseOf(e) === 'hold' ? 'HOLD' : ''].filter(Boolean).join(' | ');
-    const l1 = pdf.wrap(titleOf(e), 300, 9, true), l2 = pdf.wrap(sub, 300, 7.5);
+    const l1 = pdf.wrap(titleOf(e), 245, 9, true), l2 = pdf.wrap(sub, 245, 7.5);
     const h = l1.length * 11 + l2.length * 9.5 + 8;
     need(h + 4); if (y < 50) th();
     pdf.text(dShort(e.date), cD, y, { size: 8.5, color: INK });
@@ -87,9 +87,12 @@ export function buildReportPdf(ctx, plan) {
   if (hl.length) {
     sec('CREW HIRE (' + hl.length + ')');
     hl.forEach(h => {
-      need(16); pdf.text(dShort(h.date), cD, y, { size: 8.5 });
-      pdf.text(h.name + (h.type ? ' (' + h.type + ')' : '') + ' - ' + h.ev, cT, y, { size: 9 });
-      pdf.text(n0(h.fee), cR, y, { size: 9, align: 'r' }); y += 15;
+      const hLines = pdf.wrap(h.name + (h.type ? ' (' + h.type + ')' : '') + ' - ' + h.ev, 340, 9);
+      need(hLines.length * 12 + 6);
+      pdf.text(dShort(h.date), cD, y, { size: 8.5 });
+      pdf.text(n0(h.fee), cR, y, { size: 9, align: 'r' });
+      hLines.forEach(ln => { pdf.text(ln, cT, y, { size: 9 }); y += 12; });
+      y += 4;
     });
   }
 

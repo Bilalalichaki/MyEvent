@@ -140,7 +140,17 @@ function setFailState(me, st) {
 export async function requireUnlock(me, opts = {}) {
   if (!me || !me.email) return true;
   const cfg = getLockCfg(me);
-  if (!cfg.enabled || !cfg.pinHash) return true;
+  if (!cfg.enabled) return true;
+  if (!cfg.pinHash) {
+    if (cfg.bio) {
+      const bioSt = await bioCheck();
+      if (bioSt.available) {
+        const r = await bioPrompt((me.studio || me.name || 'MyEvent Studio').trim());
+        return !!(r && r.ok);
+      }
+    }
+    return false;
+  }
   if (locked && activeResolver) return activeResolver;
 
   locked = true;

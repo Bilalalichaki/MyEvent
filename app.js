@@ -21,7 +21,7 @@ import { googleNative, googlePick } from './js/gauth.js';
 import { attachPw, pwScore, suggestUsernames } from './js/secure.js';
 import { attachWire, pwCommon } from './js/loginfx.js';
 import { applyBg, bgClear, bgLoad, bgPalette, bgReadFile, bgSave } from './js/bg.js';
-import { driveConnect, driveDisconnect, driveEmail, driveFindBackup, driveMarkConnected, driveProbe, driveNative, driveInteractiveProbe, driveRestoreFile, driveSync, isOwner, driveUploadDirect, queueAutoBackup, restoreFromBackupId, restoreFromFile, runAutoBackup, setAutoBackup, setBackupId, setDriveClientId, shareBackupToDrive } from './js/backup.js';
+import { driveConnect, driveDisconnect, driveEmail, driveFindBackup, driveMarkConnected, driveProbe, driveNative, driveInteractiveProbe, driveRestoreFile, driveSync, isOwner, driveUploadDirect, queueAutoBackup, queueQuotesBackup, restoreFromBackupId, restoreFromFile, restoreQuotesFromCloud, runAutoBackup, setAutoBackup, setBackupId, setDriveClientId, shareBackupToDrive } from './js/backup.js';
 import { formatKhataStatement, khKey, khataData } from './js/ledger.js';
 import {
   batteryAsk, calEnable, calPick, checkUpdate, dayRem, getToneId, initNative, latestUpdate, previewTone, pushLocal,
@@ -573,8 +573,30 @@ async function saveForm() {
     const total = num(g('fTotal'));
     const clientTotal = given ? num(g('fClientTotal')) : 0;
     const adv = num(g('fAdvance'));
-    const paidTick = on('fPaid') && !!(old && old.date === date && payOK(old));
-    const inviteeEmail = old ? old.inviteeEmail || '' : '';
+    const isPastNew = !old && !!date && date < today();
+    const canPayOnSave = !date || (old ? payOK({ ...old, date }) : isPastNew);
+    const paidTick = on('fPaid') && canPayOnSave;
+
+    let inviteeEmail = old ? old.inviteeEmail || '' : '';
+    if (given) {
+      const rawInv = g('fCEmail').toLowerCase().replace(/^@/, '');
+      const whoEmail = ($('#who_hC')?.dataset?.email || '').trim().toLowerCase();
+      if (rawInv && rawInv.includes('@')) {
+        inviteeEmail = rawInv === ctx.me.email ? '' : rawInv;
+      } else if (whoEmail) {
+        inviteeEmail = whoEmail === ctx.me.email ? '' : whoEmail;
+      } else if (rawInv || normPhone(g('fCPhone')).length >= 7) {
+        try {
+          const found = await Promise.race([
+            whoFind(rawInv || g('fCPhone'), ctx),
+            new Promise(r => setTimeout(() => r(null), 1200))
+          ]);
+          inviteeEmail = (found && !found.self && found.email) ? found.email : '';
+        } catch { inviteeEmail = ''; }
+      } else if ($('#fCEmail')) {
+        inviteeEmail = '';
+      }
+    }
 
     const kindChanged = !!(old && old.kind !== kind);
     const title = X
@@ -626,7 +648,7 @@ async function saveForm() {
       feePaid: given ? paidTick : (old ? !!old.feePaid : false),
       paidBy: old ? old.paidBy || {} : {},
       cancelledAt: old ? old.cancelledAt || '' : '',
-      happened: !!(old && old.date === date && old.happened),
+      happened: old ? !!(old.date === date && old.happened) : !!(isPastNew && !hold && paidTick),
       deletedAt: '', deletedBy: '',
       lastBy: ctx.me.email, lastByName: ctx.me.name,
       createdAt: old ? old.createdAt : new Date().toISOString(),
@@ -640,8 +662,7 @@ async function saveForm() {
       const clash = ctx.events.filter(o => o.id !== ev.id && o.date === ev.date && live(o) && phaseOf(o) !== 'cancelled' && o.kind !== 'given' && !hiresOf(o).length && overlap(o, ev));
       if (clash.length) {
         const l = clash.map(c => `&bull; ${esc(c.block ? 'Date band' + (c.notes ? ' (' + c.notes + ')' : '') : titleOf(c))}${phaseOf(c) === 'hold' ? ' [HOLD]' : ''} (${c.start ? t12(c.start) + (c.end ? ' – ' + t12(c.end) : '') : 'Poora din'})`).join('<br>');
-        await ask(`${ev.start ? 'Is waqt' : 'Is din'} aap ka pehle se event / hold hai:<br>${l}<br><br>Doosra waqt chunein ya Crew hire karke bhejein.`, 'Theek hai', 'Band');
-        return;
+        if (!(await ask(`${ev.start ? 'Is waqt' : 'Is din'} aap ka pehle se event / hold hai:<br>${l}<br><br>Kya phir bhi save karein? (Baad mein Crew hire add kar sakte hain)`, 'Phir Bhi Save Karo', 'Wapas'))) return;
       }
     }
 
@@ -919,18 +940,50 @@ async function deletePayment(eventId, payId) {
 async function setPay(id, role, on, idx) {
   const e = ctx.events.find(x => x.id === id); if (!e) return;
   const now = new Date().toISOString();
-  const patch = role === 'hired'
-    ? { hires: hiresOf(e).map((h, i) => i === Number(idx) ? { ...h, paid: on } : h), hiredName: '', hiredPhone: '', hiredFee: 0, hiredPaid: false, updatedAt: now }
-    : role === 'to'
-      ? { feePaid: on, updatedAt: now }
-      : isStudioPartner(e, ctx.me, ctx.team)
-        ? { paid: on, updatedAt: now }
-        : { paidBy: { ...(e.paidBy || {}), [ctx.me.email]: on }, updatedAt: now };
+  const refreshKh = () => {
+    const o = khataData(ctx.events, ctx.studios, ctx.me, ctx.team).find(x => x.key === ctx.khCur);
+    const b = $('#khb');
+    if (o && b) b.innerHTML = khBody(o, ctx);
+  };
+  let patch;
+  if (role === 'hired') {
+    const hi = Number(idx);
+    const h = hiresOf(e)[hi] || {};
+    const fee = Number(h.fee) || 0;
+    const txsSum = payTx(e, 'hire', hi).reduce((s, p) => s + (Number(p.amount) || 0), 0);
+    if (!on && fee > 0 && txsSum >= fee) {
+      refreshKh();
+      return toast('Full installments record hain — + Payment mein entry hataiyein');
+    }
+    patch = {
+      hires: hiresOf(e).map((item, i) => i === hi ? { ...item, paid: on, ...( !on && fee > 0 && (Number(item.advance) || 0) >= fee ? { advance: txsSum } : {}) } : item),
+      hiredName: '', hiredPhone: '', hiredFee: 0, hiredPaid: false, updatedAt: now
+    };
+  } else if (role === 'to') {
+    const tot = crossOutTotal(e);
+    const txsSum = payTx(e, 'studio_out').reduce((s, p) => s + (Number(p.amount) || 0), 0);
+    if (!on && tot > 0 && txsSum >= tot) {
+      refreshKh();
+      return toast('Full installments record hain — + Payment mein entry hataiyein');
+    }
+    patch = { feePaid: on, updatedAt: now };
+    if (!on && tot > 0 && (Number(e.advance) || 0) >= tot) patch.advance = txsSum;
+  } else if (isStudioPartner(e, ctx.me, ctx.team)) {
+    const target = e.kind === 'received' ? 'studio_in' : 'client';
+    const tot = incomeTotal(e);
+    const txsSum = payTx(e, target).reduce((s, p) => s + (Number(p.amount) || 0), 0);
+    if (!on && tot > 0 && txsSum >= tot) {
+      refreshKh();
+      return toast('Full installments record hain — + Payment mein entry hataiyein');
+    }
+    patch = { paid: on, updatedAt: now };
+    if (!on && e.kind !== 'given' && tot > 0 && (Number(e.advance) || 0) >= tot) patch.advance = txsSum;
+  } else {
+    patch = { paidBy: { ...(e.paidBy || {}), [ctx.me.email]: on }, updatedAt: now };
+  }
   const ev = { ...e, ...patch };
   const prev = commitEv(ev);
-  const o = khataData(ctx.events, ctx.studios, ctx.me, ctx.team).find(x => x.key === ctx.khCur);
-  const b = $('#khb');
-  if (o && b) b.innerHTML = khBody(o, ctx);
+  refreshKh();
   schedRender();
   saveEvPatch(ev, patch, prev, 'payment.setPay');
 }
@@ -1546,14 +1599,15 @@ document.addEventListener('click', async ev => {
       const q = loadQuotes(ctx.me).find(x => x.id === d.id);
       if (!q) return;
       const copy = { ...JSON.parse(JSON.stringify(q)), id: 'q' + Date.now().toString(36), quoteNo: nextQuoteNo(ctx.me), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
-      upsertQuote(ctx.me, copy); toast('Quotation duplicated'); render(); return;
+      upsertQuote(ctx.me, copy); queueQuotesBackup(ctx); toast('Quotation duplicated'); render(); return;
     }
     if (d.qact === 'del') {
       const old = loadQuotes(ctx.me).find(x => x.id === d.id);
       if (old && await ask('Delete this quotation?', 'Delete', 'Cancel')) {
         deleteQuote(ctx.me, d.id);
+        queueQuotesBackup(ctx);
         render();
-        toast('Quotation deleted', { undo: () => { upsertQuote(ctx.me, old); render(); toast('Quotation wapas aa gaya'); }, ms: 5200 });
+        toast('Quotation deleted', { undo: () => { upsertQuote(ctx.me, old); queueQuotesBackup(ctx); render(); toast('Quotation wapas aa gaya'); }, ms: 5200 });
       }
       return;
     }
@@ -1582,6 +1636,7 @@ document.addEventListener('click', async ev => {
       QBUF.notes = ($('#qfNotes')?.value || '').trim();
       QBUF.updatedAt = new Date().toISOString();
       upsertQuote(ctx.me, QBUF);
+      queueQuotesBackup(ctx);
       const savedQ = QBUF;
       render();
       if (d.qact === 'finish') return showQuotePreview(savedQ, ctx, openSheet, closeBtn);
@@ -1693,6 +1748,7 @@ document.addEventListener('click', async ev => {
     if (f && Number(d.f) > 0 && !num(f.value)) f.value = d.f;
     const bx = t.closest('.ac-drop'); if (bx) { bx.innerHTML = ''; bx.classList.add('hidden'); }
     if (a) a.dispatchEvent(new Event('input', { bubbles: true }));
+    whoAll(ctx);
     checkAllHireClashes(ctx);
     return;
   }
@@ -1964,7 +2020,7 @@ document.addEventListener('change', async ev => {
   if (t.id === 'qsLogoFile') {
     const f = t.files && t.files[0]; if (!f) return;
     try {
-      const data = await readCompressedImage(f, 400, 400, true);
+      const data = await readCompressedImage(f, 400, 400, true, 190000);
       const cfg = getQuoteCfg(ctx.me); cfg.logo = data; saveQuoteCfg(ctx.me, cfg); saveSettingsCloud();
       toast('Studio logo uploaded'); showQuoteSettings(ctx, openSheet, closeBtn);
     } catch { toast('Could not load logo image'); }
@@ -1973,7 +2029,7 @@ document.addEventListener('change', async ev => {
   if (t.id === 'qsTplFile') {
     const f = t.files && t.files[0]; if (!f) return;
     try {
-      const data = await readCompressedImage(f, 1000, 1420, false);
+      const data = await readCompressedImage(f, 1000, 1420, false, 250000);
       const cfg = getQuoteCfg(ctx.me); cfg.templateImg = data; cfg.templateMode = 'custom'; saveQuoteCfg(ctx.me, cfg); saveSettingsCloud();
       toast('Template picture uploaded'); showQuoteSettings(ctx, openSheet, closeBtn);
     } catch { toast('Could not load picture'); }
@@ -2042,7 +2098,7 @@ document.addEventListener('change', async ev => {
   if (t.id === 'fDate' || t.id === 'fStart' || t.id === 'fEnd') {
     checkAllHireClashes(ctx);
     if (t.id === 'fDate') {
-      const pd = $('#fPaid'), ok = !t.value || !!(ctx.editing && payOK({ ...ctx.editing, date: t.value }));
+      const pd = $('#fPaid'), ok = !t.value || (ctx.editing ? payOK({ ...ctx.editing, date: t.value }) : t.value < today());
       if (pd) { pd.disabled = !ok; if (!ok) pd.checked = false; }
       const h = $('#fPaidH'); if (h) h.hidden = ok;
     }
@@ -2435,7 +2491,7 @@ function clearLockedAuthUI() {
 function updateLockBioVisibility(u) {
   if (!u || !lockedUser || lockedUser.email !== u.email) return;
   const lk = getLockCfg(u);
-  const canBio = !!(lk.enabled && (lk.bio || ctx.bioAvail));
+  const canBio = !!(lk.enabled && lk.bio && ctx.bioAvail);
   const canPin = !!(lk.enabled && lk.pinHash);
   $('#btnBioLogin')?.classList.toggle('hidden', !canBio);
   $('#btnPinLogin')?.classList.toggle('hidden', !canPin);
@@ -2570,8 +2626,10 @@ function currentSettings() {
     qCfg: (() => {
       const c = getQuoteCfg(ctx.me);
       const copy = { ...c };
-      if ((copy.logo || '').length > 120000) copy.logo = '';
-      if ((copy.templateImg || '').length > 260000) copy.templateImg = '';
+      if ((copy.logo || '').length > 200000) { copy.logo = ''; copy.logoOmitted = true; }
+      else delete copy.logoOmitted;
+      if ((copy.templateImg || '').length > 260000) { copy.templateImg = ''; copy.templateOmitted = true; }
+      else delete copy.templateOmitted;
       return copy;
     })()
   };
@@ -2630,8 +2688,10 @@ function applyProfileFields(p, u, liveUpdate = false) {
   if (s.qCfg && typeof s.qCfg === 'object') {
     const cur = getQuoteCfg(ctx.me);
     const merged = { ...cur, ...s.qCfg, prices: { ...cur.prices, ...(s.qCfg.prices || {}) } };
-    if (!s.qCfg.logo && cur.logo) merged.logo = cur.logo;
-    if (!s.qCfg.templateImg && cur.templateImg) merged.templateImg = cur.templateImg;
+    if (s.qCfg.logoOmitted && !s.qCfg.logo && cur.logo) merged.logo = cur.logo;
+    if (s.qCfg.templateOmitted && !s.qCfg.templateImg && cur.templateImg) merged.templateImg = cur.templateImg;
+    delete merged.logoOmitted;
+    delete merged.templateOmitted;
     saveQuoteCfg(ctx.me, merged);
   }
 
@@ -3118,14 +3178,15 @@ function connect(u, { deferEnter = false } = {}) {
   }, () => {}) || (() => {});
 
   let profStatus = 'pending';
-  loadProfile(u, { deferEnter }).then(s => { profStatus = s; }).finally(rProf);
+  loadProfile(u, { deferEnter }).then(s => {
+    profStatus = s;
+    if (!blockedSt(s)) restoreQuotesFromCloud(ctx).then(ch => { if (ch && ctx.view === 'quote') render(); });
+  }).finally(rProf);
   checkMinBuildLock();
 
   if (deferEnter) {
-    Promise.race([
-      Promise.all([pEv, pSt, pProf]),
-      new Promise(r => setTimeout(r, 6000))
-    ]).then(async () => {
+    const cap = (p, ms) => Promise.race([p, new Promise(r => setTimeout(r, ms))]);
+    Promise.all([cap(pEv, 7000), cap(pSt, 7000), cap(pProf, 14000)]).then(async () => {
       if (settled || !ctx.me || ctx.me.email !== u.email) return;
       settled = true;
       waitingRestore = false;
@@ -3138,6 +3199,7 @@ function connect(u, { deferEnter = false } = {}) {
       queueCal(() => ctx);
       if (u.email === ADMIN_EMAIL) refreshPendingUsers();
       if (ctx.team.length) setTimeout(() => { if (ctx.me && ctx.me.email === u.email) syncMembers(); }, 1500);
+      restoreQuotesFromCloud(ctx).then(ch => { if (ch && ctx.view === 'quote') render(); });
       let shown = false;
       try { shown = await driveOnboard(); } catch { /* ignore */ }
       if (!ctx.me || ctx.me.email !== u.email) return;

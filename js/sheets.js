@@ -162,17 +162,19 @@ export async function whoRefresh(hint, ctx) {
   const ev = (eid && ($('#' + eid) || {}).value || '').trim();
   const pv = (($('#' + pid) || {}).value || '').trim();
   const q = ev || (normPhone(pv).length >= 7 ? pv : '');
-  if (!q) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  if (!q) { delete box.dataset.email; box.classList.add('hidden'); box.innerHTML = ''; return; }
   const f = await whoFind(q, ctx);
   const cur = (eid && ($('#' + eid) || {}).value || '').trim() || (($('#' + pid) || {}).value || '').trim();
   if (cur !== q && cur) return;
   box.classList.remove('hidden');
-  if (f && f.self) { box.className = 'who off'; box.innerHTML = '<span class="avatar sm off">?</span><div><b>Ye aap khud hain</b></div>'; return; }
+  if (f && f.self) { delete box.dataset.email; box.className = 'who off'; box.innerHTML = '<span class="avatar sm off">?</span><div><b>Ye aap khud hain</b></div>'; return; }
   if (f) {
+    box.dataset.email = f.email || '';
     const nm = f.name || f.username || f.email;
     box.className = 'who on';
     box.innerHTML = `<span class="avatar sm">${esc(nm.trim().charAt(0).toUpperCase())}</span><div><b>${esc(nm)}</b><small>${f.username ? '@' + esc(f.username) + ' · ' : ''}${esc(f.email)}</small></div><span class="tag">MyEvent User</span>`;
   } else {
+    delete box.dataset.email;
     box.className = 'who off';
     box.innerHTML = `<span class="avatar sm off">${ic('person', 's')}</span><div><b>App account nahi mila</b><small>Contact khata mein save hoga — Call ya WhatsApp se share karein</small></div>`;
   }
@@ -396,7 +398,7 @@ export function happenedBar(e, ctx) {
 
 function personBlock(o, own) {
   const A = own ? '' : 'disabled';
-  const W = '';
+  const W = (own && o.email) ? `data-who="${o.email}|${o.phone}|${o.hint}"` : '';
   return `<div class="ac-wrap">
       ${fld(o.name, o.nameLabel, o.vName, `placeholder="${o.ph || ''}" autocomplete="off" ${own ? `data-acinput="${o.name}"` : ''} ${A}`)}
       ${own && o.rolePref ? `<div class="ac-drop hidden" data-ac="${o.name}" data-pid="${o.phone}" data-role="${o.rolePref}"></div>` : ''}
@@ -406,6 +408,7 @@ function personBlock(o, own) {
       ${fld(o.phone, 'Phone number', o.vPhone, `type="tel" inputmode="tel" placeholder="03xx xxxxxxx" autocomplete="off" ${own ? `data-acinput="${o.phone}"` : ''} ${A} ${W}`)}
       ${own && o.rolePref ? `<div class="ac-drop hidden" data-ac="${o.phone}" data-nid="${o.name}" data-pid="${o.phone}" data-role="${o.rolePref}"></div>` : ''}
     </div>
+    ${own && o.email ? `<div id="inviteeWrap" class="${o.hideEmail ? 'hidden' : ''}">${fld(o.email, 'Partner ka MyEvent Email ya @username (zaroori nahi)', o.vEmail || '', `autocapitalize="none" autocomplete="off" placeholder="email ya @username" ${W}`)}<div class="who hidden" id="who_${o.hint}"></div></div>` : ''}
     <p class="hint" id="${o.hint}"></p>`;
 }
 
@@ -533,7 +536,8 @@ export function showForm(e, kind, ctx, presetDate = '') {
 
   const payTarget = given ? 'studio_out' : X ? 'studio_in' : 'client';
   const existingPayBtn = e ? `<button type="button" class="btn-tonal" data-payadd="${esc(e.id)}|${payTarget}|0">${ic('money', 's')}Payment Installment / History Dekhein</button>` : '';
-  const canMarkPaid = !!(e && payOK(e));
+  const initDate = e ? v('date') : (presetDate || today());
+  const canMarkPaid = e ? payOK(e) : (!initDate || initDate < today());
 
   const body = `
     <div class="kindbar k-${esc(ctx.formKind)}">${ic(K.icon)}<span>${K.label}</span>${!e ? '<button class="link" data-act="picker">Badlo</button>' : ''}</div>
@@ -567,7 +571,7 @@ export function showForm(e, kind, ctx, presetDate = '') {
     <label class="f"><span>Baqi Payment (Auto Calculate)</span><input id="fRem" readonly tabindex="-1"></label>
     ${existingPayBtn}
     <label class="ck pay"><input type="checkbox" id="fPaid" ${(e && (given ? e.feePaid : isPaid(e, ctx.me, ctx.team))) ? 'checked' : ''} ${canMarkPaid ? '' : 'disabled'}><span id="fPaidT">${given ? 'Maine poori payment de di' : 'Poori payment mil gayi'}</span></label>
-    ${canMarkPaid ? '' : ''}
+    <p class="hint" id="fPaidH"${canMarkPaid ? ' hidden' : ''}>Event ho jane ke baad poori payment mark hogi (abhi sirf Advance likh sakte hain)</p>
     <details class="acc" ${!X || FS.hires.length ? 'open' : ''}>
       <summary>Kis kis ko hire kiya (Crew Khata) <span class="cnt" id="hireCnt">${FS.hires.length ? FS.hires.length + ' hired' : 'zaroori nahi'}</span></summary>
       <div class="accb"><div id="hires">${hireHtml()}</div><button type="button" class="btn-tonal" data-act="addhire">${ic('add', 's')}Crew / Banda Add Karo</button></div>

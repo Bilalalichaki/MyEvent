@@ -236,6 +236,19 @@ export async function firebaseStore() {
       const u = auth.currentUser, em = mail();
       let prof = null, un = '';
       try { const d = await F.getDoc(F.doc(db, 'users', em)); if (d.exists()) { prof = d.data(); un = prof.username || ''; } } catch { /* ignore */ }
+      try { await F.deleteDoc(F.doc(db, 'backups', em)); } catch { /* ignore */ }
+      try {
+        const ns = await F.getDocs(F.query(F.collection(db, 'notifs'), F.where('to', '==', em)));
+        await Promise.all(ns.docs.map(d => F.deleteDoc(d.ref)));
+      } catch { /* ignore */ }
+      try {
+        const ss = await F.getDocs(F.query(F.collection(db, 'studios'), F.where('owner', '==', em)));
+        await Promise.all(ss.docs.map(d => F.deleteDoc(d.ref)));
+      } catch { /* ignore */ }
+      try {
+        const es = await F.getDocs(F.query(F.collection(db, 'events'), F.where('members', 'array-contains', em)));
+        await Promise.all(es.docs.filter(d => (d.data().ownerEmail || '').toLowerCase() === em).map(d => F.deleteDoc(d.ref)));
+      } catch { /* ignore */ }
       try { await F.deleteDoc(F.doc(db, 'users', em)); } catch { /* ignore */ }
       if (un) { try { await F.deleteDoc(F.doc(db, 'usernames', un)); } catch { /* ignore */ } }
       try {
