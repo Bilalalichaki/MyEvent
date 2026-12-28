@@ -107,7 +107,7 @@ export function saveQuotes(me, list) {
 }
 
 export function upsertQuote(me, q) {
-  if (!q.snap) { const c = getQuoteCfg(me); q.snap = { commType: c.commType, commVal: c.commVal }; } /* commission is quote par freeze */
+  if (!q.snap) { const c = getQuoteCfg(me); q.snap = { commType: c.commType, commVal: c.commVal }; } /* commission quote par freeze */
   const list = loadQuotes(me);
   const idx = list.findIndex(x => x.id === q.id);
   const next = idx >= 0 ? list.map(x => x.id === q.id ? q : x) : [q, ...list];
@@ -122,10 +122,13 @@ export function deleteQuote(me, id) {
 }
 
 export function nextQuoteNo(me) {
-  const yr = new Date().getFullYear();
-  const mx = loadQuotes(me).reduce((m, x) => { const r = /QT-\d{4}-(\d+)/.exec(String(x.quoteNo || '')); return r ? Math.max(m, Number(r[1])) : m; }, 0);
-  const n = Math.max(mx, loadQuotes(me).length) + 1;
-  return `QT-${yr}-${String(n).padStart(3, '0')}`;
+  const yr = String(new Date().getFullYear());
+  const re = new RegExp(`^QT-${yr}-(\\d+)$`, 'i');
+  const maxN = loadQuotes(me).reduce((mx, x) => {
+    const m = re.exec(String(x && x.quoteNo || '').trim());
+    return m ? Math.max(mx, Number(m[1]) || 0) : mx;
+  }, 0);
+  return `QT-${yr}-${String(Math.max(maxN, loadQuotes(me).length) + 1).padStart(3, '0')}`;
 }
 
 export function defaultQuote(me, cfg) {
@@ -412,7 +415,7 @@ export function calcQuoteTotals(q, cfg) {
 }
 
 /* ================= Image Compression Helper ================= */
-export function readCompressedImage(file, maxW = 1200, maxH = 1680, asPng = false) {
+export function readCompressedImage(file, maxW = 1200, maxH = 1680, asPng = false, maxBytes = 0) {
   return new Promise((resolve, reject) => {
     const fr = new FileReader();
     fr.onerror = () => reject(new Error('Could not read image'));
@@ -420,14 +423,40 @@ export function readCompressedImage(file, maxW = 1200, maxH = 1680, asPng = fals
       const im = new Image();
       im.onerror = () => reject(new Error('Invalid image file'));
       im.onload = () => {
-        const sc = Math.min(1, maxW / (im.width || 1), maxH / (im.height || 1));
-        const w = Math.max(1, Math.round((im.width || 1) * sc));
-        const h = Math.max(1, Math.round((im.height || 1) * sc));
-        const cv = document.createElement('canvas');
-        cv.width = w; cv.height = h;
-        const cx = cv.getContext('2d');
-        cx.drawImage(im, 0, 0, w, h);
-        const data = asPng ? cv.toDataURL('image/png') : cv.toDataURL('image/jpeg', 0.80);
+        const drawScaled = (mw, mh, mime, q) => {
+          const sc = Math.min(1, mw / (im.width || 1), mh / (im.height || 1));
+          const w = Math.max(1, Math.round((im.width || 1) * sc));
+          const h = Math.max(1, Math.round((im.height || 1) * sc));
+          const cv = document.createElement('canvas');
+          cv.width = w; cv.height = h;
+          const cx = cv.getContext('2d');
+          if (mime === 'image/jpeg') { cx.fillStyle = '#ffffff'; cx.fillRect(0, 0, w, h); }
+          cx.drawImage(im, 0, 0, w, h);
+          return cv.toDataURL(mime, q);
+        };
+        let data = drawScaled(maxW, maxH, asPng ? 'image/png' : 'image/jpeg', 0.80);
+        if (maxBytes > 0 && data.length > maxBytes) {
+          if (asPng) {
+            for (const q of [0.86, 0.72, 0.56]) {
+              const wp = drawScaled(maxW, maxH, 'image/webp', q);
+              if (wp.startsWith('data:image/webp') && wp.length <= maxBytes) { data = wp; break; }
+            }
+          }
+          if (data.length > maxBytes) {
+            for (const [f, q] of [[0.9, 0.74], [0.75, 0.68], [0.6, 0.6], [0.45, 0.55]]) {
+              const cand = drawScaled(Math.round(maxW * f), Math.round(maxH * f), asPng ? 'image/png' : 'image/jpeg', q);
+              data = cand;
+              if (data.length <= maxBytes) break;
+            }
+            if (data.length > maxBytes) {
+              for (const [f, q] of [[0.65, 0.72], [0.5, 0.6]]) {
+                const cand = drawScaled(Math.round(maxW * f), Math.round(maxH * f), 'image/jpeg', q);
+                data = cand;
+                if (data.length <= maxBytes) break;
+              }
+            }
+          }
+        }
         resolve(data);
       };
       im.src = fr.result;
@@ -489,7 +518,7 @@ export function rQuote(ctx) {
           <div class="chips" style="margin-top:7px">
             <span class="chip">${esc(gearTxt)}</span>
             ${extras ? `<span class="chip">${esc(extras)}</span>` : ''}
-            ${tot.commAmt > 0 ? `<span class="chip warn">Private commission: ${rs(tot.commAmt)}</span>` : ''}
+            ${tot.commAmt > 0 ? `<span class="chip warn">Private Comm: ${rs(tot.commAmt)}</span>` : ''}
           </div>
           <div class="qt-tot-row">
             <span>Total Package Quotation</span>
