@@ -23,7 +23,7 @@ function saveQueue(list) {
   lsSet(Q_KEY, JSON.stringify((list || []).slice(-MAX_QUEUE)));
 }
 
-export function reportBug(source, err, ctxOverride = null) {
+export function reportBug(source, err, ctxOverride = null, info = '') {
   try {
     const ctx = ctxOverride || ctxGetter() || {};
     const msg = trimStr(
@@ -39,7 +39,7 @@ export function reportBug(source, err, ctxOverride = null) {
     recentMap.set(sig, now);
 
     const stack = trimStr(
-      (err && err.stack) || (err && err.code ? 'Code: ' + err.code : ''),
+      (info ? 'Info: ' + info + '\n' : '') + ((err && err.stack) || (err && err.code ? 'Code: ' + err.code : '')),
       1400
     );
     const me = ctx.me || {};

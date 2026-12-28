@@ -468,8 +468,9 @@ function saveEvPatch(ev, patch, prev, failTag = 'event.patch') {
     : Promise.resolve(ctx.store.save(norm(ev)));
   return exec.catch(er => {
     rollbackEv(prev);
-    reportBug(failTag, er, ctx);
-    toast('Cloud sync masla: ' + (er && er.message ? er.message : er));
+    const mm = ctx.me ? ctx.me.email : '';
+    reportBug(failTag, er, ctx, `op=patch id=${ev.id} kind=${ev.kind} keys=${Object.keys(patch || {}).join(',')} owner=${ev.ownerEmail === mm ? 'me' : 'other'} invitee=${ev.inviteeEmail ? (ev.inviteeEmail === mm ? 'me' : 'other') : 'none'} inTeam=${(ev.teamEmails || []).includes(mm)} inMembers=${(ev.members || []).includes(mm)} phase=${ev.phase} status=${ev.status}`);
+    toast('Save nahi hua (' + failTag + '): ' + (er && er.code ? er.code : (er && er.message ? er.message : er)));
     return false;
   });
 }
@@ -538,9 +539,22 @@ async function saveBlock() {
   }
 }
 
+/* permission-denied par account ki halat dikhao (plan/status/trial) taake wajah pata chale */
+async function acctHint() {
+  try {
+    const p = await ctx.store.getProfile(ctx.me.email);
+    if (!p) { toast('Account profile cloud par nahi mila - dobara login karein'); return; }
+    const te = p.trialEnd ? new Date(p.trialEnd).toLocaleDateString() : '-';
+    const pu = p.paidUntil ? new Date(p.paidUntil).toLocaleDateString() : '-';
+    const bad = p.status && p.status !== 'approved' ? 'status=' + p.status : (p.plan === 'trial' && p.trialEnd < Date.now() ? 'trial khatam' : (p.plan === 'paid' && p.paidUntil < Date.now() ? 'plan khatam' : ''));
+    setTimeout(() => toast('Account: ' + (p.plan || 'no-plan') + ' / ' + (p.status || 'approved') + ' / trial ' + te + ' / paid ' + pu + (bad ? ' -> ' + bad : '')), 3200);
+    reportBug('acct.hint', new Error('plan=' + p.plan + ' status=' + p.status + ' role=' + (p.role || '') + ' trialEnd=' + p.trialEnd + ' paidUntil=' + p.paidUntil), ctx);
+  } catch (e) { toast('Account check fail: ' + (e.code || e.message)); }
+}
+
 async function saveForm() {
   if (saving) return;
-  if (ctx.editing && !canEdit(ctx.editing, ctx.me, ctx.team)) return;
+  if (ctx.editing && !canEdit(ctx.editing, ctx.me, ctx.team)) { toast('Is event ko edit karne ki ijazat nahi'); return; }
   saving = true;
   try {
     const g = id => (($('#' + id) || {}).value || '').trim();
@@ -681,8 +695,10 @@ async function saveForm() {
       .then(() => { afterSave(old, ev); autoSaveContactsFromEvent(ev); })
       .catch(er => {
         rollbackEv(prev);
-        reportBug('event.saveForm', er, ctx);
-        toast('Cloud sync masla: ' + (er && er.message ? er.message : er));
+        const mm = ctx.me ? ctx.me.email : '';
+        reportBug('event.saveForm', er, ctx, `op=${old ? 'update' : 'create'} id=${ev.id} kind=${ev.kind} owner=${ev.ownerEmail === mm ? 'me' : 'other'} invitee=${ev.inviteeEmail ? 'yes' : 'none'} members=${ev.members.length} team=${ev.teamEmails.length} hires=${ev.hires.length} progs=${ev.programs.length} titleLen=${(ev.title || '').length} venueLen=${(ev.venue || '').length} mapLen=${(ev.venueMap || '').length} notesLen=${(ev.notes || '').length} meIn=${ev.members.includes(mm)}`);
+        toast('Save nahi hua (event.saveForm): ' + (er && er.code ? er.code : (er && er.message ? er.message : er)));
+        if (er && er.code === 'permission-denied') acctHint();
       });
   } finally {
     saving = false;
