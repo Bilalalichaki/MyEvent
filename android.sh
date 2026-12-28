@@ -86,13 +86,13 @@ if ! grep -q "com.whatsapp" "$M"; then
   sed -i "s#<application#<queries><package android:name=\"com.whatsapp\" /><package android:name=\"com.whatsapp.w4b\" /></queries>\n    <application#" "$M"
 fi
 if ! grep -q "default_notification_channel_id" "$M"; then
-  sed -i "s#</application>#    <meta-data android:name=\"com.google.firebase.messaging.default_notification_channel_id\" android:value=\"events_chime_v4\" />\n        <meta-data android:name=\"com.google.firebase.messaging.default_notification_icon\" android:resource=\"@drawable/ic_stat_myevent\" />\n    </application>#" "$M"
+  sed -i "s#</application>#    <meta-data android:name=\"com.google.firebase.messaging.default_notification_channel_id\" android:value=\"events_v3\" />\n        <meta-data android:name=\"com.google.firebase.messaging.default_notification_icon\" android:resource=\"@drawable/ic_stat_myevent\" />\n    </application>#" "$M"
 fi
 
-# Notification awaaz (4 tones): agar ye step fail ho to default awaaz chalti hai
+# Notification awaaz (chime): agar ye step fail ho to default awaaz chalti hai
 (
   mkdir -p android/app/src/main/res/raw
-  python3 make_tone.py android/app/src/main/res/raw
+  python3 make_tone.py android/app/src/main/res/raw/myevent_chime.wav
 ) || echo "Tone step skip ho gaya"
 
 # App icon (agar ye step fail ho to bhi APK ban jaye gi)
@@ -108,12 +108,14 @@ npx cap sync android
 # Har build ek hi key se sign ho aur versionCode barhe, taake nayi APK purani par update ho jaye
 G=android/app/build.gradle
 sed -i "s/versionCode [0-9]*/versionCode ${GITHUB_RUN_NUMBER:-1}/; s/versionName \"[^\"]*\"/versionName \"4.0.${GITHUB_RUN_NUMBER:-0}\"/" "$G"
-# Signing key: agar GitHub Secrets mein KEYSTORE_B64 + KS_PASS hon to wo use hoti hai, warna repo wali purani key
-KSP="myevent123"
-if [ -n "${KEYSTORE_B64:-}" ] && [ -n "${KS_PASS:-}" ]; then
-  echo "$KEYSTORE_B64" | base64 -d > myevent.keystore && KSP="$KS_PASS"
-  echo "Signing: secret key"
+# Signing key sirf GitHub Secrets (KEYSTORE_B64 + KS_PASS) se aati hai. Secrets na hon to build fail (kamzor fallback key nahi)
+if [ -z "${KEYSTORE_B64:-}" ] || [ -z "${KS_PASS:-}" ]; then
+  echo "ERROR: KEYSTORE_B64 / KS_PASS secrets set nahi hain. Build band." >&2
+  exit 1
 fi
+echo "$KEYSTORE_B64" | base64 -d > myevent.keystore
+KSP="$KS_PASS"
+echo "Signing: secret key"
 sed -i "0,/^android {/s//android {\n    signingConfigs {\n        debug {\n            storeFile file('..\/..\/myevent.keystore')\n            storePassword '${KSP}'\n            keyAlias 'myevent'\n            keyPassword '${KSP}'\n        }\n    }/" "$G"
 # Security: APK debuggable na ho (adb se data nikalna band), aur Android auto-backup band
 sed -i "0,/^android {/s//android {\n    buildTypes {\n        debug {\n            debuggable false\n        }\n    }/" "$G"
@@ -121,7 +123,7 @@ sed -i 's/android:allowBackup="true"/android:allowBackup="false"/' "$M"
 # Security: asli signing certificate ka SHA-256 app mein daalo (badli hui APK band ho jati hai). Na mile to ye check skip.
 KT=$(keytool -list -v -keystore myevent.keystore -alias myevent -storepass "$KSP" 2>/dev/null) || KT=""
 CERT=$(printf '%s\n' "$KT" | sed -n 's/.*SHA256: *//p' | head -n1) || CERT=""
-if [ -n "$CERT" ]; then sed -i "s/__CERT_SHA256__/$CERT/" "$J/MainActivity.java"; echo "Security: certificate check lag gaya"; else echo "Security: certificate nahi mila, check skip"; fi
+if [ -n "$CERT" ]; then sed -i "s/__CERT_SHA256__/$CERT/" "$J/MainActivity.java"; echo "Security: certificate check lag gaya"; else echo "ERROR: certificate nahi mila (keystore/password check karo). Build band." >&2; exit 1; fi
 grep -q "play-services-auth" "$G" || sed -i "0,/^dependencies {/s//dependencies {\n    implementation 'com.google.android.gms:play-services-auth:21.2.0'/" "$G"
 grep -q "androidx.biometric:biometric" "$G" || sed -i "0,/^dependencies {/s//dependencies {\n    implementation 'androidx.biometric:biometric:1.1.0'/" "$G"
 grep -n "versionCode\|storeFile" "$G"

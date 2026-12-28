@@ -7,6 +7,7 @@ import android.content.pm.Signature;
 import android.content.pm.SigningInfo;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.WindowManager;
 import com.getcapacitor.BridgeActivity;
 import java.security.MessageDigest;
 
@@ -52,6 +53,7 @@ public class MainActivity extends BridgeActivity {
             return;
         }
         registerPlugin(ApkUpdaterPlugin.class);
+        getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE);
         super.onCreate(savedInstanceState);
     }
 }
