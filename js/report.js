@@ -4,7 +4,7 @@ import { dShort } from './statement.js';
 import { statementRows } from './statement.js';
 import { khataData } from './ledger.js';
 import { crossOutPaid, crossOutTotal, hiresOf, incomeGot, incomeTotal, live, phaseOf, titleOf } from './model.js';
-import { today } from './utils.js';
+import { today, ymd } from './utils.js';
 
 const TEAL = [14, 124, 112], INK = [28, 34, 44], MUTE = [105, 114, 128], RED = [190, 24, 54], GREEN = [21, 128, 61], BAND = [243, 247, 247];
 const n0 = v => Math.round(Number(v) || 0).toLocaleString('en-US');
@@ -31,7 +31,7 @@ export function buildReportPdf(ctx, plan) {
   try { kv('Username', localStorage.getItem('me_username') || ''); kv('Phone', localStorage.getItem('me_phone') || ''); } catch { /* ignore */ }
   if (plan && plan.state && plan.state !== 'legacy' && plan.state !== 'none') {
     kv('Plan', plan.state === 'trial' ? 'Free Trial' : plan.state === 'paid' ? 'Package' : 'Expired');
-    if (plan.until) kv('Valid till', dShort(new Date(plan.until).toISOString().slice(0, 10)));
+    if (plan.until) kv('Valid till', dShort(ymd(new Date(plan.until))));
   }
   if (team.length) kv('Team', team.map(t => t.name || t.email).join(', '));
 

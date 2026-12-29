@@ -1,4 +1,4 @@
-import { MONTHS, MS, esc, fmtDate, fmtStamp, ic, rs, shortDate, t12, telNum, intl, today, weekRange, ymd } from './utils.js';
+import { MONTHS, MS, esc, fmtDate, fmtStamp, ic, mapUrl, rs, shortDate, t12, telNum, intl, today, weekRange, ymd } from './utils.js';
 import { ADMIN_EMAIL, tr } from './i18n.js';
 import {
   VERB, attending, canPhase, countdown, crewOf, crossOutDue, crossOutTotal,
@@ -278,6 +278,7 @@ export function rDash(ctx) {
       ${studioOf(nx) && (nx.kind === 'received' || nx.kind === 'given') ? `<div class="hero-stu">${esc(studioOf(nx))}</div>` : ''}
       <div class="hero-row"><div class="h-t">${esc(titleOf(nx))}</div><span class="hero-arr">${ic('chev', 's')}</span></div>
       <div class="h-m">${fmtDate(nx.date)}${nx.start ? ' · ' + t12(nx.start) : ''}${nx.venue ? ' · ' + esc(nx.venue) : ''}</div>
+      ${heroQuick(nx)}
     </div>` : ''}
     ${upcoming7Html(ctx)}
     ${hisabHtml(ctx)}
@@ -285,6 +286,14 @@ export function rDash(ctx) {
     ${sec('Active Crossing (Jahan Jana Hai)', inc.length > 4 ? '<button class="link" data-v="cross">Sab dekho</button>' : '')}
     ${inc.length ? list(inc.slice(0, 4), true, ctx) : empty('swap', 'Abhi koi crossing nahi aayi')}`;
 }
+
+function heroQuick(e) {
+  const ph = [e.clientPhone, e.assignedPhone, e.fromContact].map(x => telNum(findNumSafe(x))).find(x => x.replace(/\D/g, '').length >= 7) || '';
+  const hasMap = e.venue || e.venueMap;
+  if (!ph && !hasMap) return '';
+  return `<div class="hero-q">${ph ? `<a class="hq" href="tel:${esc(ph)}">${ic('call', 's')}Call</a>` : ''}${hasMap ? `<a class="hq" target="_blank" rel="noopener" href="${esc(mapUrl(e.venue, e.venueMap))}">${ic('pin', 's')}Map</a>` : ''}</div>`;
+}
+const findNumSafe = x => { const m = String(x || '').match(/\+?\d[\d\s-]{6,}\d/); return m ? m[0] : ''; };
 
 export function crossList(ctx) {
   const { events, me, team, qs, crossF } = ctx;

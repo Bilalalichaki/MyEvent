@@ -42,7 +42,7 @@ import {
   crossList, khataList, mineList, rCal, rCross, rDash, rKhata, rMine, statItems
 } from './js/views.js';
 import {
-  FS, addProg, askStudio, calcRem, checkAllHireClashes, closeBtn, closeSheet, drawHires, openSheet,
+  FS, addProg, askStudio, calcRem, checkAllHireClashes, closeBtn, closeSheet, drawHires, openSheet, sheetBack,
   drawProgs, khBody, pastListHtml, readHires, readProgs, remChipsHtml, setXK,
   sheetOpen, showApprovals, showAutocomplete, showBlock, showDetail, showForm, showKhata,
   bulkAlloc, bulkPreview, showBulkPay, showNotifs, showPast, showPayModal, showPicker, showSettings, showStat,
@@ -462,7 +462,6 @@ function rollbackEv(prev) {
 function saveEvPatch(ev, patch, prev, failTag = 'event.patch') {
   const exec = (ctx.store && ctx.store.patchEvent)
     ? Promise.resolve(ctx.store.patchEvent(ev.id, patch)).catch(er => {
-        if (er && er.code === 'not-found') return ctx.store.save(norm(ev));
         throw er;
       })
     : Promise.resolve(ctx.store.save(norm(ev)));
@@ -570,14 +569,13 @@ async function saveForm() {
     CHECKS.forEach((c, i) => { const el = document.querySelector(`[data-ck="${i}"]`); checks[c] = !!(el && el.checked); });
 
     const hires = FS.hires.filter(h => h.name || h.phone || h.fee || h.advance).map((h, i) => {
-      const oldH = old ? hiresOf(old)[i] : null;
       const types = Array.isArray(h.types) && h.types.length ? h.types : (h.type ? [h.type] : []);
       return {
         name: h.name, phone: h.phone, type: types[0] || '', types,
         male: !!h.male, female: !!h.female,
         fee: num(h.fee),
         advance: num(h.advance),
-        paid: !!h.paid || (oldH ? !!oldH.paid : false)
+        paid: !!h.paid
       };
     });
 
@@ -641,7 +639,7 @@ async function saveForm() {
       fromName: kind === 'received' ? cname : (old ? old.fromName || '' : ''),
       fromContact: kind === 'received' ? g('fCPhone') : (old ? old.fromContact || '' : ''),
       inviteeEmail,
-      status: old ? old.status || '' : (kind === 'received' ? 'accepted' : (inviteeEmail ? 'pending' : '')),
+      status: old && inviteeEmail === (old.inviteeEmail || '') ? old.status || '' : (kind === 'received' ? 'accepted' : (inviteeEmail ? 'pending' : '')),
       notes: g('fNotes'),
       checks: X ? (old ? old.checks || {} : {}) : checks,
       remind: old ? (old.remind !== false) : true,
@@ -659,8 +657,8 @@ async function saveForm() {
       holdUntil: hold ? g('fHoldUntil') : '',
       watchers: old ? old.watchers || [] : [],
       studio: old ? old.studio || (ctx.me.studio || '') : (ctx.me.studio || ''),
-      paid: given ? (old ? !!old.paid : false) : paidTick,
-      feePaid: given ? paidTick : (old ? !!old.feePaid : false),
+      paid: given ? (old ? !!old.paid : false) : (canPayOnSave || !old ? paidTick : !!old.paid),
+      feePaid: given ? (canPayOnSave || !old ? paidTick : !!old.feePaid) : (old ? !!old.feePaid : false),
       paidBy: old ? old.paidBy || {} : {},
       cancelledAt: old ? old.cancelledAt || '' : '',
       happened: old ? !!(old.date === date && old.happened) : !!(isPastNew && !hold && paidTick),
@@ -3442,6 +3440,7 @@ $('#btnGoogle').onclick = async () => {
       if (sheetOpen()) {
         if (document.querySelector('#sheetBody [data-act="setback"]')) return showSettings(ctx, '');
         if (document.querySelector('#sheetBody .setmenu')) ctx.retSet = false;
+        if (sheetBack(ctx)) return;
         return closeSheet(ctx);
       }
       if (ctx.me && !$('#app').classList.contains('hidden') && ctx.view !== 'dash') return setView('dash');

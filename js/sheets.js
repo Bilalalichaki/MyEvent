@@ -37,8 +37,27 @@ const avatarOf = (n, cls = 'sm') => `<span class="avatar ${cls}">${esc(String(n 
 
 /* ================= Sheet Core ================= */
 let shTimer = 0;
+/* Back stack: detail -> edit/payment/contact kholne par peeche wali screen yaad rehti hai.
+   Hardware back ek qadam peeche jata hai (sheetBack), X / scrim sab band kar deta hai. */
+const NAV = [];
+let cur = null, pend = null, popping = false;
+const track = (key, fn) => { pend = { key, fn }; queueMicrotask(() => { pend = null; }); };
+export function sheetBack(ctx) {
+  if (!NAV.length) return false;
+  const p = NAV.pop(), before = cur;
+  popping = true;
+  try { p.fn(); } finally { popping = false; }
+  if (cur === before) closeSheet(ctx);
+  return true;
+}
 export function openSheet(html, cls = '') {
   clearTimeout(shTimer);
+  const was = !$('#sheet').classList.contains('hidden') && $('#sheet').classList.contains('show');
+  if (pend) {
+    const p = pend; pend = null;
+    if (!popping) { if (was && cur && cur.key !== p.key) NAV.push(cur); else if (!was) NAV.length = 0; }
+    cur = p;
+  } else { cur = null; NAV.length = 0; }
   const s = $('#sheet'), b = $('#sheetBody');
   b.className = 'sheet ' + cls;
   b.innerHTML = `<div class="sh-handle"></div>` + html;
@@ -50,6 +69,7 @@ export function openSheet(html, cls = '') {
 export function closeSheet(ctx) {
   if (ctx && ctx.retSet && ctx.me) { ctx.retSet = false; return showSettings(ctx, ''); }
   const s = $('#sheet');
+  NAV.length = 0; cur = null;
   s.classList.remove('show');
   if (ctx) { ctx.editing = null; ctx.khCur = ''; }
   clearTimeout(shTimer);
@@ -324,6 +344,7 @@ export function setXK(k, ctx) {
 
 /* ================= Picker & Event Detail / Form ================= */
 export function showPicker(ctx, presetDate = '') {
+  track('pick', () => showPicker(ctx, presetDate));
   ctx.editing = null;
   ctx.presetDate = presetDate;
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Naya Event${presetDate ? ' · ' + shortDate(presetDate) : ''}</div></div>
@@ -336,6 +357,7 @@ export function showPicker(ctx, presetDate = '') {
 }
 
 export function showBlock(e, ctx, presetDate = '') {
+  track('bl:' + (e ? e.id : ''), () => showBlock(e ? (ctx.events.find(x => x.id === e.id) || e) : e, ctx, presetDate));
   ctx.editing = e || null; ctx.formKind = 'personal';
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${e ? 'Date Band' : 'Date Band Karo'}</div><button class="btn-text strong" data-act="saveblock">Save</button></div>
     <div class="sh-body">
@@ -362,8 +384,11 @@ export function waReminder(e, nm) {
 
 function quickActs(e) {
   const rows = [];
+  const seen = new Set();
   const addP = (label, n, nm) => {
     if (!n) return;
+    const dg = normPhone(n).slice(-10);
+    if (dg.length >= 7) { if (seen.has(dg)) return; seen.add(dg); }
     rows.push(`<div class="qrow"><span>${esc(label)}</span><a class="btn-s tonal" href="tel:${telNum(n)}">${ic('call', 's')}Call</a><button type="button" class="btn-s tonal" data-wa="${esc(n)}" data-wn="${esc(nm || '')}">${ic('chat', 's')}WhatsApp</button></div>`);
   };
   addP('Client' + (e.client ? ': ' + e.client.replace(findNum(e.client), '').trim() : ''), clientPhoneOf(e), e.client ? e.client.replace(findNum(e.client), '').trim() : '');
@@ -413,6 +438,7 @@ function personBlock(o, own) {
 }
 
 export function showDetail(e, ctx) {
+  track('d:' + e.id, () => showDetail(ctx.events.find(x => x.id === e.id) || e, ctx));
   ctx.editing = e; ctx.formKind = e.kind;
   const incoming = ctx.me && e.inviteeEmail === ctx.me.email && !isMine(e, ctx.me);
   const K = KINDS[e.kind] || KINDS.personal;
@@ -467,6 +493,7 @@ export function showDetail(e, ctx) {
 }
 
 export function showForm(e, kind, ctx, presetDate = '') {
+  track('f:' + (e ? e.id : 'new' + kind), () => showForm(e ? (ctx.events.find(x => x.id === e.id) || e) : e, kind, ctx, presetDate));
   if (e && !canEdit(e, ctx.me, ctx.team)) return showDetail(e, ctx);
   ctx.editing = e || null;
   ctx.formKind = e ? e.kind : (kind || 'personal');
@@ -593,6 +620,7 @@ export function showForm(e, kind, ctx, presetDate = '') {
 
 /* ================= Payment Installment Modal ================= */
 export function showPayModal(eventId, target, targetIdx, ctx) {
+  track('p:' + eventId + target + targetIdx, () => showPayModal(eventId, target, targetIdx, ctx));
   const e = ctx.events.find(x => x.id === eventId);
   if (!e) return;
   const idx = Number(targetIdx) || 0;
@@ -702,6 +730,7 @@ export function khBody(o, ctx) {
 }
 
 export function showKhata(key, ctx) {
+  track('k:' + key, () => showKhata(key, ctx));
   const o = khataData(ctx.events, ctx.studios, ctx.me, ctx.team).find(x => x.key === key);
   if (!o) return;
   ctx.khCur = key;
@@ -755,6 +784,7 @@ export function bulkPreview() {
 }
 
 export function showBulkPay(key, dir, ctx) {
+  track('b:' + key + dir, () => showBulkPay(key, dir, ctx));
   const o = khataData(ctx.events, ctx.studios, ctx.me, ctx.team).find(x => x.key === key);
   if (!o) return;
   const items = bulkItems(o, ctx, dir);
@@ -782,6 +812,7 @@ export function showBulkPay(key, dir, ctx) {
 }
 
 export function showStudioForm(id, ctx) {
+  track('s:' + id, () => showStudioForm(id, ctx));
   const x = id ? ctx.studios.find(y => y.id === id) : null;
   const roleVal = x ? (x.role || 'from') : 'from';
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${x ? 'Contact Edit Karo' : 'Naya Studio / Contact'}</div><button class="btn-text strong" data-act="savest" data-id="${x ? esc(x.id) : ''}">Save</button></div>
@@ -815,6 +846,7 @@ function chartHtml(events, me, team) {
 }
 
 export function showSummary(ctx) {
+  track('sum', () => showSummary(ctx));
   const t = today(), wk = new Date(Date.now() - 6 * 864e5);
   const wks = `${wk.getFullYear()}-${String(wk.getMonth() + 1).padStart(2, '0')}-${String(wk.getDate()).padStart(2, '0')}`;
   const yr = t.slice(0, 4), ym = ymOf(0), pm = ymOf(1);
@@ -861,6 +893,7 @@ export function showSummary(ctx) {
 }
 
 export function showStat(k, statsFn, ctx) {
+  track('st:' + k, () => showStat(k, statsFn, ctx));
   const [title, l] = statsFn(k, ctx.events, ctx.me, ctx.team);
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${title} (${l.length})</div></div>
     <div class="sh-body">${l.length ? l.map((e, i) => evItem(e, i, true, false, ctx)).join('') : empty('check', 'Abhi kuch nahi')}</div>`, 'tall');
@@ -876,6 +909,7 @@ export function pastListHtml(ctx, anim = false) {
 }
 
 export function showPast(ctx) {
+  track('past', () => showPast(ctx));
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Kya ye events hue?</div></div>
     <div class="sh-body">
       
@@ -891,6 +925,7 @@ const NIC = {
 };
 
 export function showNotifs(ctx) {
+  track('n', () => showNotifs(ctx));
   const unread = ctx.notifs.filter(n => !n.read).length;
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Notifications</div>${unread ? '<button class="btn-text" data-act="readall">Sab parh liye</button>' : ''}</div>
     <div class="sh-body">${ctx.notifs.length ? ctx.notifs.map(n => {
@@ -904,6 +939,7 @@ export function showNotifs(ctx) {
 }
 
 export function showTrash(ctx) {
+  track('tr', () => showTrash(ctx));
   const L = ctx.trash.filter(e => canDelete(e, ctx.me, ctx.team)).sort((a, b) => a.deletedAt < b.deletedAt ? 1 : -1);
   const daysLeft = e => Math.max(0, Math.ceil((new Date(e.deletedAt).getTime() + DAY30 - Date.now()) / 864e5));
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Studio Dustbin (${L.length})</div></div>
@@ -920,6 +956,7 @@ export function showTrash(ctx) {
 }
 
 export function showTeam(ctx) {
+  track('team', () => showTeam(ctx));
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Studio Team (${esc(ctx.me.studio || 'Studio')})</div></div>
     <div class="sh-body">
       
@@ -969,6 +1006,7 @@ function userCard(u, need) {
   </div>`;
 }
 export function showApprovals(ctx) {
+  track('ap', () => showApprovals(ctx));
   const all = (ctx.allUsers || []).filter(u => u.email !== ADMIN_EMAIL && u.role !== 'member');
   const need = all.filter(needsAction), rest = all.filter(u => !needsAction(u) && (u.status || 'approved') !== 'rejected');
   const cfg = ctx.appConfig || {};
