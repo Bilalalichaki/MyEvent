@@ -4,7 +4,7 @@ import {
 } from './js/utils.js';
 import {
   bioCheck, bioPrompt, getLockCfg, handleLockBack, isAppLocked, noteAppBackground, openPinSetup, pauseAutoLock,
-  requireUnlock, saveLockCfg, shouldLockOnResume
+  requireUnlock, saveLockCfg, shouldLockOnResume, beatActive, canSkipColdLock, clearBeat, setAppActive
 } from './js/applock.js';
 import {
   flushErrorQueue, initErrorTracker, renderErrorLogsHtml, reportBug, shareBugLogFile
@@ -220,6 +220,12 @@ document.addEventListener('click', ev => {
 const blockedSt = st => st === 'pending' || st === 'rejected' || st === 'expired' || st === 'outdated' || st === 'blocked' || st === 'maintenance';
 const flagOn = k => !ctx.appConfig || !ctx.appConfig.flags || ctx.appConfig.flags[k] !== false;
 let sessionUnlockedFor = '';
+const unlockedNow = u => {
+  if (sessionUnlockedFor === u.email) return true;
+  if (canSkipColdLock(u)) { sessionUnlockedFor = u.email; return true; }
+  return false;
+};
+setInterval(() => { if (ctx.me && sessionUnlockedFor === ctx.me.email) beatActive(ctx.me); }, 4000);
 let lockedUser = null;
 let workspaceLoadedFor = '';
 function openGH() { window.location.href = 'https://github.com/Bilalalichaki'; }
@@ -441,7 +447,8 @@ function alertNew() {
 
 /* ================= Save / Phase / Payment / Delete ================= */
 function commitEv(ev, isNew = false) {
-  const prev = { allEv: ctx.allEv, events: ctx.events, trash: ctx.trash, sig: evSig };
+  /* sirf isi event ka purana hal yaad rakhte hain, taake rollback doosre changes ko na mitaye */
+  const prev = { id: ev.id, was: ctx.allEv.find(x => x.id === ev.id) || null, sig: evSig };
   ctx.allEv = isNew ? [ev, ...ctx.allEv] : ctx.allEv.map(x => x.id === ev.id ? ev : x);
   ctx.events = ctx.allEv.filter(e => !e.deletedAt);
   ctx.trash = ctx.allEv.filter(e => e.deletedAt);
@@ -451,15 +458,18 @@ function commitEv(ev, isNew = false) {
 
 function rollbackEv(prev) {
   if (!prev) return;
-  ctx.allEv = prev.allEv;
-  ctx.events = prev.events;
-  ctx.trash = prev.trash;
-  evSig = prev.sig;
+  ctx.allEv = prev.was ? ctx.allEv.map(x => x.id === prev.id ? prev.was : x) : ctx.allEv.filter(x => x.id !== prev.id);
+  ctx.events = ctx.allEv.filter(e => !e.deletedAt);
+  ctx.trash = ctx.allEv.filter(e => e.deletedAt);
+  evSig = '';
   if (ctx.me) lsSet('me_ev_' + ctx.me.email, JSON.stringify(ctx.allEv));
   schedRender();
 }
 
 function saveEvPatch(ev, patch, prev, failTag = 'event.patch') {
+  /* owner/team ke patch mein bhi "kis ne badla" likho (partner ko sahi alert jaye). Invitee/watcher ke liye rules ye keys allow nahi karte. */
+  { const me0 = ctx.me ? ctx.me.email : '';
+    if (me0 && (ev.ownerEmail === me0 || (ev.teamEmails || []).includes(me0)) && patch && patch.lastBy === undefined) patch = { ...patch, lastBy: me0, lastByName: ctx.me.name || '' }; }
   const exec = (ctx.store && ctx.store.patchEvent)
     ? Promise.resolve(ctx.store.patchEvent(ev.id, patch)).catch(er => {
         throw er;
@@ -551,6 +561,17 @@ async function acctHint() {
   } catch (e) { toast('Account check fail: ' + (e.code || e.message)); }
 }
 
+function remapHirePays(list, map) {
+  return list.reduce((a, p) => {
+    if (p && p.target === 'hire') {
+      const ni = map[Number(p.targetIdx) || 0];
+      if (ni === undefined) return a;
+      a.push(ni === Number(p.targetIdx) ? p : { ...p, targetIdx: ni });
+    } else a.push(p);
+    return a;
+  }, []);
+}
+
 async function saveForm() {
   if (saving) return;
   if (ctx.editing && !canEdit(ctx.editing, ctx.me, ctx.team)) { toast('Is event ko edit karne ki ijazat nahi'); return; }
@@ -568,7 +589,11 @@ async function saveForm() {
     const checks = {};
     CHECKS.forEach((c, i) => { const el = document.querySelector(`[data-ck="${i}"]`); checks[c] = !!(el && el.checked); });
 
-    const hires = FS.hires.filter(h => h.name || h.phone || h.fee || h.advance).map((h, i) => {
+    const keptHires = FS.hires.filter(h => h.name || h.phone || h.fee || h.advance);
+    /* purani index -> nayi index (hire hata/ghuma dene par payments sahi hire par rahein) */
+    const hireIdxMap = {};
+    keptHires.forEach((h, ni) => { if (h._oi !== undefined && h._oi !== null) hireIdxMap[h._oi] = ni; });
+    const hires = keptHires.map((h, i) => {
       const types = Array.isArray(h.types) && h.types.length ? h.types : (h.type ? [h.type] : []);
       return {
         name: h.name, phone: h.phone, type: types[0] || '', types,
@@ -647,7 +672,7 @@ async function saveForm() {
       clientTotal,
       advance: adv,
       crossFee: X ? total : (old ? old.crossFee || 0 : 0),
-      payments: old ? (old.payments || []).map(p => kindChanged && p && p.target && /^studio_(in|out)$/.test(p.target) ? { ...p, target: kind === 'given' ? 'studio_out' : 'studio_in' } : p) : [],
+      payments: old ? remapHirePays(old.payments || [], hireIdxMap).map(p => kindChanged && p && p.target && /^studio_(in|out)$/.test(p.target) ? { ...p, target: kind === 'given' ? 'studio_out' : 'studio_in' } : p) : [],
       programs,
       services: X ? { photo: on('xPhoto'), video: on('xVideo'), drone: on('xDrone') } : {},
       gender: X ? { male: on('xMale'), female: on('xFemale') } : {},
@@ -2608,7 +2633,7 @@ if ($('#btnSwitchAcc')) {
 }
 
 function showAuth() {
-  sessionUnlockedFor = '';
+  sessionUnlockedFor = ''; clearBeat();
   workspaceLoadedFor = '';
   clearLockedAuthUI();
   ctx.me = null; ctx.events = []; ctx.allEv = []; ctx.trash = []; ctx.team = [];
@@ -2777,7 +2802,7 @@ async function enterWorkspace(u, first = true, animate = false) {
     return;
   }
   const lk = getLockCfg(u);
-  if (lk.enabled && sessionUnlockedFor !== u.email) {
+  if (lk.enabled && !unlockedNow(u)) {
     showLockedAuth(u);
     return;
   }
@@ -3392,7 +3417,7 @@ $('#btnGoogle').onclick = async () => {
     if (cu && cu.email && (lsGet('me_ev_' + cu.email) || lsGet('me_studio_' + cu.email))) {
       const lk = getLockCfg(cu);
       const st = cu.email === ADMIN_EMAIL ? 'approved' : lsGet('me_status_' + cu.email, 'approved');
-      if (lk.enabled && !blockedSt(st) && sessionUnlockedFor !== cu.email) {
+      if (lk.enabled && !blockedSt(st) && !unlockedNow(cu)) {
         showLockedAuth({ ...cu, studio: lsGet('me_studio_' + cu.email, '') });
       } else {
         showUser(cu);
@@ -3423,11 +3448,12 @@ $('#btnGoogle').onclick = async () => {
   const App = Plug('App');
   if (App && App.addListener) {
     App.addListener('appStateChange', st => {
-      if (st && !st.isActive) { noteAppBackground(); return; }
+      if (st && !st.isActive) { beatActive(ctx.me); setAppActive(false); noteAppBackground(); return; }
       if (st && st.isActive) {
+        setAppActive(true);
         checkMinBuildLock();
         if (shouldLockOnResume(ctx.me)) {
-          sessionUnlockedFor = '';
+          sessionUnlockedFor = ''; clearBeat();
           showLockedAuth(ctx.me);
         }
         setTimeout(() => checkUpdate(false, () => render()), 1200);

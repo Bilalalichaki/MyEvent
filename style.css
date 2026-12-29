@@ -1268,3 +1268,13 @@ button.chip,.rq button,.gbtn{min-height:34px;border-radius:999px;font-weight:600
 .hero-q .hq:active{transform:scale(.95);background:rgba(255,255,255,.26)}
 .hero::after{content:"";position:absolute;right:-40px;top:-40px;width:140px;height:140px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.14),transparent 70%);pointer-events:none}
 @media (prefers-reduced-motion:reduce){.view.enter .item,.view.enter .stat,.view.enter .hero{animation:none!important}}
+
+/* Bundled font (offline) + sticky detail action bar */
+@font-face{font-family:"Plus Jakarta Sans";font-style:normal;font-weight:200 800;font-display:swap;src:url("fonts/pjs-latin.woff2") format("woff2")}
+.sh-title,.h-t,.hero .h-t,.dcard .t,.auth-hero h1,.stat b,.big b,.kh-hero b,h1,h2{font-family:"Plus Jakarta Sans","Inter",system-ui,sans-serif}
+.dbar{position:sticky;bottom:0;z-index:4;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px;margin:16px -4px 0;padding:10px 4px calc(6px + var(--bot,0px));background:linear-gradient(to top,var(--bg) 80%,transparent)}
+.dbtn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;height:54px;border-radius:16px;border:1px solid var(--line);background:var(--surface2);color:var(--ink);font:inherit;font-size:11.5px;font-weight:650;text-decoration:none;cursor:pointer;transition:transform .15s,background .2s}
+.dbtn:active{transform:scale(.95)}
+.dbtn:first-child{background:var(--primary);color:var(--on-primary);border-color:transparent}
+.dbtn svg{width:20px;height:20px}
+.btn-s.qi{width:44px;min-width:44px;padding:0;justify-content:center}

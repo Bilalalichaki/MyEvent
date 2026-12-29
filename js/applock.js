@@ -1,4 +1,4 @@
-import { $, NATIVE, Plug, ask, esc, jget, lsGet, lsSet, toast } from './utils.js';
+import { $, NATIVE, Plug, ask, esc, jget, lsDel, lsGet, lsSet, toast } from './utils.js';
 
 /* ================= Bank-Style 4-Digit PIN & Biometric Lock ================= */
 const lockKey = me => 'me_lock_' + ((me && me.email) || 'local');
@@ -24,6 +24,24 @@ export function pauseAutoLock(ms = 20000) {
 
 export function isAppLocked() {
   return locked;
+}
+
+/* Cold-start grace: app band kar ke 'timeout' (jaise 30 sec) ke andar dobara kholo to PIN dobara nahi mangta.
+   Unlock hone ke dauran har 4 sec "active" waqt likha jata hai; background mein jate hi ruk jata hai. */
+const BEAT = 'me_lock_beat';
+let appActive = true;
+export function setAppActive(v) { appActive = !!v; }
+export function beatActive(me) {
+  if (!appActive || locked || !me || !me.email) return;
+  lsSet(BEAT, JSON.stringify({ e: me.email, t: Date.now() }));
+}
+export function clearBeat() { lsDel(BEAT); }
+export function canSkipColdLock(me) {
+  if (!me || !me.email) return false;
+  const cfg = getLockCfg(me);
+  if (!cfg.enabled || cfg.timeoutSec <= 0) return false;
+  const r = jget(BEAT, null);
+  return !!(r && r.e === me.email && Date.now() - r.t >= 0 && Date.now() - r.t < cfg.timeoutSec * 1000);
 }
 
 export function noteAppBackground() {

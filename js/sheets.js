@@ -283,7 +283,8 @@ export function readHires() {
       types,
       male: maleEl ? maleEl.checked : !!h.male,
       female: femaleEl ? femaleEl.checked : !!h.female,
-      paid: $('#hd' + i) ? $('#hd' + i).checked : !!h.paid
+      paid: $('#hd' + i) ? $('#hd' + i).checked : !!h.paid,
+      _oi: h._oi
     };
   });
 }
@@ -389,16 +390,24 @@ function quickActs(e) {
     if (!n) return;
     const dg = normPhone(n).slice(-10);
     if (dg.length >= 7) { if (seen.has(dg)) return; seen.add(dg); }
-    rows.push(`<div class="qrow"><span>${esc(label)}</span><a class="btn-s tonal" href="tel:${telNum(n)}">${ic('call', 's')}Call</a><button type="button" class="btn-s tonal" data-wa="${esc(n)}" data-wn="${esc(nm || '')}">${ic('chat', 's')}WhatsApp</button></div>`);
+    rows.push(`<div class="qrow"><span>${esc(label)}</span><a class="btn-s tonal qi" aria-label="Call" href="tel:${telNum(n)}">${ic('call', 's')}</a><button type="button" class="btn-s tonal qi" aria-label="WhatsApp" data-wa="${esc(n)}" data-wn="${esc(nm || '')}">${ic('chat', 's')}</button></div>`);
   };
   addP('Client' + (e.client ? ': ' + e.client.replace(findNum(e.client), '').trim() : ''), clientPhoneOf(e), e.client ? e.client.replace(findNum(e.client), '').trim() : '');
   addP(e.assigned || 'Crossing Studio', e.assignedPhone, e.assigned);
   addP(e.fromName ? e.fromName + ' (Studio)' : 'Studio', findNum(e.fromContact || '') || e.fromContact, e.fromName);
   hiresOf(e).forEach(h => addP(h.name ? h.name + ' (Crew)' : 'Crew', h.phone, h.name));
-  const extra = [];
-  if (e.venue || e.venueMap) extra.push(`<a class="btn-s tonal" target="_blank" rel="noopener" href="${esc(mapUrl(e.venue, e.venueMap))}">${ic('pin', 's')}Google Maps</a>`);
-  extra.push(`<button class="btn-s tonal" data-act="share">${ic('share', 's')}Call Sheet / Share</button>`);
-  return `<div class="qbox">${rows.join('')}<div class="qrow">${extra.join('')}</div></div>`;
+  return rows.length ? `<div class="qbox">${rows.join('')}</div>` : '';
+}
+
+/* Neeche chipka hua action bar: Call / WhatsApp / Map / Share (scroll karte waqt bhi nazar aata hai) */
+function detailBar(e) {
+  const ph = [clientPhoneOf(e), e.assignedPhone, findNum(e.fromContact || '') || e.fromContact].find(x => normPhone(x).length >= 7) || '';
+  const nm = e.client ? e.client.replace(findNum(e.client), '').trim() : (e.assigned || e.fromName || '');
+  const b = [];
+  if (ph) b.push(`<a class="dbtn" href="tel:${telNum(ph)}">${ic('call')}<span>Call</span></a>`, `<button type="button" class="dbtn" data-wa="${esc(ph)}" data-wn="${esc(nm)}">${ic('chat')}<span>WhatsApp</span></button>`);
+  if (e.venue || e.venueMap) b.push(`<a class="dbtn" target="_blank" rel="noopener" href="${esc(mapUrl(e.venue, e.venueMap))}">${ic('pin')}<span>Map</span></a>`);
+  b.push(`<button type="button" class="dbtn" data-act="share">${ic('share')}<span>Share</span></button>`);
+  return `<div class="dbar">${b.join('')}</div>`;
 }
 
 function phaseBar(e, ctx) {
@@ -482,13 +491,14 @@ export function showDetail(e, ctx) {
         ${row('Tareekh', e.date ? fmtDate(e.date) : '')}
         ${row('Waqt', e.start ? t12(e.start) + (e.end ? ' – ' + t12(e.end) : '') : '')}
         ${row('Jagah', esc(e.venue || ''))}
-        ${row('Client', esc((e.client || '') + (e.clientPhone ? ' ' + e.clientPhone : '')))}
+        ${row('Client', esc((e.client || '') + (e.clientPhone && !String(e.client || '').includes(e.clientPhone) ? ' ' + e.clientPhone : '')))}
         ${row('Dulha', esc(e.groom || ''))}${row('Dulhan', esc(e.bride || ''))}
         ${row('Side', esc(sideLabel(e)))}
         ${pg}${row('Services', sv)}${moneyRows}${row('Crew / Hires', hs)}${row('Notes', esc(e.notes || ''))}
       </div>
       ${incoming ? `<label class="ck pay"><input type="checkbox" data-paidin="1" ${isPaid(e, ctx.me, ctx.team) ? 'checked' : ''} ${payOK(e) ? '' : 'disabled'}><span>Payment mil gayi${payOK(e) ? '' : ' (event ke baad)'}</span></label>` : ''}
       ${incoming && pendingIn(e, ctx.me) ? `<div class="acts" style="margin-top:16px"><button class="btn-s fill" data-ans="accepted" data-id="${eid}">Qubool karo</button><button class="btn-s tonal" data-ans="declined" data-id="${eid}">Radd karo</button></div>` : ''}
+      ${detailBar(e)}
     </div>`, 'tall');
 }
 
@@ -505,7 +515,7 @@ export function showForm(e, kind, ctx, presetDate = '') {
 
   FS = {
     programs: (v('programs', []) || []).map(p => ({ ...p })),
-    hires: hiresOf(e || {}).map(h => ({ ...h }))
+    hires: hiresOf(e || {}).map((h, i) => ({ ...h, _oi: i }))
   };
   if (e && !X && !FS.programs.length && e.type) {
     FS.programs = [{ name: e.type, photo: true, video: false, drone: false, male: false, female: false }];

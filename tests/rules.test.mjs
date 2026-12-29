@@ -18,6 +18,7 @@ before(async () => {
   await env.withSecurityRulesDisabled(async c => {
     const db = c.firestore();
     await setDoc(doc(db, 'users', USER), { email: USER, name: 'U', status: 'approved', plan: 'paid', paidUntil: Date.now() + 864e5 });
+    await setDoc(doc(db, 'users', TEAM), { email: TEAM, name: 'T', status: 'approved', plan: 'paid', paidUntil: Date.now() + 864e5 });
   });
 });
 after(async () => { await env.cleanup(); });
@@ -62,4 +63,18 @@ test('non-member event read nahi kar sakta', async () => {
   await assertSucceeds(setDoc(doc(a, 'events', ev.id), ev));
   const b = env.authenticatedContext('u2', { email: 'stranger@x.com' }).firestore();
   await assertFails(getDoc(doc(b, 'events', ev.id)));
+});
+
+test('owner patch lastBy/lastByName ke sath chalta hai', async () => {
+  const db = env.authenticatedContext('u1', { email: USER }).firestore();
+  const ev = full(USER);
+  await assertSucceeds(setDoc(doc(db, 'events', ev.id), ev));
+  await assertSucceeds(updateDoc(doc(db, 'events', ev.id), { paid: true, updatedAt: new Date().toISOString(), lastBy: USER, lastByName: 'U' }));
+});
+test('team member patch lastBy ke sath chalta hai', async () => {
+  const a = env.authenticatedContext('u1', { email: USER }).firestore();
+  const ev = full(USER);
+  await assertSucceeds(setDoc(doc(a, 'events', ev.id), ev));
+  const t = env.authenticatedContext('u3', { email: TEAM }).firestore();
+  await assertSucceeds(updateDoc(doc(t, 'events', ev.id), { phase: 'hold', updatedAt: new Date().toISOString(), lastBy: TEAM, lastByName: 'T' }));
 });
