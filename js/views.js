@@ -1,4 +1,4 @@
-import { MONTHS, MS, esc, fmtDate, fmtStamp, ic, rs, shortDate, t12, telNum, intl, today, weekRange, ymd } from './utils.js';
+import { MONTHS, MS, esc, fmtDate, fmtStamp, ic, mapUrl, rs, shortDate, t12, telNum, intl, today, weekRange, ymd } from './utils.js';
 import { ADMIN_EMAIL, tr } from './i18n.js';
 import {
   VERB, attending, canPhase, countdown, crewOf, crossOutDue, crossOutTotal,
@@ -9,7 +9,7 @@ import {
 import { KTAB, khCat, khataBreakdown, khataData } from './ledger.js';
 
 export const sec = (t, r = '') => `<div class="sec"><span>${t}</span>${r}</div>`;
-export const empty = (icon, text) => `<div class="empty"><div>${text}</div></div>`;
+export const empty = (icon, text) => `<div class="empty">${icon ? `<span class="em-ic">${ic(icon, 's')}</span>` : ''}<div>${text}</div></div>`;
 export const searchBar = (v, ph = 'Naam, jagah, studio ya client dhoondein') =>
   `<div class="search">${ic('search')}<input id="qIn" type="search" placeholder="${ph}" value="${esc(v)}"></div>`;
 
@@ -260,14 +260,7 @@ export function rDash(ctx) {
   const stat = (n, l, c, i, k) =>
     `<div class="stat tap s${i}" data-stat="${k}" style="--i:${i}"><b style="color:${c}" data-n="${n}">${n}</b><span>${l}</span></div>`;
 
-  return `<div class="qa-bar">
-      <button class="qa-btn" data-kind="personal">${ic('camera', 's')}<span>${tr('qa_personal')}</span></button>
-      <button class="qa-btn" data-kind="received">${ic('swap', 's')}<span>${tr('qa_cross')}</span></button>
-      <button class="qa-btn" data-v="khata">${ic('wallet', 's')}<span>${tr('qa_khata')}</span></button>
-      <button class="qa-btn" data-v="cal">${ic('calm', 's')}<span>${tr('qa_cal')}</span></button>
-      <button class="qa-btn" data-v="quote">${ic('quote', 's')}<span>Quotation</span></button>
-    </div>
-    ${me.email === ADMIN_EMAIL && pendingUsers.length ? `<button class="alert upd-ban" data-act="approvals">${ic('users')}<span>${pendingUsers.length} account par aap ki approval / plan ka intezar hai</span>${ic('chev')}</button>` : ''}
+  return `${me.email === ADMIN_EMAIL && pendingUsers.length ? `<button class="alert upd-ban" data-act="approvals">${ic('users')}<span>${pendingUsers.length} account par aap ki approval / plan ka intezar hai</span>${ic('chev')}</button>` : ''}
     ${ctx.planBan ? `<button class="alert upd-ban" data-act="buyplan">${ic('rocket')}<span>${ctx.planBan}</span>${ic('chev')}</button>` : ''}
     ${latestUpdate ? `<button class="alert upd-ban" data-act="updshow">${ic('rocket')}<span>Update Build ${latestUpdate.n} tayar hai — Download karein</span>${ic('chev')}</button>` : ''}
     ${past ? `<button class="alert" data-act="pastask">${ic('check')}<span>${past} ${tr('past_ask')}</span>${ic('chev')}</button>` : ''}
@@ -282,8 +275,10 @@ export function rDash(ctx) {
     ${payDueHtml(events, me, team)}
     ${nx ? `<div class="hero" data-open="${esc(nx.id)}">
       <div class="hero-top"><small>${tr('next_event')}</small><span class="h-c">${ic('clock', 's')}${countdown(nx)}</span></div>
-      <div class="h-t">${esc(titleOf(nx))}</div>
+      ${studioOf(nx) && (nx.kind === 'received' || nx.kind === 'given') ? `<div class="hero-stu">${esc(studioOf(nx))}</div>` : ''}
+      <div class="hero-row"><div class="h-t">${esc(titleOf(nx))}</div><span class="hero-arr">${ic('chev', 's')}</span></div>
       <div class="h-m">${fmtDate(nx.date)}${nx.start ? ' · ' + t12(nx.start) : ''}${nx.venue ? ' · ' + esc(nx.venue) : ''}</div>
+      ${heroQuick(nx)}
     </div>` : ''}
     ${upcoming7Html(ctx)}
     ${hisabHtml(ctx)}
@@ -291,6 +286,14 @@ export function rDash(ctx) {
     ${sec('Active Crossing (Jahan Jana Hai)', inc.length > 4 ? '<button class="link" data-v="cross">Sab dekho</button>' : '')}
     ${inc.length ? list(inc.slice(0, 4), true, ctx) : empty('swap', 'Abhi koi crossing nahi aayi')}`;
 }
+
+function heroQuick(e) {
+  const ph = [e.clientPhone, e.assignedPhone, e.fromContact].map(x => telNum(findNumSafe(x))).find(x => x.replace(/\D/g, '').length >= 7) || '';
+  const hasMap = e.venue || e.venueMap;
+  if (!ph && !hasMap) return '';
+  return `<div class="hero-q">${ph ? `<a class="hq" href="tel:${esc(ph)}">${ic('call', 's')}Call</a>` : ''}${hasMap ? `<a class="hq" target="_blank" rel="noopener" href="${esc(mapUrl(e.venue, e.venueMap))}">${ic('pin', 's')}Map</a>` : ''}</div>`;
+}
+const findNumSafe = x => { const m = String(x || '').match(/\+?\d[\d\s-]{6,}\d/); return m ? m[0] : ''; };
 
 export function crossList(ctx) {
   const { events, me, team, qs, crossF } = ctx;
@@ -362,10 +365,11 @@ export function rCal(ctx) {
     ? mon.map(e => { const hd = e.date !== last ? `<div class="dayhd">${fmtDate(e.date)}</div>` : ''; last = e.date; return hd + evItem(e, n++, true, false, ctx); }).join('')
     : empty('calm', 'Is mahine koi event ya crossing nahi');
 
+  const now = new Date(), curMon = y === now.getFullYear() && m === now.getMonth();
   return `<div class="cal">
       <div class="cal-h">
         <button class="icon-btn" data-nav="-1" aria-label="Pichla mahina">${ic('left')}</button>
-        <span>${MONTHS[m]} ${y}</span>
+        <div class="cal-ht"><span>${MONTHS[m]} ${y}</span>${curMon ? '' : `<button type="button" class="cal-today-btn" data-nav="0">Today</button>`}</div>
         <button class="icon-btn" data-nav="1" aria-label="Agla mahina">${ic('right')}</button>
       </div>
       <div class="grid">${cells}</div>

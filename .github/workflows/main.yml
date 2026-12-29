@@ -32,7 +32,7 @@ jobs:
         run: |
           cp android/app/build/outputs/apk/debug/app-debug.apk MyEvent.apk
           if [ "${{ github.ref_name }}" = "beta" ]; then
-            gh release create "beta-${{ github.run_number }}" MyEvent.apk --title "MyEvent BETA ${{ github.run_number }}" --notes-file RELEASE_NOTES.md --prerelease
+            gh release create "beta-${{ github.run_number }}" MyEvent.apk --title "MyEvent BETA ${{ github.run_number }}" --notes-file RELEASE_NOTES.md --prerelease || gh release upload "beta-${{ github.run_number }}" MyEvent.apk --clobber
           else
-            gh release create "v${{ github.run_number }}" MyEvent.apk --title "MyEvent build ${{ github.run_number }}" --notes-file RELEASE_NOTES.md --latest
+            gh release create "v${{ github.run_number }}" MyEvent.apk --title "MyEvent build ${{ github.run_number }}" --notes-file RELEASE_NOTES.md --latest || gh release upload "v${{ github.run_number }}" MyEvent.apk --clobber
           fi

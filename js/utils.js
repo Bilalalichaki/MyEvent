@@ -130,15 +130,18 @@ export function fieldErr(elOrId, msg) {
   return false;
 }
 
+let askPending = null;
 export function ask(text, ok = 'Haan', cancel = 'Nahi') {
+  if (askPending) { const r = askPending; askPending = null; r(false); }
   return new Promise(res => {
+    askPending = res;
     const d = $('#dlg');
     d.innerHTML = `<div class="dlg pop"><p>${text}</p><div class="dlg-b"><button class="btn-text" data-d="0">${cancel}</button><button class="btn-text strong" data-d="1">${ok}</button></div></div>`;
     d.classList.remove('hidden');
     d.onclick = ev => {
       const b = ev.target.closest('[data-d]');
       if (!b) return;
-      d.classList.add('hidden'); d.onclick = null;
+      d.classList.add('hidden'); d.onclick = null; askPending = null;
       res(b.dataset.d === '1');
     };
   });

@@ -17,7 +17,7 @@ import {
   ACCP, KROLE, acct, formatKhataStatement, khataData, partySuggestions,
   recentVenues, sixMonthSeries, ymOf
 } from './ledger.js';
-import { DAY_REM, dayRemOn, latestUpdate, remLbl, remList } from './native.js';
+import { DAY_REM, TONES, dayRemOn, getToneId, latestUpdate, remLbl, remList } from './native.js';
 import { empty, evItem, sec } from './views.js';
 import { attachPw } from './secure.js';
 
@@ -37,8 +37,27 @@ const avatarOf = (n, cls = 'sm') => `<span class="avatar ${cls}">${esc(String(n 
 
 /* ================= Sheet Core ================= */
 let shTimer = 0;
+/* Back stack: detail -> edit/payment/contact kholne par peeche wali screen yaad rehti hai.
+   Hardware back ek qadam peeche jata hai (sheetBack), X / scrim sab band kar deta hai. */
+const NAV = [];
+let cur = null, pend = null, popping = false;
+const track = (key, fn) => { pend = { key, fn }; queueMicrotask(() => { pend = null; }); };
+export function sheetBack(ctx) {
+  if (!NAV.length) return false;
+  const p = NAV.pop(), before = cur;
+  popping = true;
+  try { p.fn(); } finally { popping = false; }
+  if (cur === before) closeSheet(ctx);
+  return true;
+}
 export function openSheet(html, cls = '') {
   clearTimeout(shTimer);
+  const was = !$('#sheet').classList.contains('hidden') && $('#sheet').classList.contains('show');
+  if (pend) {
+    const p = pend; pend = null;
+    if (!popping) { if (was && cur && cur.key !== p.key) NAV.push(cur); else if (!was) NAV.length = 0; }
+    cur = p;
+  } else { cur = null; NAV.length = 0; }
   const s = $('#sheet'), b = $('#sheetBody');
   b.className = 'sheet ' + cls;
   b.innerHTML = `<div class="sh-handle"></div>` + html;
@@ -50,6 +69,7 @@ export function openSheet(html, cls = '') {
 export function closeSheet(ctx) {
   if (ctx && ctx.retSet && ctx.me) { ctx.retSet = false; return showSettings(ctx, ''); }
   const s = $('#sheet');
+  NAV.length = 0; cur = null;
   s.classList.remove('show');
   if (ctx) { ctx.editing = null; ctx.khCur = ''; }
   clearTimeout(shTimer);
@@ -162,17 +182,19 @@ export async function whoRefresh(hint, ctx) {
   const ev = (eid && ($('#' + eid) || {}).value || '').trim();
   const pv = (($('#' + pid) || {}).value || '').trim();
   const q = ev || (normPhone(pv).length >= 7 ? pv : '');
-  if (!q) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  if (!q) { delete box.dataset.email; box.classList.add('hidden'); box.innerHTML = ''; return; }
   const f = await whoFind(q, ctx);
   const cur = (eid && ($('#' + eid) || {}).value || '').trim() || (($('#' + pid) || {}).value || '').trim();
   if (cur !== q && cur) return;
   box.classList.remove('hidden');
-  if (f && f.self) { box.className = 'who off'; box.innerHTML = '<span class="avatar sm off">?</span><div><b>Ye aap khud hain</b></div>'; return; }
+  if (f && f.self) { delete box.dataset.email; box.className = 'who off'; box.innerHTML = '<span class="avatar sm off">?</span><div><b>Ye aap khud hain</b></div>'; return; }
   if (f) {
+    box.dataset.email = f.email || '';
     const nm = f.name || f.username || f.email;
     box.className = 'who on';
     box.innerHTML = `<span class="avatar sm">${esc(nm.trim().charAt(0).toUpperCase())}</span><div><b>${esc(nm)}</b><small>${f.username ? '@' + esc(f.username) + ' · ' : ''}${esc(f.email)}</small></div><span class="tag">MyEvent User</span>`;
   } else {
+    delete box.dataset.email;
     box.className = 'who off';
     box.innerHTML = `<span class="avatar sm off">${ic('person', 's')}</span><div><b>App account nahi mila</b><small>Contact khata mein save hoga — Call ya WhatsApp se share karein</small></div>`;
   }
@@ -261,7 +283,8 @@ export function readHires() {
       types,
       male: maleEl ? maleEl.checked : !!h.male,
       female: femaleEl ? femaleEl.checked : !!h.female,
-      paid: $('#hd' + i) ? $('#hd' + i).checked : !!h.paid
+      paid: $('#hd' + i) ? $('#hd' + i).checked : !!h.paid,
+      _oi: h._oi
     };
   });
 }
@@ -322,18 +345,20 @@ export function setXK(k, ctx) {
 
 /* ================= Picker & Event Detail / Form ================= */
 export function showPicker(ctx, presetDate = '') {
+  track('pick', () => showPicker(ctx, presetDate));
   ctx.editing = null;
   ctx.presetDate = presetDate;
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Naya Event${presetDate ? ' · ' + shortDate(presetDate) : ''}</div></div>
     <div class="sh-body"><p class="lead-q">Kis type ka event add karna hai?</p>
-      <button class="opt" data-kind="personal"><span class="oi k-personal">${ic('camera')}</span><span class="ot"><b>Apna Event (Client)</b></span>${ic('chev')}</button>
-      <button class="opt" data-kind="received"><span class="oi k-received">${ic('inn')}</span><span class="ot"><b>Crossing Mili (Third-Party se)</b></span>${ic('chev')}</button>
-      <button class="opt" data-kind="given"><span class="oi k-given">${ic('out')}</span><span class="ot"><b>Crossing (Maine Di)</b></span>${ic('chev')}</button>
-      <button class="opt" data-kind="block"><span class="oi k-block">${ic('hold')}</span><span class="ot"><b>Date Band (Family / Personal)</b></span>${ic('chev')}</button>
+      <button class="opt" data-kind="personal"><span class="oi k-personal">${ic('camera')}</span><span class="ot"><b>Apna Event (Client)</b><small>Direct client booking, programs aur checklist</small></span>${ic('chev')}</button>
+      <button class="opt" data-kind="received"><span class="oi k-received">${ic('inn')}</span><span class="ot"><b>Crossing Mili (Third-Party se)</b><small>Doosre studio se mila kaam aur payment hisab</small></span>${ic('chev')}</button>
+      <button class="opt" data-kind="given"><span class="oi k-given">${ic('out')}</span><span class="ot"><b>Crossing (Maine Di)</b><small>Kisi studio ko diya event aur commission tracking</small></span>${ic('chev')}</button>
+      <button class="opt" data-kind="block"><span class="oi k-block">${ic('hold')}</span><span class="ot"><b>Date Band (Family / Personal)</b><small>Busy / off date mark karein taake booking na ho</small></span>${ic('chev')}</button>
     </div>`);
 }
 
 export function showBlock(e, ctx, presetDate = '') {
+  track('bl:' + (e ? e.id : ''), () => showBlock(e ? (ctx.events.find(x => x.id === e.id) || e) : e, ctx, presetDate));
   ctx.editing = e || null; ctx.formKind = 'personal';
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${e ? 'Date Band' : 'Date Band Karo'}</div><button class="btn-text strong" data-act="saveblock">Save</button></div>
     <div class="sh-body">
@@ -360,18 +385,29 @@ export function waReminder(e, nm) {
 
 function quickActs(e) {
   const rows = [];
+  const seen = new Set();
   const addP = (label, n, nm) => {
     if (!n) return;
-    rows.push(`<div class="qrow"><span>${esc(label)}</span><a class="btn-s tonal" href="tel:${telNum(n)}">${ic('call', 's')}Call</a><button type="button" class="btn-s tonal" data-wa="${esc(n)}" data-wn="${esc(nm || '')}">${ic('chat', 's')}WhatsApp</button></div>`);
+    const dg = normPhone(n).slice(-10);
+    if (dg.length >= 7) { if (seen.has(dg)) return; seen.add(dg); }
+    rows.push(`<div class="qrow"><span>${esc(label)}</span><a class="btn-s tonal qi" aria-label="Call" href="tel:${telNum(n)}">${ic('call', 's')}</a><button type="button" class="btn-s tonal qi" aria-label="WhatsApp" data-wa="${esc(n)}" data-wn="${esc(nm || '')}">${ic('chat', 's')}</button></div>`);
   };
   addP('Client' + (e.client ? ': ' + e.client.replace(findNum(e.client), '').trim() : ''), clientPhoneOf(e), e.client ? e.client.replace(findNum(e.client), '').trim() : '');
   addP(e.assigned || 'Crossing Studio', e.assignedPhone, e.assigned);
   addP(e.fromName ? e.fromName + ' (Studio)' : 'Studio', findNum(e.fromContact || '') || e.fromContact, e.fromName);
   hiresOf(e).forEach(h => addP(h.name ? h.name + ' (Crew)' : 'Crew', h.phone, h.name));
-  const extra = [];
-  if (e.venue || e.venueMap) extra.push(`<a class="btn-s tonal" target="_blank" rel="noopener" href="${esc(mapUrl(e.venue, e.venueMap))}">${ic('pin', 's')}Google Maps</a>`);
-  extra.push(`<button class="btn-s tonal" data-act="share">${ic('share', 's')}Call Sheet / Share</button>`);
-  return `<div class="qbox">${rows.join('')}<div class="qrow">${extra.join('')}</div></div>`;
+  return rows.length ? `<div class="qbox">${rows.join('')}</div>` : '';
+}
+
+/* Neeche chipka hua action bar: Call / WhatsApp / Map / Share (scroll karte waqt bhi nazar aata hai) */
+function detailBar(e) {
+  const ph = [clientPhoneOf(e), e.assignedPhone, findNum(e.fromContact || '') || e.fromContact].find(x => normPhone(x).length >= 7) || '';
+  const nm = e.client ? e.client.replace(findNum(e.client), '').trim() : (e.assigned || e.fromName || '');
+  const b = [];
+  if (ph) b.push(`<a class="dbtn" href="tel:${telNum(ph)}">${ic('call')}<span>Call</span></a>`, `<button type="button" class="dbtn" data-wa="${esc(ph)}" data-wn="${esc(nm)}">${ic('chat')}<span>WhatsApp</span></button>`);
+  if (e.venue || e.venueMap) b.push(`<a class="dbtn" target="_blank" rel="noopener" href="${esc(mapUrl(e.venue, e.venueMap))}">${ic('pin')}<span>Map</span></a>`);
+  b.push(`<button type="button" class="dbtn" data-act="share">${ic('share')}<span>Share</span></button>`);
+  return `<div class="dbar">${b.join('')}</div>`;
 }
 
 function phaseBar(e, ctx) {
@@ -396,7 +432,7 @@ export function happenedBar(e, ctx) {
 
 function personBlock(o, own) {
   const A = own ? '' : 'disabled';
-  const W = '';
+  const W = (own && o.email) ? `data-who="${o.email}|${o.phone}|${o.hint}"` : '';
   return `<div class="ac-wrap">
       ${fld(o.name, o.nameLabel, o.vName, `placeholder="${o.ph || ''}" autocomplete="off" ${own ? `data-acinput="${o.name}"` : ''} ${A}`)}
       ${own && o.rolePref ? `<div class="ac-drop hidden" data-ac="${o.name}" data-pid="${o.phone}" data-role="${o.rolePref}"></div>` : ''}
@@ -406,10 +442,12 @@ function personBlock(o, own) {
       ${fld(o.phone, 'Phone number', o.vPhone, `type="tel" inputmode="tel" placeholder="03xx xxxxxxx" autocomplete="off" ${own ? `data-acinput="${o.phone}"` : ''} ${A} ${W}`)}
       ${own && o.rolePref ? `<div class="ac-drop hidden" data-ac="${o.phone}" data-nid="${o.name}" data-pid="${o.phone}" data-role="${o.rolePref}"></div>` : ''}
     </div>
+    ${own && o.email ? `<div id="inviteeWrap" class="${o.hideEmail ? 'hidden' : ''}">${fld(o.email, 'Partner ka MyEvent Email ya @username (zaroori nahi)', o.vEmail || '', `autocapitalize="none" autocomplete="off" placeholder="email ya @username" ${W}`)}<div class="who hidden" id="who_${o.hint}"></div></div>` : ''}
     <p class="hint" id="${o.hint}"></p>`;
 }
 
 export function showDetail(e, ctx) {
+  track('d:' + e.id, () => showDetail(ctx.events.find(x => x.id === e.id) || e, ctx));
   ctx.editing = e; ctx.formKind = e.kind;
   const incoming = ctx.me && e.inviteeEmail === ctx.me.email && !isMine(e, ctx.me);
   const K = KINDS[e.kind] || KINDS.personal;
@@ -442,7 +480,7 @@ export function showDetail(e, ctx) {
   }
 
   const canE = canEdit(e, ctx.me, ctx.team), canD = canDelete(e, ctx.me, ctx.team), eid = esc(e.id);
-  const acts = `${canE ? `<button class="icon-btn" data-act="editev" aria-label="Edit">${ic('edit')}</button>` : ''}${canE && phaseOf(e) !== 'cancelled' ? `<button class="icon-btn" data-ph="cancelled" data-id="${eid}" aria-label="Cancel">${ic('close')}</button>` : ''}${canD ? `<button class="icon-btn bad" data-act="del" aria-label="Delete">${ic('trash')}</button>` : ''}`;
+  const acts = `${canE ? `<button class="icon-btn" data-act="editev" aria-label="Edit">${ic('edit')}</button>` : ''}${canE && phaseOf(e) !== 'cancelled' ? `<button class="icon-btn" data-ph="cancelled" data-id="${eid}" aria-label="Event cancel karo">${ic('alert')}</button>` : ''}${canD ? `<button class="icon-btn bad" data-act="del" aria-label="Delete">${ic('trash')}</button>` : ''}`;
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Event Tafseel</div><div class="sh-acts">${acts}</div></div>
     <div class="sh-body">
       <div class="kindbar k-${esc(e.kind)}">${ic(K.icon)}<span>${K.label}</span></div>
@@ -453,17 +491,19 @@ export function showDetail(e, ctx) {
         ${row('Tareekh', e.date ? fmtDate(e.date) : '')}
         ${row('Waqt', e.start ? t12(e.start) + (e.end ? ' – ' + t12(e.end) : '') : '')}
         ${row('Jagah', esc(e.venue || ''))}
-        ${row('Client', esc((e.client || '') + (e.clientPhone ? ' ' + e.clientPhone : '')))}
+        ${row('Client', esc((e.client || '') + (e.clientPhone && !String(e.client || '').includes(e.clientPhone) ? ' ' + e.clientPhone : '')))}
         ${row('Dulha', esc(e.groom || ''))}${row('Dulhan', esc(e.bride || ''))}
         ${row('Side', esc(sideLabel(e)))}
         ${pg}${row('Services', sv)}${moneyRows}${row('Crew / Hires', hs)}${row('Notes', esc(e.notes || ''))}
       </div>
       ${incoming ? `<label class="ck pay"><input type="checkbox" data-paidin="1" ${isPaid(e, ctx.me, ctx.team) ? 'checked' : ''} ${payOK(e) ? '' : 'disabled'}><span>Payment mil gayi${payOK(e) ? '' : ' (event ke baad)'}</span></label>` : ''}
       ${incoming && pendingIn(e, ctx.me) ? `<div class="acts" style="margin-top:16px"><button class="btn-s fill" data-ans="accepted" data-id="${eid}">Qubool karo</button><button class="btn-s tonal" data-ans="declined" data-id="${eid}">Radd karo</button></div>` : ''}
+      ${detailBar(e)}
     </div>`, 'tall');
 }
 
 export function showForm(e, kind, ctx, presetDate = '') {
+  track('f:' + (e ? e.id : 'new' + kind), () => showForm(e ? (ctx.events.find(x => x.id === e.id) || e) : e, kind, ctx, presetDate));
   if (e && !canEdit(e, ctx.me, ctx.team)) return showDetail(e, ctx);
   ctx.editing = e || null;
   ctx.formKind = e ? e.kind : (kind || 'personal');
@@ -475,7 +515,7 @@ export function showForm(e, kind, ctx, presetDate = '') {
 
   FS = {
     programs: (v('programs', []) || []).map(p => ({ ...p })),
-    hires: hiresOf(e || {}).map(h => ({ ...h }))
+    hires: hiresOf(e || {}).map((h, i) => ({ ...h, _oi: i }))
   };
   if (e && !X && !FS.programs.length && e.type) {
     FS.programs = [{ name: e.type, photo: true, video: false, drone: false, male: false, female: false }];
@@ -533,7 +573,8 @@ export function showForm(e, kind, ctx, presetDate = '') {
 
   const payTarget = given ? 'studio_out' : X ? 'studio_in' : 'client';
   const existingPayBtn = e ? `<button type="button" class="btn-tonal" data-payadd="${esc(e.id)}|${payTarget}|0">${ic('money', 's')}Payment Installment / History Dekhein</button>` : '';
-  const canMarkPaid = !!(e && payOK(e));
+  const initDate = e ? v('date') : (presetDate || today());
+  const canMarkPaid = e ? payOK(e) : (!initDate || initDate < today());
 
   const body = `
     <div class="kindbar k-${esc(ctx.formKind)}">${ic(K.icon)}<span>${K.label}</span>${!e ? '<button class="link" data-act="picker">Badlo</button>' : ''}</div>
@@ -567,7 +608,7 @@ export function showForm(e, kind, ctx, presetDate = '') {
     <label class="f"><span>Baqi Payment (Auto Calculate)</span><input id="fRem" readonly tabindex="-1"></label>
     ${existingPayBtn}
     <label class="ck pay"><input type="checkbox" id="fPaid" ${(e && (given ? e.feePaid : isPaid(e, ctx.me, ctx.team))) ? 'checked' : ''} ${canMarkPaid ? '' : 'disabled'}><span id="fPaidT">${given ? 'Maine poori payment de di' : 'Poori payment mil gayi'}</span></label>
-    ${canMarkPaid ? '' : ''}
+    <p class="hint" id="fPaidH"${canMarkPaid ? ' hidden' : ''}>Event ho jane ke baad poori payment mark hogi (abhi sirf Advance likh sakte hain)</p>
     <details class="acc" ${!X || FS.hires.length ? 'open' : ''}>
       <summary>Kis kis ko hire kiya (Crew Khata) <span class="cnt" id="hireCnt">${FS.hires.length ? FS.hires.length + ' hired' : 'zaroori nahi'}</span></summary>
       <div class="accb"><div id="hires">${hireHtml()}</div><button type="button" class="btn-tonal" data-act="addhire">${ic('add', 's')}Crew / Banda Add Karo</button></div>
@@ -589,6 +630,7 @@ export function showForm(e, kind, ctx, presetDate = '') {
 
 /* ================= Payment Installment Modal ================= */
 export function showPayModal(eventId, target, targetIdx, ctx) {
+  track('p:' + eventId + target + targetIdx, () => showPayModal(eventId, target, targetIdx, ctx));
   const e = ctx.events.find(x => x.id === eventId);
   if (!e) return;
   const idx = Number(targetIdx) || 0;
@@ -698,6 +740,7 @@ export function khBody(o, ctx) {
 }
 
 export function showKhata(key, ctx) {
+  track('k:' + key, () => showKhata(key, ctx));
   const o = khataData(ctx.events, ctx.studios, ctx.me, ctx.team).find(x => x.key === key);
   if (!o) return;
   ctx.khCur = key;
@@ -751,6 +794,7 @@ export function bulkPreview() {
 }
 
 export function showBulkPay(key, dir, ctx) {
+  track('b:' + key + dir, () => showBulkPay(key, dir, ctx));
   const o = khataData(ctx.events, ctx.studios, ctx.me, ctx.team).find(x => x.key === key);
   if (!o) return;
   const items = bulkItems(o, ctx, dir);
@@ -772,13 +816,13 @@ export function showBulkPay(key, dir, ctx) {
       ${fld('bNote', 'Note', '', '')}
       <p class="hint" id="bSum"></p>
       <button type="button" class="btn" data-act="bulksave" data-bulk="${esc(key)}|${dir}">Payment Save Karo</button>`
-      : ``}
-      ${hasOther && !items.length ? '' : ''}
+      : empty('check', dir === 'in' ? 'Is taraf milne wali koi baqi payment nahi' : 'Is taraf dene wali koi baqi payment nahi')}
     </div>`, 'tall');
-  bulkPreview();
+  if (items.length) bulkPreview();
 }
 
 export function showStudioForm(id, ctx) {
+  track('s:' + id, () => showStudioForm(id, ctx));
   const x = id ? ctx.studios.find(y => y.id === id) : null;
   const roleVal = x ? (x.role || 'from') : 'from';
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${x ? 'Contact Edit Karo' : 'Naya Studio / Contact'}</div><button class="btn-text strong" data-act="savest" data-id="${x ? esc(x.id) : ''}">Save</button></div>
@@ -812,6 +856,7 @@ function chartHtml(events, me, team) {
 }
 
 export function showSummary(ctx) {
+  track('sum', () => showSummary(ctx));
   const t = today(), wk = new Date(Date.now() - 6 * 864e5);
   const wks = `${wk.getFullYear()}-${String(wk.getMonth() + 1).padStart(2, '0')}-${String(wk.getDate()).padStart(2, '0')}`;
   const yr = t.slice(0, 4), ym = ymOf(0), pm = ymOf(1);
@@ -858,6 +903,7 @@ export function showSummary(ctx) {
 }
 
 export function showStat(k, statsFn, ctx) {
+  track('st:' + k, () => showStat(k, statsFn, ctx));
   const [title, l] = statsFn(k, ctx.events, ctx.me, ctx.team);
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${title} (${l.length})</div></div>
     <div class="sh-body">${l.length ? l.map((e, i) => evItem(e, i, true, false, ctx)).join('') : empty('check', 'Abhi kuch nahi')}</div>`, 'tall');
@@ -873,6 +919,7 @@ export function pastListHtml(ctx, anim = false) {
 }
 
 export function showPast(ctx) {
+  track('past', () => showPast(ctx));
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Kya ye events hue?</div></div>
     <div class="sh-body">
       
@@ -888,6 +935,7 @@ const NIC = {
 };
 
 export function showNotifs(ctx) {
+  track('n', () => showNotifs(ctx));
   const unread = ctx.notifs.filter(n => !n.read).length;
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Notifications</div>${unread ? '<button class="btn-text" data-act="readall">Sab parh liye</button>' : ''}</div>
     <div class="sh-body">${ctx.notifs.length ? ctx.notifs.map(n => {
@@ -901,6 +949,7 @@ export function showNotifs(ctx) {
 }
 
 export function showTrash(ctx) {
+  track('tr', () => showTrash(ctx));
   const L = ctx.trash.filter(e => canDelete(e, ctx.me, ctx.team)).sort((a, b) => a.deletedAt < b.deletedAt ? 1 : -1);
   const daysLeft = e => Math.max(0, Math.ceil((new Date(e.deletedAt).getTime() + DAY30 - Date.now()) / 864e5));
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Studio Dustbin (${L.length})</div></div>
@@ -917,6 +966,7 @@ export function showTrash(ctx) {
 }
 
 export function showTeam(ctx) {
+  track('team', () => showTeam(ctx));
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Studio Team (${esc(ctx.me.studio || 'Studio')})</div></div>
     <div class="sh-body">
       
@@ -966,6 +1016,7 @@ function userCard(u, need) {
   </div>`;
 }
 export function showApprovals(ctx) {
+  track('ap', () => showApprovals(ctx));
   const all = (ctx.allUsers || []).filter(u => u.email !== ADMIN_EMAIL && u.role !== 'member');
   const need = all.filter(needsAction), rest = all.filter(u => !needsAction(u) && (u.status || 'approved') !== 'rejected');
   const cfg = ctx.appConfig || {};
@@ -1059,7 +1110,7 @@ export function showSettings(ctx, page) {
       <div class="setmenu">${PAGES.map(([k, l, i]) => k === 'lng'
         ? `<div class="setrow lngrow"><span>${ic(i, 's')}${l}</span>${LANGSW(lang)}</div>`
         : `<button type="button" class="setrow" data-act="${k === 'cnt' ? 'openwa' : k === 'qset' ? 'qset' : 'setpage'}" data-pg="${k}"><span>${i === 'wa' ? WAI() : ic(i, 's')}${l}${k === 'drv' && trialLock ? '<b class="lockt">' + LOCKI + 'Purchase</b>' : ''}</span><em>›</em></button>`).join('')}</div>
-      <div class="brandft"><div class="bf-mark">${ic('aperture')}</div><b>BilDevTech</b><small>Bilal Developer Tech</small><small>&copy; 2026 BilDevTech&reg; &middot; All rights reserved</small><small class="bf-v">MyEvent Studio Pro 4.0 &middot; Build ${window.APP_BUILD || 0}${ctx.store && ctx.store.mode === 'demo' ? ' &middot; Demo' : ''}</small></div>`;
+      <div class="brandft"><div class="bf-mark">${ic('aperture')}</div><b>Billi&#39;s Tech</b><small>&copy; 2026 Billi&#39;s Tech&reg; &middot; Sab haqooq mehfooz</small><small class="bf-v">MyEvent Studio Pro 4.0 &middot; Build ${window.APP_BUILD || 0}${ctx.store && ctx.store.mode === 'demo' ? ' &middot; Demo' : ''}</small></div>`;
   } else if (page === 'acc') {
     body = `
       <div class="prof">
@@ -1123,6 +1174,15 @@ export function showSettings(ctx, page) {
       </div>`;
   } else if (page === 'not') {
     body = `
+      ${sec('Notification Tone (4 Sounds)')}
+      <div class="tonelist" id="toneList">${TONES.map(tn => {
+        const cur = getToneId() === tn.id;
+        return `<button type="button" class="tonerow${cur ? ' on' : ''}" data-tone="${tn.id}">
+          <span class="tn-ic">${ic('bell', 's')}</span>
+          <span class="tn-tx"><b>${esc(tn.label)}</b><small>${esc(tn.sub)}</small></span>
+          <span class="tn-dot">${cur ? ic('check', 's') : 'Preview'}</span>
+        </button>`;
+      }).join('')}</div>
       ${sec('Roz ke Reminders')}
       ${DAY_REM.map(([k, l, tm]) => `<div class="row-sw"><div class="tx"><b>${l}</b><small>${tm}</small></div><label class="sw"><input type="checkbox" data-dayrem="${k}" ${dayRemOn(k) ? 'checked' : ''}><i></i></label></div>`).join('')}
       ${sec('Event ke Waqt ke Hisab se')}
@@ -1179,11 +1239,11 @@ export function showSettings(ctx, page) {
       <div class="about-card">
         <div class="about-brand">
           <div class="mark sm">${ic('aperture')}</div>
-          <div><b>MyEvent Studio Pro</b><small>by BilDevTech</small></div>
+          <div><b>MyEvent Studio Pro</b><small>by Billi&#39;s Tech</small></div>
         </div>
         <p class="abt">MyEvent is a studio management app for wedding and event photographers. Keep events and the calendar, third-party crossing, crew hiring, client and studio ledgers, PDF statements, reminders and cloud backup in one place. Your data stays private to your studio account.</p>
         <p class="abt ur">MyEvent shaadi aur events ke photographers ke liye studio manager hai. Events aur calendar, crossing, crew hire, client aur studio khata, PDF statement, reminders aur cloud backup ek jagah milte hain. Aap ka data sirf aap ke studio account mein mehfooz rehta hai.</p>
-        <div class="drow"><span>Developer</span><b>BilDevTech</b></div>
+        <div class="drow"><span>Developer</span><b>Billi&#39;s Tech</b></div>
         <div class="drow"><span>Version</span><b>4.0 &middot; Build ${window.APP_BUILD || 0}</b></div>
       </div>
       <div id="updHead">${sec('App Updates')}</div>

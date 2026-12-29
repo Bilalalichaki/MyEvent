@@ -1,9 +1,23 @@
+## Billi's Tech update
+- Brand: Billi's Tech
+- Security: screenshots/recents band (FLAG_SECURE), signing secrets lazmi, app lock bug fix, commission cloud mein nahi jati
+- Settings: background picture/blur bhi naye phone par wapas aati hai
+- UI: header ek line, naya hero card, buttons ek jaisay, cancel event ka alag icon
+- Quotation: commission quote par freeze, naya number, asli date, preview mein commission note band
+- Fix: svcOf/getBackupId import, notification buttons refresh
+
 ## MyEvent 4.0 (Beta)
+- Notification Tone Fix & Preview: Settings -> Notification mein 4 Studio Tones ab tap karte hi live play aur save hote hain
+- Full-Screen PIN Keypad: Keypad screen se card box hata kar clean full-screen PIN pad aur zero-glitch typing
+- Instant Plan / Approvals Sheet: Plan banner ya Accounts & Plans tap karne par sheet turant khulti hai (background sync ke sath)
+- Dashboard Tab Rename: Bottom tab bar par Home ka naam ab Dashboard kar diya hai
+- Dashboard Cleanup: Header ke neeche wale Quick Action tab buttons hata diye taake screen saaf rahe
+- Commercial Pro UI Upgrade: compact 4-column Dashboard KPI strip with accent washes, sleek Next Event hero card, Event Picker subtitles, Calendar "Today" jump pill & sheet backdrop blur
+- Bug & Stability Fixes: pixel-exact sliding Bottom Nav indicator alignment, unique Quotation numbering (`nextQuoteNo`), Ek Sath Payment empty-tab state, Android Back on prompt dialogs & StatusBar/theme sync across all accents
 - Biometric Login & Passcode Fixes: Login page Biometric button ka error fix, Android Back button se Passcode screen se wapsi (bina extra text button ke)
 - Theme Sync: Login, Forgot Password aur Passcode pages ab app ke active theme & accent colors ke mutabiq hain
 - Bug Log Download & Drive Sync Fix: `.log` files ab direct phone ke Downloads folder aur Android Share sheet mein save/share hoti hain; offline Drive sync ab false error logs nahi bhejta
-- Studio Name & Dashboard Polish: Due Payments aur event lists mein Studio ka naam upar aur event title (Barat/Valima) neeche, aur Dashboard par compact 4-column KPI stats strip
-- Tab & FAB Polish: floating + Naya Event button, aur bottom navigation bar par smooth sliding indicator pill + icon spring animations
+- Studio Name & Hierarchy: Due Payments aur event lists mein Studio ka naam upar aur event title (Barat/Valima) neeche
 - Save & Payment Permissions Fix: incoming crossings aur legacy events par payment/confirmation ab bina permission error ke save hoti hai
 - Form & Google Maps Upgrade: Bride Side / Groom Side checkboxes, Hire/Crew mein Photo/Video/Drone + Male/Female checkboxes, 75+ Karachi & Pakistan-wide Google Maps venues + GPS Pin, slot clash warning aur default auto-reminders
 - Naye Features: Dashboard par Monthly Revenue/Collection Snapshot aur 1-tap Team Duty Roster (Call Sheet) share

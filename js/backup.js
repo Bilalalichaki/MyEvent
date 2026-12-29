@@ -60,7 +60,7 @@ export function buildBackupPayload(ctx) {
   };
 }
 
-let bkTimer = 0;
+let bkTimer = 0, qBkTimer = 0;
 export const isOwner = me => !me || me.role !== 'member';
 
 export function queueAutoBackup(ctx) {
@@ -70,23 +70,62 @@ export function queueAutoBackup(ctx) {
   bkTimer = setTimeout(() => { if (driveEmail(ctx.me)) driveSync(ctx, true); }, 800);
 }
 
+export function queueQuotesBackup(ctx) {
+  if (!ctx || !ctx.me || !ctx.store || !isOwner(ctx.me)) return;
+  if (ctx.appConfig && ctx.appConfig.flags && ctx.appConfig.flags.backup === false) return;
+  clearTimeout(qBkTimer);
+  qBkTimer = setTimeout(() => { runAutoBackup(ctx, true); }, 1200);
+}
+
 export async function runAutoBackup(ctx, quiet = false) {
   if (!ctx || !ctx.me || !ctx.store) return false;
   if (ctx.appConfig && ctx.appConfig.flags && ctx.appConfig.flags.backup === false) return false;
   const id = getBackupId(ctx.me);
   if (!id) return false;
   const payload = buildBackupPayload(ctx);
-  lsSet('me_auto_backup_cache', JSON.stringify(payload));
+  let json = JSON.stringify(payload);
+  if (json.length > 880000 && Array.isArray(payload.events)) {
+    const trimmed = [...payload.events].sort((a, b) => (b.updatedAt || b.date || '') < (a.updatedAt || a.date || '') ? -1 : 1);
+    while (trimmed.length > 50 && JSON.stringify({ ...payload, events: trimmed }).length > 880000) trimmed.pop();
+    payload.events = trimmed;
+    json = JSON.stringify(payload);
+  }
+  lsSet('me_auto_backup_cache', json);
   lsSet('me_last_backup', payload.updatedAt);
   try {
-    if (ctx.store.saveBackup) await ctx.store.saveBackup(id, payload);
+    if (ctx.store.saveBackup && (isOwner(ctx.me) || id !== ctx.me.email)) await ctx.store.saveBackup(id, payload);
     if (!quiet) toast(`Cloud Backup save ho gaya (${id})`);
     return true;
   } catch (er) {
-    reportBug('backup.cloud', er, ctx);
+    if (!quiet || !/permission-denied/i.test(String((er && er.code) || (er && er.message) || ''))) reportBug('backup.cloud', er, ctx);
     if (!quiet) toast('Cloud backup error: ' + ((er && er.message) || er));
     return false;
   }
+}
+
+export async function restoreQuotesFromCloud(ctx) {
+  if (!ctx || !ctx.me || !ctx.store || !ctx.store.loadBackup) return false;
+  const bkId = isOwner(ctx.me) ? getBackupId(ctx.me) : (((ctx.team && ctx.team[0] && ctx.team[0].email) || '') || getBackupId(ctx.me));
+  if (!bkId) return false;
+  try {
+    const bk = await ctx.store.loadBackup(bkId);
+    if (!bk || !Array.isArray(bk.quotes) || !bk.quotes.length) return false;
+    const qk = 'me_quotes_' + ctx.me.email;
+    const cur = JSON.parse(lsGet(qk, '[]')) || [];
+    const qm = new Map(cur.map(q => [q.id, q]));
+    const tsOf = q => Date.parse((q && (q.updatedAt || q.createdAt)) || '') || 0;
+    let changed = false;
+    for (const q of bk.quotes) {
+      if (!q || !q.id) continue;
+      const old = qm.get(q.id);
+      if (!old || tsOf(q) > tsOf(old)) {
+        qm.set(q.id, q);
+        changed = true;
+      }
+    }
+    if (changed) lsSet(qk, JSON.stringify([...qm.values()]));
+    return changed;
+  } catch { return false; }
 }
 
 export function importPayload(data, ctx, onlyNewer = true) {
@@ -139,7 +178,11 @@ export function importPayload(data, ctx, onlyNewer = true) {
       const qk = 'me_quotes_' + ctx.me.email;
       const cur = JSON.parse(lsGet(qk, '[]')) || [];
       const qm = new Map(cur.map(q => [q.id, q]));
-      data.quotes.forEach(q => { if (q && q.id && !qm.has(q.id)) qm.set(q.id, q); });
+      data.quotes.forEach(q => {
+        if (!q || !q.id) return;
+        const old = qm.get(q.id);
+        if (!old || (!onlyNewer) || tsOf(q) > tsOf(old)) qm.set(q.id, q);
+      });
       lsSet(qk, JSON.stringify([...qm.values()]));
     } catch { /* ignore */ }
   }

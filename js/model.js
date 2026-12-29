@@ -76,7 +76,7 @@ export const norm = e => {
     feePaid: !!e.feePaid,
     paidBy: (e.paidBy && typeof e.paidBy === 'object' && !Array.isArray(e.paidBy)) ? e.paidBy : {},
     cancelledAt: str(e.cancelledAt),
-    happened: e.happened === true || !!e.paid,
+    happened: e.happened === true || (e.happened !== false && !!e.paid && (!str(e.date) || str(e.date) < today())),
     deletedAt: str(e.deletedAt),
     deletedBy: str(e.deletedBy),
     lastBy: str(e.lastBy).toLowerCase(),

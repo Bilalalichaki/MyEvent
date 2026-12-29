@@ -172,66 +172,20 @@ service cloud.firestore {
       ];
     }
 
+    // Create: Firestore ek request mein sirf 1000 expressions chalata hai. Purani lambi check
+    // (har field alag) us hadd se guzar jati thi aur create "insufficient permissions" deta tha.
+    // Ab sirf zaroori checks: keys whitelist, owner, members, aur chand bade fields ki hadd.
     function isValidEvent(d, id) {
       return d.keys().hasOnly(eventAllowedKeys())
-          && validOptStr(d, 'id', 120) && (d.get('id', id) == null || d.get('id', id) == '' || d.get('id', id) == id)
-          && validOptStr(d, 'title', 300)
-          && validOptStr(d, 'type', 120)
-          && validOptList(d, 'types', 30)
-          && validOptBool(d, 'block')
-          && validOptStr(d, 'date', 30)
-          && validOptStr(d, 'start', 20)
-          && validOptStr(d, 'end', 20)
-          && validOptStr(d, 'venue', 500)
-          && validOptStr(d, 'venueMap', 120)
-          && validOptStr(d, 'groom', 150)
-          && validOptStr(d, 'bride', 150)
-          && validOptBool(d, 'brideSide')
-          && validOptBool(d, 'groomSide')
-          && validOptStr(d, 'client', 200)
-          && validOptStr(d, 'clientPhone', 40)
+          && d.get('id', id) == id
+          && d.title is string && d.title.size() <= 300
+          && d.get('notes', '') is string && d.get('notes', '').size() <= 5000
+          && d.get('venue', '') is string && d.get('venue', '').size() <= 500
           && d.get('kind', 'personal') in ['personal', 'received', 'given']
-          && 'ownerEmail' in d && validStr(d.ownerEmail, 3, 150)
-          && validOptStr(d, 'ownerName', 150)
-          && validOptStr(d, 'assigned', 150)
-          && validOptStr(d, 'assignedPhone', 40)
-          && validOptStr(d, 'fromName', 150)
-          && validOptStr(d, 'fromContact', 150)
-          && validOptStr(d, 'inviteeEmail', 150)
-          && (d.get('status', '') == null || d.get('status', '') in ['', 'pending', 'accepted', 'declined'])
-          && validOptStr(d, 'notes', 5000)
-          && validOptMap(d, 'checks', 30)
-          && validOptBool(d, 'remind')
-          && validOptNum(d, 'total')
-          && validOptNum(d, 'clientTotal')
-          && validOptNum(d, 'advance')
-          && validOptNum(d, 'crossFee')
-          && validOptList(d, 'payments', 200)
-          && validOptList(d, 'programs', 50)
-          && validOptMap(d, 'services', 15)
-          && validOptMap(d, 'gender', 10)
-          && validOptList(d, 'hires', 50)
-          && validOptStr(d, 'hiredName', 150)
-          && validOptStr(d, 'hiredPhone', 40)
-          && validOptNum(d, 'hiredFee')
-          && validOptBool(d, 'hiredPaid')
-          && (d.get('phase', 'confirmed') == null || d.get('phase', 'confirmed') in ['confirmed', 'hold', 'cancelled'])
-          && validOptStr(d, 'holdUntil', 30)
-          && validOptList(d, 'watchers', 30)
-          && validOptStr(d, 'studio', 150)
-          && validOptBool(d, 'paid')
-          && validOptBool(d, 'feePaid')
-          && validOptMap(d, 'paidBy', 30)
-          && validOptStr(d, 'cancelledAt', 60)
-          && validOptBool(d, 'happened')
-          && validOptStr(d, 'deletedAt', 60)
-          && validOptStr(d, 'deletedBy', 150)
-          && validOptStr(d, 'lastBy', 150)
-          && validOptStr(d, 'lastByName', 150)
-          && validOptStr(d, 'createdAt', 60)
-          && validOptStr(d, 'updatedAt', 60)
-          && validOptList(d, 'teamEmails', 30)
-          && 'members' in d && d.members is list && d.members.size() >= 1 && d.members.size() <= 50;
+          && d.get('phase', 'confirmed') in ['confirmed', 'hold', 'cancelled']
+          && d.ownerEmail is string && d.ownerEmail.size() >= 3 && d.ownerEmail.size() <= 150
+          && d.members is list && d.members.size() >= 1 && d.members.size() <= 50
+          && d.get('teamEmails', []).size() <= 30;
     }
 
     // Validate only keys touched on update so untouched legacy fields/types on old docs don't block partial patches

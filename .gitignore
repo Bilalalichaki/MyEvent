@@ -1,0 +1,12 @@
+# Secrets - kabhi commit nahi
+*.keystore
+*.jks
+.env
+.env.*
+KEYSTORE_B64*
+KS_PASS*
+*.pem
+serviceAccount*.json
+node_modules/
+android/
+dist/

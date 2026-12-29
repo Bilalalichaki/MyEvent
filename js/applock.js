@@ -1,4 +1,4 @@
-import { $, NATIVE, Plug, ask, esc, jget, lsGet, lsSet, toast } from './utils.js';
+import { $, NATIVE, Plug, ask, esc, jget, lsDel, lsGet, lsSet, toast } from './utils.js';
 
 /* ================= Bank-Style 4-Digit PIN & Biometric Lock ================= */
 const lockKey = me => 'me_lock_' + ((me && me.email) || 'local');
@@ -8,6 +8,7 @@ let locked = false;
 let bgAt = 0;
 let bypassUntil = 0;
 let activeResolver = null;
+let activePromise = null;
 let bioCache = null;
 let cancelFn = null;
 
@@ -17,12 +18,30 @@ export function handleLockBack() {
   return true;
 }
 
-export function pauseAutoLock(ms = 40000) {
+export function pauseAutoLock(ms = 20000) {
   bypassUntil = Math.max(bypassUntil, Date.now() + ms);
 }
 
 export function isAppLocked() {
   return locked;
+}
+
+/* Cold-start grace: app band kar ke 'timeout' (jaise 30 sec) ke andar dobara kholo to PIN dobara nahi mangta.
+   Unlock hone ke dauran har 4 sec "active" waqt likha jata hai; background mein jate hi ruk jata hai. */
+const BEAT = 'me_lock_beat';
+let appActive = true;
+export function setAppActive(v) { appActive = !!v; }
+export function beatActive(me) {
+  if (!appActive || locked || !me || !me.email) return;
+  lsSet(BEAT, JSON.stringify({ e: me.email, t: Date.now() }));
+}
+export function clearBeat() { lsDel(BEAT); }
+export function canSkipColdLock(me) {
+  if (!me || !me.email) return false;
+  const cfg = getLockCfg(me);
+  if (!cfg.enabled || cfg.timeoutSec <= 0) return false;
+  const r = jget(BEAT, null);
+  return !!(r && r.e === me.email && Date.now() - r.t >= 0 && Date.now() - r.t < cfg.timeoutSec * 1000);
 }
 
 export function noteAppBackground() {
@@ -140,8 +159,18 @@ function setFailState(me, st) {
 export async function requireUnlock(me, opts = {}) {
   if (!me || !me.email) return true;
   const cfg = getLockCfg(me);
-  if (!cfg.enabled || !cfg.pinHash) return true;
-  if (locked && activeResolver) return activeResolver;
+  if (!cfg.enabled) return true;
+  if (!cfg.pinHash) {
+    if (cfg.bio) {
+      const bioSt = await bioCheck();
+      if (bioSt.available) {
+        const r = await bioPrompt((me.studio || me.name || 'MyEvent Studio').trim());
+        return !!(r && r.ok);
+      }
+    }
+    return false;
+  }
+  if (locked && activePromise) return activePromise;
 
   locked = true;
   document.body.classList.add('app-locked');
@@ -153,39 +182,51 @@ export async function requireUnlock(me, opts = {}) {
   let digits = '';
   let timer = 0;
 
-  return new Promise(resolve => {
+  activePromise = new Promise(resolve => {
     activeResolver = resolve;
 
     const finish = ok => {
       clearInterval(timer);
       hideOverlay();
       activeResolver = null;
+      activePromise = null;
       bgAt = 0;
       resolve(ok);
     };
     cancelFn = opts.allowBack ? () => finish(false) : null;
 
-    const renderPad = (msg = '', shake = false) => {
+    ov.innerHTML = `<div class="lock-card" id="lockCard">
+      <div class="lock-mark">${SHIELD_SVG}</div>
+      <div class="lock-studio">${esc(studio)}</div>
+      <div class="lock-title">Enter 4-Digit PIN</div>
+      <div class="lock-sub">${esc(me.email)}</div>
+      <div class="lock-dots" id="lockDots" aria-label="PIN progress"><i></i><i></i><i></i><i></i></div>
+      <div class="lock-msg" id="lockMsg"></div>
+      <div class="lock-pad" id="lockPad">
+        ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button type="button" class="lk-key" data-lk="${n}">${n}</button>`).join('')}
+        ${bioSt.available ? `<button type="button" class="lk-key bio" data-lk="bio" aria-label="Biometric">${FINGER_SVG}</button>` : '<span></span>'}
+        <button type="button" class="lk-key" data-lk="0">0</button>
+        <button type="button" class="lk-key act" data-lk="back" aria-label="Backspace">&#9003;</button>
+      </div>
+      ${opts.allowBack ? '' : '<button type="button" class="linkbtn lock-forgot" data-lk="forgot">PIN bhool gaye? Logout karein</button>'}
+    </div>`;
+    ov.classList.remove('hidden');
+
+    const syncPad = (msg = '', shake = false) => {
       const fs = getFailState(me);
       const waitSec = fs.until > Date.now() ? Math.ceil((fs.until - Date.now()) / 1000) : 0;
-      ov.innerHTML = `<div class="lock-card${shake ? ' shake' : ''}">
-        <div class="lock-mark">${SHIELD_SVG}</div>
-        <div class="lock-studio">${esc(studio)}</div>
-        <div class="lock-title">Enter 4-Digit PIN</div>
-        <div class="lock-sub">${esc(me.email)}</div>
-        <div class="lock-dots" aria-label="PIN progress">
-          ${[0, 1, 2, 3].map(i => `<i class="${i < digits.length ? 'on' : ''}"></i>`).join('')}
-        </div>
-        <div class="lock-msg">${waitSec > 0 ? `Zyada ghalat koshish — ${waitSec}s baad try karein` : esc(msg || (bioSt.available ? 'Fingerprint ya PIN se unlock karein' : 'Apna 4-digit PIN darj karein'))}</div>
-        <div class="lock-pad">
-          ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button type="button" class="lk-key" data-lk="${n}" ${waitSec > 0 ? 'disabled' : ''}>${n}</button>`).join('')}
-          ${bioSt.available ? `<button type="button" class="lk-key bio" data-lk="bio" aria-label="Biometric">${FINGER_SVG}</button>` : '<span></span>'}
-          <button type="button" class="lk-key" data-lk="0" ${waitSec > 0 ? 'disabled' : ''}>0</button>
-          <button type="button" class="lk-key act" data-lk="back" aria-label="Backspace">&#9003;</button>
-        </div>
-        ${opts.allowBack ? '' : '<button type="button" class="linkbtn lock-forgot" data-lk="forgot">PIN bhool gaye? Logout karein</button>'}
-      </div>`;
-      ov.classList.remove('hidden');
+      const dots = ov.querySelectorAll('#lockDots i');
+      dots.forEach((d, i) => d.classList.toggle('on', i < digits.length));
+      const mEl = $('#lockMsg');
+      if (mEl) mEl.textContent = waitSec > 0 ? `Zyada ghalat koshish — ${waitSec}s baad try karein` : (msg || (bioSt.available ? 'Fingerprint ya PIN se unlock karein' : 'Apna 4-digit PIN darj karein'));
+      ov.querySelectorAll('.lk-key[data-lk]').forEach(b => {
+        if (b && b.dataset && /^\d$/.test(b.dataset.lk)) b.disabled = waitSec > 0;
+      });
+      const card = $('#lockCard');
+      if (card) {
+        card.classList.remove('shake');
+        if (shake) { void card.offsetWidth; card.classList.add('shake'); }
+      }
     };
 
     const startCooldownTick = () => {
@@ -195,9 +236,9 @@ export async function requireUnlock(me, opts = {}) {
         if (fs.until <= Date.now()) {
           clearInterval(timer);
           setFailState(me, { n: 0, until: 0 });
-          renderPad('Ab dobara try kar sakte hain');
+          syncPad('Ab dobara try kar sakte hain');
         } else {
-          renderPad();
+          syncPad();
         }
       }, 1000);
     };
@@ -223,7 +264,7 @@ export async function requireUnlock(me, opts = {}) {
       const n = fs.n + 1;
       const until = n >= 5 ? Date.now() + 30000 : 0;
       setFailState(me, { n, until });
-      renderPad(n >= 5 ? '' : `Ghalat PIN (${5 - n} koshish baqi)`, true);
+      syncPad(n >= 5 ? '' : `Ghalat PIN (${5 - n} koshish baqi)`, true);
       if (until) startCooldownTick();
     };
 
@@ -247,20 +288,21 @@ export async function requireUnlock(me, opts = {}) {
       const fs = getFailState(me);
       if (fs.until > Date.now()) return;
       if (k === 'back') {
-        digits = digits.slice(0, -1);
-        return renderPad();
+        if (digits.length) { digits = digits.slice(0, -1); syncPad(); }
+        return;
       }
       if (/^\d$/.test(k) && digits.length < 4) {
         digits += k;
-        renderPad();
-        if (digits.length === 4) setTimeout(() => submitPin(), 80);
+        syncPad();
+        if (digits.length === 4) setTimeout(() => submitPin(), 90);
       }
     };
 
-    renderPad();
+    syncPad();
     if (getFailState(me).until > Date.now()) startCooldownTick();
     else if (bioSt.available && opts.autoBio !== false) setTimeout(() => tryBio(), 220);
   });
+  return activePromise;
 }
 
 export async function openPinSetup(me, opts = {}) {
@@ -285,7 +327,27 @@ export async function openPinSetup(me, opts = {}) {
     };
     cancelFn = () => finish(false);
 
-    const renderSetup = (msg = '', shake = false) => {
+    ov.innerHTML = `<div class="lock-card" id="lockCard">
+      <div class="lock-mark">${SHIELD_SVG}</div>
+      <div class="lock-studio">${esc((me.studio || me.name || 'MyEvent').trim())}</div>
+      <div class="lock-title" id="lockTitle"></div>
+      <div class="lock-sub" id="lockSub"></div>
+      <div class="lock-dots" id="lockDots"><i></i><i></i><i></i><i></i></div>
+      <div class="lock-msg" id="lockMsg"></div>
+      ${bioSt.available ? `<label class="lock-bio-tog" id="lkBioWrap"><input type="checkbox" id="lkBioChk" ${enableBio ? 'checked' : ''}><span>${FINGER_SVG} Fingerprint / Biometric unlock bhi ON rakhein</span></label>` : ''}
+      <div class="lock-pad">
+        ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button type="button" class="lk-key" data-ls="${n}">${n}</button>`).join('')}
+        <span></span>
+        <button type="button" class="lk-key" data-ls="0">0</button>
+        <button type="button" class="lk-key act" data-ls="back" aria-label="Backspace">&#9003;</button>
+      </div>
+      ${opts.allowSkip ? `<button type="button" class="linkbtn lock-forgot" data-ls="skip">${opts.skipLabel || 'Abhi Nahi (Baad mein Settings se lagayein)'}</button>` : '<button type="button" class="linkbtn lock-forgot" data-ls="cancel">Cancel</button>'}
+    </div>`;
+    ov.classList.remove('hidden');
+    const chk = $('#lkBioChk');
+    if (chk) chk.onchange = () => { enableBio = chk.checked; };
+
+    const syncSetup = (msg = '', shake = false) => {
       const title = step === 'verify'
         ? 'Purana 4-Digit PIN Likhein'
         : step === 'enter'
@@ -296,25 +358,16 @@ export async function openPinSetup(me, opts = {}) {
         : step === 'enter'
           ? 'App kholne ke liye apna 4-number ka secret PIN chunein'
           : 'Yehi 4-digit PIN dobara likhein';
-      ov.innerHTML = `<div class="lock-card${shake ? ' shake' : ''}">
-        <div class="lock-mark">${SHIELD_SVG}</div>
-        <div class="lock-studio">${esc((me.studio || me.name || 'MyEvent').trim())}</div>
-        <div class="lock-title">${title}</div>
-        <div class="lock-sub">${sub}</div>
-        <div class="lock-dots">${[0, 1, 2, 3].map(i => `<i class="${i < digits.length ? 'on' : ''}"></i>`).join('')}</div>
-        <div class="lock-msg">${esc(msg)}</div>
-        ${bioSt.available && step !== 'verify' ? `<label class="lock-bio-tog"><input type="checkbox" id="lkBioChk" ${enableBio ? 'checked' : ''}><span>${FINGER_SVG} Fingerprint / Biometric unlock bhi ON rakhein</span></label>` : ''}
-        <div class="lock-pad">
-          ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button type="button" class="lk-key" data-ls="${n}">${n}</button>`).join('')}
-          <span></span>
-          <button type="button" class="lk-key" data-ls="0">0</button>
-          <button type="button" class="lk-key act" data-ls="back" aria-label="Backspace">&#9003;</button>
-        </div>
-        ${opts.allowSkip ? `<button type="button" class="linkbtn lock-forgot" data-ls="skip">${opts.skipLabel || 'Abhi Nahi (Baad mein Settings se lagayein)'}</button>` : '<button type="button" class="linkbtn lock-forgot" data-ls="cancel">Cancel</button>'}
-      </div>`;
-      ov.classList.remove('hidden');
-      const chk = $('#lkBioChk');
-      if (chk) chk.onchange = () => { enableBio = chk.checked; };
+      const tEl = $('#lockTitle'); if (tEl) tEl.textContent = title;
+      const sEl = $('#lockSub'); if (sEl) sEl.textContent = sub;
+      const mEl = $('#lockMsg'); if (mEl) mEl.textContent = msg;
+      const bw = $('#lkBioWrap'); if (bw) bw.classList.toggle('hidden', step === 'verify');
+      ov.querySelectorAll('#lockDots i').forEach((d, i) => d.classList.toggle('on', i < digits.length));
+      const card = $('#lockCard');
+      if (card) {
+        card.classList.remove('shake');
+        if (shake) { void card.offsetWidth; card.classList.add('shake'); }
+      }
     };
 
     const advance = async () => {
@@ -322,18 +375,18 @@ export async function openPinSetup(me, opts = {}) {
         if (await verifyPinValue(me, digits)) {
           if (opts.onlyVerify) return finish(true);
           digits = ''; step = 'enter';
-          return renderSetup('Ab naya 4-digit PIN set karein');
+          return syncSetup('Ab naya 4-digit PIN set karein');
         }
         digits = '';
-        return renderSetup('Purana PIN ghalat hai', true);
+        return syncSetup('Purana PIN ghalat hai', true);
       }
       if (step === 'enter') {
         firstPin = digits; digits = ''; step = 'confirm';
-        return renderSetup();
+        return syncSetup();
       }
       if (digits !== firstPin) {
         digits = ''; firstPin = ''; step = 'enter';
-        return renderSetup('PIN match nahi hua — dobara likhein', true);
+        return syncSetup('PIN match nahi hua — dobara likhein', true);
       }
       const salt = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
       const pinHash = await hashPin(digits, salt);
@@ -358,15 +411,15 @@ export async function openPinSetup(me, opts = {}) {
         return finish(false);
       }
       if (k === 'cancel') return finish(false);
-      if (k === 'back') { digits = digits.slice(0, -1); return renderSetup(); }
+      if (k === 'back') { if (digits.length) { digits = digits.slice(0, -1); syncSetup(); } return; }
       if (/^\d$/.test(k) && digits.length < 4) {
         digits += k;
-        renderSetup();
-        if (digits.length === 4) setTimeout(() => advance(), 80);
+        syncSetup();
+        if (digits.length === 4) setTimeout(() => advance(), 90);
       }
     };
 
-    renderSetup();
+    syncSetup();
   });
 }
 
