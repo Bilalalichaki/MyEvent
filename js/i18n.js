@@ -1,4 +1,5 @@
 import { lsGet, lsSet } from './utils.js';
+import { EN } from './en.js';
 
 export const ADMIN_EMAIL = 'bilalalichaki@gmail.com';
 
@@ -145,3 +146,85 @@ const DICT = {
 };
 
 export const tr = k => (DICT[getLang()] && DICT[getLang()][k]) || DICT.ur[k] || k;
+
+
+/* ===== English mode: poori app English + bracket mein Roman Urdu =====
+   Roman Urdu text DOM mein aate hi "English (Roman Urdu)" ban jata hai. Urdu mode mein ye layer chalti hi nahi. */
+let exactMap = null, patList = null;
+const esc1 = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function buildMaps() {
+  exactMap = new Map(); patList = [];
+  for (const [k, v] of Object.entries(EN)) {
+    const key = k.replace(/\s+/g, ' ').trim();
+    if (key.includes('{}')) patList.push([new RegExp('^' + key.split('{}').map(esc1).join('(.+?)') + '$'), v]);
+    else exactMap.set(key, v);
+  }
+  patList.sort((a, b) => b[0].source.length - a[0].source.length);
+}
+function enOf(core) {
+  let v = exactMap.get(core);
+  if (v === undefined) {
+    for (const [re, t] of patList) {
+      const m = core.match(re);
+      if (m) { let i = 0; v = t.replace(/\{\}/g, () => m[++i] === undefined ? '' : m[i]); break; }
+    }
+  }
+  return v;
+}
+export function trEn(text) {
+  if (!exactMap) buildMaps();
+  const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(String(text));
+  const core = m[2].replace(/\s+/g, ' ');
+  if (core.length < 2) return text;
+  const v = enOf(core);
+  if (v === undefined || v.toLowerCase() === core.toLowerCase()) return text;
+  return m[1] + v + ' (' + core + ')' + m[3];
+}
+const ATTRS = ['placeholder', 'title', 'aria-label'];
+const SKIP = 'script,style,textarea,[data-notr]';
+function doText(n) {
+  const p = n.parentElement;
+  if (!p || p.closest(SKIP)) return;
+  if (n.__trOut === n.data) return;
+  const out = trEn(n.data);
+  n.__trOut = out;
+  if (out !== n.data) n.data = out;
+}
+function doAttrs(el) {
+  for (const a of ATTRS) {
+    const v = el.getAttribute && el.getAttribute(a);
+    if (!v || el['__tr_' + a] === v) continue;
+    const out = trEn(v);
+    el['__tr_' + a] = out;
+    if (out !== v) el.setAttribute(a, out);
+  }
+}
+function doTree(root) {
+  if (root.nodeType === 3) return doText(root);
+  if (root.nodeType !== 1) return;
+  if (root.closest && root.closest(SKIP)) return;
+  doAttrs(root);
+  const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  let n;
+  while ((n = tw.nextNode())) { if (n.nodeType === 3) doText(n); else doAttrs(n); }
+}
+let started = false;
+export function startEnglishLayer() {
+  if (started || getLang() !== 'en') return;
+  started = true;
+  buildMaps();
+  document.documentElement.lang = 'en';
+  const q = new Set();
+  let raf = 0;
+  const flush = () => { raf = 0; const items = [...q]; q.clear(); items.forEach(n => { if (n.isConnected !== false) doTree(n); }); };
+  const mo = new MutationObserver(list => {
+    for (const m of list) {
+      if (m.type === 'childList') m.addedNodes.forEach(n => q.add(n));
+      else if (m.type === 'characterData') q.add(m.target);
+      else if (m.type === 'attributes') q.add(m.target);
+    }
+    if (!raf) raf = requestAnimationFrame(flush);
+  });
+  mo.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+  doTree(document.body);
+}

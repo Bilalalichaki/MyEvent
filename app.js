@@ -9,7 +9,7 @@ import {
 import {
   flushErrorQueue, initErrorTracker, renderErrorLogsHtml, reportBug, shareBugLogFile
 } from './js/errtrack.js';
-import { ADMIN_EMAIL, getLang, setLang, tr } from './js/i18n.js';
+import { ADMIN_EMAIL, getLang, setLang, startEnglishLayer, tr } from './js/i18n.js';
 import {
   canDelete, canEdit, crewClashes, crossOutDue, crossOutPaid, crossOutTotal,
   hireDue, hirePaid, hiresOf, incomeDue, incomeGot, incomeTotal, isMine,
@@ -101,6 +101,7 @@ const ctx = {
 let evSig = '', pastShown = false, countNext = true, saving = false;
 
 /* ================= Language & Theme ================= */
+startEnglishLayer();
 function applyLangUI() {
   const l = getLang();
   document.querySelectorAll('#authLang button').forEach(b => b.classList.toggle('on', b.dataset.lang === l));
@@ -650,10 +651,10 @@ async function saveForm() {
       type: X ? '' : (programs[0] ? programs[0].name : ''),
       date, start: on('fFull') ? '' : g('fStart'), end: on('fFull') ? '' : g('fEnd'),
       venue: g('fVenue'), venueMap: g('fVenueMap'),
-      groom: X ? (old ? old.groom || '' : '') : g('fGroom'),
-      bride: X ? (old ? old.bride || '' : '') : g('fBride'),
-      brideSide: X ? false : on('fBrideSide'),
-      groomSide: X ? false : on('fGroomSide'),
+      groom: g('fGroom'),
+      bride: g('fBride'),
+      brideSide: on('fBrideSide'),
+      groomSide: on('fGroomSide'),
       client: X && !given ? (old && old.kind === 'received' ? old.client || '' : '') : client,
       clientPhone: X && !given ? (old && old.kind === 'received' ? old.clientPhone || '' : '') : clientPhone,
       kind,
@@ -1565,11 +1566,11 @@ document.addEventListener('click', async ev => {
   if (!t) return;
   const d = t.dataset;
 
-  if (d.lang) { setLang(d.lang); applyLangUI(); return; }
+  if (d.lang) { const ch = d.lang !== getLang(); setLang(d.lang); applyLangUI(); if (ch) { saveSettingsCloud(); setTimeout(() => location.reload(), 700); } return; }
   if (d.setlang) {
     const sw = t.closest('.lsw');
     if (sw) { sw.dataset.l = d.setlang; await new Promise(r => setTimeout(r, 420)); }
-    setLang(d.setlang); applyLangUI(); showSettings(ctx);
+    { const ch = d.setlang !== getLang(); setLang(d.setlang); applyLangUI(); if (ch) { saveSettingsCloud(); setTimeout(() => location.reload(), 700); return; } } showSettings(ctx);
     saveSettingsCloud();
     return;
   }
@@ -2718,6 +2719,7 @@ function applyProfileFields(p, u, liveUpdate = false) {
   if (targetLang && (targetLang === 'en' || targetLang === 'ur') && targetLang !== getLang()) {
     setLang(targetLang);
     applyLangUI();
+    setTimeout(() => location.reload(), 300);
   }
   let themeChanged = false;
   if (s.theme && s.theme !== ctx.themePref) { ctx.themePref = s.theme; lsSet('me_theme', s.theme); themeChanged = true; }

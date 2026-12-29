@@ -81,8 +81,11 @@ export const sheetOpen = () => !$('#sheet').classList.contains('hidden') && $('#
 /* ================= Autocomplete Engine ================= */
 export function showAutocomplete(inp, ctx) {
   const box = document.querySelector(`.ac-drop[data-ac="${inp.id}"]`);
+  /* Sirf isi field ki list khuli rahe; khali field par list nahi, type karte hi filter hoti hai */
+  document.querySelectorAll('.ac-drop[data-ac]').forEach(d => { if (d !== box) { d.classList.add('hidden'); d.innerHTML = ''; } });
   if (!box) return;
   const q = inp.value.trim().toLowerCase();
+  if (!q) { box.innerHTML = ''; box.classList.add('hidden'); return; }
   const qDigits = q.replace(/\D/g, '');
   const rolePref = box.dataset.role || '';
   const nid = box.dataset.nid || inp.id;
@@ -552,6 +555,8 @@ export function showForm(e, kind, ctx, presetDate = '') {
         ph: ''
       }, true)}
       ${fld('fTitle', 'Event title', e ? v('title') : '', '')}
+      <div class="two">${fld('fGroom', 'Dulha ka naam', v('groom'), 'placeholder="Dulha" autocomplete="off"')}${fld('fBride', 'Dulhan ka naam', v('bride'), 'placeholder="Dulhan" autocomplete="off"')}</div>
+      <div class="pcard" style="margin-top:8px"><div class="pl" style="margin-top:2px">Coverage Side</div><div class="pck">${ckb('id="fBrideSide"', 'Bride Side (Dulhan)', v('brideSide'))}${ckb('id="fGroomSide"', 'Groom Side (Dulha)', v('groomSide'))}</div></div>
       <div class="sub">Kya kya services hain?</div>
       <div class="pcard"><div class="pck">${SVC.map(([k, l]) => ckb(`id="x${l}"`, l, sv[k])).join('')}</div><div class="pl">Photographer</div><div class="pck">${GEN.map(([k, l]) => ckb(`id="x${l}"`, l, gn[k])).join('')}</div></div>`;
 
