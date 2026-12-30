@@ -284,7 +284,7 @@ test('notifs: monitor ko sirf type=monitor padhne ko milta hai, bhej nahi sakta'
 });
 
 // Naap (sirf maloomat, fail nahi hota): member/owner ek edit mein kitni keys tak chal jata hai
-test('capacity report: ek update mein max keys (informational)', async () => {
+test('capacity guard: member/owner ek update mein kam az kam itni keys badal sakein', async () => {
   await setRole(ADM, 'admin');
   const keys = [['title', 't'], ['notes', 'n'], ['venue', 'v'], ['client', 'c'], ['total', 1], ['advance', 2], ['groom', 'g'], ['bride', 'b'],
     ['crossFee', 3], ['clientTotal', 4], ['payments', [{ amt: 1 }]], ['hires', [{ name: 'H', phone: '1', fee: 1, advance: 0 }]], ['phase', 'hold']];
@@ -302,4 +302,8 @@ test('capacity report: ek update mein max keys (informational)', async () => {
   const m = await run(ADM), o = await run(USER);
   console.log('CAPACITY member(admin) max keys + 3 audit =', m, '| owner =', o, '| of', keys.length);
   await setRole(ADM, null);
+  // Guard: rules mein koi naya check ye hadd kam kare to CI yahin fail ho (1000-expression limit ka regression)
+  const MIN_MEMBER = 9, MIN_OWNER = 12;
+  if (m < MIN_MEMBER) throw new Error('member edit capacity ' + m + ' < ' + MIN_MEMBER + ': rule ne 1000-expression budget kha liya');
+  if (o < MIN_OWNER) throw new Error('owner edit capacity ' + o + ' < ' + MIN_OWNER + ': rule ne 1000-expression budget kha liya');
 });
