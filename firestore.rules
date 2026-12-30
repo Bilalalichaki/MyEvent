@@ -263,9 +263,9 @@ service cloud.firestore {
     }
 
     function isValidEventUpdate(reqData, resData, id) {
-      return reqData.diff(resData).addedKeys().hasOnly(eventAllowedKeys())
-          && reqData.diff(resData).changedKeys().hasOnly(eventAllowedKeys())
-          && isValidEventAffectedFields(reqData, reqData.diff(resData).affectedKeys(), id);
+      let aff = reqData.diff(resData).affectedKeys();
+      return aff.hasOnly(eventAllowedKeys())
+          && isValidEventAffectedFields(reqData, aff, id);
     }
 
     function isValidNotif(d, id) {

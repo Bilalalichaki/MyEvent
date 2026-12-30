@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
 import { doc, setDoc, updateDoc, getDoc, deleteDoc } from 'firebase/firestore';
 
+const step = (label, p) => Promise.resolve(p).catch(e => { e.message = '[' + label + '] ' + e.message; throw e; });
 globalThis.window = globalThis.window || {};
 globalThis.document = globalThis.document || { documentElement: { classList: { add() {} } }, querySelector() { return null; } };
 globalThis.localStorage = globalThis.localStorage || { getItem() { return null; }, setItem() {}, removeItem() {} };
@@ -93,7 +94,7 @@ test('team member can edit but cannot change sharing or delete event', async () 
   await assertSucceeds(setDoc(doc(a, 'events', ev.id), ev));
   const t = env.authenticatedContext('u3', { email: TEAM }).firestore();
   const ref = doc(t, 'events', ev.id);
-  await assertSucceeds(updateDoc(ref, { title: 'Team edit', phase: 'hold', updatedAt: new Date().toISOString(), lastBy: TEAM, lastByName: 'T' }));
+  await step('team edit', assertSucceeds(updateDoc(ref, { title: 'Team edit', phase: 'hold', updatedAt: new Date().toISOString(), lastBy: TEAM, lastByName: 'T' })));
   for (const patch of [
     { teamEmails: [USER, TEAM, OUTSIDER] },
     { members: [USER, TEAM, OUTSIDER] },
@@ -102,11 +103,11 @@ test('team member can edit but cannot change sharing or delete event', async () 
     { deletedAt: new Date().toISOString() },
     { deletedBy: TEAM }
   ]) {
-    await assertFails(updateDoc(ref, patch));
+    await step('team denied ' + Object.keys(patch)[0], assertFails(updateDoc(ref, patch)));
     // control: wahi patch owner ke liye valid hai, yani teammate ka fail hona sharing rule ki wajah se hai
     const own = full(USER);
-    await assertSucceeds(setDoc(doc(a, 'events', own.id), own));
-    await assertSucceeds(updateDoc(doc(a, 'events', own.id), patch));
+    await step('control create ' + Object.keys(patch)[0], assertSucceeds(setDoc(doc(a, 'events', own.id), own)));
+    await step('control owner ' + Object.keys(patch)[0], assertSucceeds(updateDoc(doc(a, 'events', own.id), patch)));
   }
   await assertFails(deleteDoc(ref));
 });
