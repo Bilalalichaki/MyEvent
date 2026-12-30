@@ -189,67 +189,130 @@ service cloud.firestore {
     }
 
     // Validate only keys touched on update so untouched legacy fields/types on old docs don't block partial patches
+    function validEventBasics(d, a, id) {
+      return !a.hasAny(['id', 'title', 'type', 'types', 'block', 'kind'])
+          || (
+            (!('id' in a) || (validOptStr(d, 'id', 120) && (d.get('id', id) == null || d.get('id', id) == '' || d.get('id', id) == id)))
+            && (!('title' in a) || validOptStr(d, 'title', 300))
+            && (!('type' in a) || validOptStr(d, 'type', 120))
+            && (!('types' in a) || validOptList(d, 'types', 30))
+            && (!('block' in a) || validOptBool(d, 'block'))
+            && (!('kind' in a) || ('kind' in d && d.kind in ['personal', 'received', 'given']))
+          );
+    }
+
+    function validEventSchedule(d, a) {
+      return !a.hasAny(['date', 'start', 'end', 'venue', 'venueMap', 'remind'])
+          || (
+            (!('date' in a) || validOptStr(d, 'date', 30))
+            && (!('start' in a) || validOptStr(d, 'start', 20))
+            && (!('end' in a) || validOptStr(d, 'end', 20))
+            && (!('venue' in a) || validOptStr(d, 'venue', 500))
+            && (!('venueMap' in a) || validOptStr(d, 'venueMap', 120))
+            && (!('remind' in a) || validOptBool(d, 'remind'))
+          );
+    }
+
+    function validEventClient(d, a) {
+      return !a.hasAny(['groom', 'bride', 'brideSide', 'groomSide', 'client', 'clientPhone', 'notes'])
+          || (
+            (!('groom' in a) || validOptStr(d, 'groom', 150))
+            && (!('bride' in a) || validOptStr(d, 'bride', 150))
+            && (!('brideSide' in a) || validOptBool(d, 'brideSide'))
+            && (!('groomSide' in a) || validOptBool(d, 'groomSide'))
+            && (!('client' in a) || validOptStr(d, 'client', 200))
+            && (!('clientPhone' in a) || validOptStr(d, 'clientPhone', 40))
+            && (!('notes' in a) || validOptStr(d, 'notes', 5000))
+          );
+    }
+
+    function validEventStudio(d, a) {
+      return !a.hasAny(['ownerEmail', 'ownerName', 'assigned', 'assignedPhone', 'fromName', 'fromContact', 'studio'])
+          || (
+            (!('ownerEmail' in a) || ('ownerEmail' in d && validStr(d.ownerEmail, 3, 150)))
+            && (!('ownerName' in a) || validOptStr(d, 'ownerName', 150))
+            && (!('assigned' in a) || validOptStr(d, 'assigned', 150))
+            && (!('assignedPhone' in a) || validOptStr(d, 'assignedPhone', 40))
+            && (!('fromName' in a) || validOptStr(d, 'fromName', 150))
+            && (!('fromContact' in a) || validOptStr(d, 'fromContact', 150))
+            && (!('studio' in a) || validOptStr(d, 'studio', 150))
+          );
+    }
+
+    function validEventSharingFields(d, a) {
+      return !a.hasAny(['inviteeEmail', 'watchers', 'deletedAt', 'deletedBy', 'teamEmails', 'members'])
+          || (
+            (!('inviteeEmail' in a) || validOptStr(d, 'inviteeEmail', 150))
+            && (!('watchers' in a) || validOptList(d, 'watchers', 30))
+            && (!('deletedAt' in a) || validOptStr(d, 'deletedAt', 60))
+            && (!('deletedBy' in a) || validOptStr(d, 'deletedBy', 150))
+            && (!('teamEmails' in a) || validOptList(d, 'teamEmails', 30))
+            && (!('members' in a) || ('members' in d && d.members is list && d.members.size() >= 1 && d.members.size() <= 50))
+          );
+    }
+
+    function validEventMoney(d, a) {
+      return !a.hasAny(['total', 'clientTotal', 'advance', 'crossFee', 'payments', 'paid', 'feePaid', 'paidBy'])
+          || (
+            (!('total' in a) || validOptNum(d, 'total'))
+            && (!('clientTotal' in a) || validOptNum(d, 'clientTotal'))
+            && (!('advance' in a) || validOptNum(d, 'advance'))
+            && (!('crossFee' in a) || validOptNum(d, 'crossFee'))
+            && (!('payments' in a) || validOptList(d, 'payments', 200))
+            && (!('paid' in a) || validOptBool(d, 'paid'))
+            && (!('feePaid' in a) || validOptBool(d, 'feePaid'))
+            && (!('paidBy' in a) || validOptMap(d, 'paidBy', 30))
+          );
+    }
+
+    function validEventProduction(d, a) {
+      return !a.hasAny(['checks', 'programs', 'services', 'gender', 'hires', 'hiredName', 'hiredPhone', 'hiredFee', 'hiredPaid'])
+          || (
+            (!('checks' in a) || validOptMap(d, 'checks', 30))
+            && (!('programs' in a) || validOptList(d, 'programs', 50))
+            && (!('services' in a) || validOptMap(d, 'services', 15))
+            && (!('gender' in a) || validOptMap(d, 'gender', 10))
+            && (!('hires' in a) || validOptList(d, 'hires', 50))
+            && (!('hiredName' in a) || validOptStr(d, 'hiredName', 150))
+            && (!('hiredPhone' in a) || validOptStr(d, 'hiredPhone', 40))
+            && (!('hiredFee' in a) || validOptNum(d, 'hiredFee'))
+            && (!('hiredPaid' in a) || validOptBool(d, 'hiredPaid'))
+          );
+    }
+
+    function validEventStatus(d, a) {
+      return !a.hasAny(['status', 'phase', 'holdUntil', 'cancelledAt', 'happened'])
+          || (
+            (!('status' in a) || (d.get('status', '') == null || d.get('status', '') in ['', 'pending', 'accepted', 'declined']))
+            && (!('phase' in a) || (d.get('phase', 'confirmed') == null || d.get('phase', 'confirmed') in ['confirmed', 'hold', 'cancelled']))
+            && (!('holdUntil' in a) || validOptStr(d, 'holdUntil', 30))
+            && (!('cancelledAt' in a) || validOptStr(d, 'cancelledAt', 60))
+            && (!('happened' in a) || validOptBool(d, 'happened'))
+          );
+    }
+
+    function validEventAudit(d, a) {
+      return !a.hasAny(['lastBy', 'lastByName', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
+          || (
+            (!('lastBy' in a) || validOptStr(d, 'lastBy', 150))
+            && (!('lastByName' in a) || validOptStr(d, 'lastByName', 150))
+            && (!('createdBy' in a) || validOptStr(d, 'createdBy', 150))
+            && (!('createdByName' in a) || validOptStr(d, 'createdByName', 150))
+            && (!('createdAt' in a) || validOptStr(d, 'createdAt', 60))
+            && (!('updatedAt' in a) || validOptStr(d, 'updatedAt', 60))
+          );
+    }
+
     function isValidEventAffectedFields(reqData, affected, id) {
-      return (!('id' in affected) || (validOptStr(reqData, 'id', 120) && (reqData.get('id', id) == null || reqData.get('id', id) == '' || reqData.get('id', id) == id)))
-          && (!('title' in affected) || validOptStr(reqData, 'title', 300))
-          && (!('type' in affected) || validOptStr(reqData, 'type', 120))
-          && (!('types' in affected) || validOptList(reqData, 'types', 30))
-          && (!('block' in affected) || validOptBool(reqData, 'block'))
-          && (!('date' in affected) || validOptStr(reqData, 'date', 30))
-          && (!('start' in affected) || validOptStr(reqData, 'start', 20))
-          && (!('end' in affected) || validOptStr(reqData, 'end', 20))
-          && (!('venue' in affected) || validOptStr(reqData, 'venue', 500))
-          && (!('venueMap' in affected) || validOptStr(reqData, 'venueMap', 120))
-          && (!('groom' in affected) || validOptStr(reqData, 'groom', 150))
-          && (!('bride' in affected) || validOptStr(reqData, 'bride', 150))
-          && (!('brideSide' in affected) || validOptBool(reqData, 'brideSide'))
-          && (!('groomSide' in affected) || validOptBool(reqData, 'groomSide'))
-          && (!('client' in affected) || validOptStr(reqData, 'client', 200))
-          && (!('clientPhone' in affected) || validOptStr(reqData, 'clientPhone', 40))
-          && (!('kind' in affected) || ('kind' in reqData && reqData.kind in ['personal', 'received', 'given']))
-          && (!('ownerEmail' in affected) || ('ownerEmail' in reqData && validStr(reqData.ownerEmail, 3, 150)))
-          && (!('ownerName' in affected) || validOptStr(reqData, 'ownerName', 150))
-          && (!('assigned' in affected) || validOptStr(reqData, 'assigned', 150))
-          && (!('assignedPhone' in affected) || validOptStr(reqData, 'assignedPhone', 40))
-          && (!('fromName' in affected) || validOptStr(reqData, 'fromName', 150))
-          && (!('fromContact' in affected) || validOptStr(reqData, 'fromContact', 150))
-          && (!('inviteeEmail' in affected) || validOptStr(reqData, 'inviteeEmail', 150))
-          && (!('status' in affected) || (reqData.get('status', '') == null || reqData.get('status', '') in ['', 'pending', 'accepted', 'declined']))
-          && (!('notes' in affected) || validOptStr(reqData, 'notes', 5000))
-          && (!('checks' in affected) || validOptMap(reqData, 'checks', 30))
-          && (!('remind' in affected) || validOptBool(reqData, 'remind'))
-          && (!('total' in affected) || validOptNum(reqData, 'total'))
-          && (!('clientTotal' in affected) || validOptNum(reqData, 'clientTotal'))
-          && (!('advance' in affected) || validOptNum(reqData, 'advance'))
-          && (!('crossFee' in affected) || validOptNum(reqData, 'crossFee'))
-          && (!('payments' in affected) || validOptList(reqData, 'payments', 200))
-          && (!('programs' in affected) || validOptList(reqData, 'programs', 50))
-          && (!('services' in affected) || validOptMap(reqData, 'services', 15))
-          && (!('gender' in affected) || validOptMap(reqData, 'gender', 10))
-          && (!('hires' in affected) || validOptList(reqData, 'hires', 50))
-          && (!('hiredName' in affected) || validOptStr(reqData, 'hiredName', 150))
-          && (!('hiredPhone' in affected) || validOptStr(reqData, 'hiredPhone', 40))
-          && (!('hiredFee' in affected) || validOptNum(reqData, 'hiredFee'))
-          && (!('hiredPaid' in affected) || validOptBool(reqData, 'hiredPaid'))
-          && (!('phase' in affected) || (reqData.get('phase', 'confirmed') == null || reqData.get('phase', 'confirmed') in ['confirmed', 'hold', 'cancelled']))
-          && (!('holdUntil' in affected) || validOptStr(reqData, 'holdUntil', 30))
-          && (!('watchers' in affected) || validOptList(reqData, 'watchers', 30))
-          && (!('studio' in affected) || validOptStr(reqData, 'studio', 150))
-          && (!('paid' in affected) || validOptBool(reqData, 'paid'))
-          && (!('feePaid' in affected) || validOptBool(reqData, 'feePaid'))
-          && (!('paidBy' in affected) || validOptMap(reqData, 'paidBy', 30))
-          && (!('cancelledAt' in affected) || validOptStr(reqData, 'cancelledAt', 60))
-          && (!('happened' in affected) || validOptBool(reqData, 'happened'))
-          && (!('deletedAt' in affected) || validOptStr(reqData, 'deletedAt', 60))
-          && (!('deletedBy' in affected) || validOptStr(reqData, 'deletedBy', 150))
-          && (!('lastBy' in affected) || validOptStr(reqData, 'lastBy', 150))
-          && (!('lastByName' in affected) || validOptStr(reqData, 'lastByName', 150))
-          && (!('createdBy' in affected) || validOptStr(reqData, 'createdBy', 150))
-          && (!('createdByName' in affected) || validOptStr(reqData, 'createdByName', 150))
-          && (!('createdAt' in affected) || validOptStr(reqData, 'createdAt', 60))
-          && (!('updatedAt' in affected) || validOptStr(reqData, 'updatedAt', 60))
-          && (!('teamEmails' in affected) || validOptList(reqData, 'teamEmails', 30))
-          && (!('members' in affected) || ('members' in reqData && reqData.members is list && reqData.members.size() >= 1 && reqData.members.size() <= 50));
+      return validEventBasics(reqData, affected, id)
+          && validEventSchedule(reqData, affected)
+          && validEventClient(reqData, affected)
+          && validEventStudio(reqData, affected)
+          && validEventSharingFields(reqData, affected)
+          && validEventMoney(reqData, affected)
+          && validEventProduction(reqData, affected)
+          && validEventStatus(reqData, affected)
+          && validEventAudit(reqData, affected);
     }
 
     // Sharing/trash fields sirf owner badal sakta hai. Seedhe barabari check (diff() se kam expressions: 1000 ki limit)
