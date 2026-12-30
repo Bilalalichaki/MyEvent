@@ -474,12 +474,6 @@ export function rQuote(ctx) {
   const cfg = getQuoteCfg(ctx.me);
   const all = loadQuotes(ctx.me);
   const f = ctx.qFilter || 'all';
-  const q = String(ctx.qs.quote || '').trim().toLowerCase();
-  const filtered = all.filter(it => {
-    if (f !== 'all' && it.category !== f) return false;
-    if (!q) return true;
-    return [it.quoteNo, it.clientName, it.clientPhone, it.eventTitle, it.venue].join(' ').toLowerCase().includes(q);
-  });
 
   return `<div class="qt-top">
       <button class="btn qt-new" data-qact="new">${ic('add', 's')}<span>New Quotation</span></button>
@@ -501,7 +495,19 @@ export function rQuote(ctx) {
       <button type="button" data-qflt="commercial" class="${f === 'commercial' ? 'on' : ''}">Commercial</button>
     </div>
     <div class="search">${ic('search')}<input id="qQuoteIn" type="search" placeholder="Search client, quote #, venue..." value="${esc(ctx.qs.quote || '')}"></div>
-    <div id="quoteList">
+    <div id="quoteList">${rQuoteList(ctx, cfg, all)}</div>`;
+}
+
+export function rQuoteList(ctx, cfg = getQuoteCfg(ctx.me), all = loadQuotes(ctx.me)) {
+  const f = ctx.qFilter || 'all';
+  const q = String(ctx.qs.quote || '').trim().toLowerCase();
+  const filtered = all.filter(it => {
+    if (f !== 'all' && it.category !== f) return false;
+    if (!q) return true;
+    return [it.quoteNo, it.clientName, it.clientPhone, it.eventTitle, it.venue].join(' ').toLowerCase().includes(q);
+  });
+
+  return `
       ${filtered.length ? filtered.map(it => {
         const tot = calcQuoteTotals(it, cfg);
         const gearTxt = (it.gear || []).map(g => `${g.qty}x ${g.type === 'photo' ? 'Photo' : g.type === 'video' ? 'Video' : g.type === 'drone' ? 'Drone' : g.type}`).join(' · ') || 'Custom Package';
@@ -536,7 +542,7 @@ export function rQuote(ctx) {
         <div class="muted" style="margin-bottom:14px">Create client-ready English wedding &amp; commercial quotations with detailed scope of work, studio logo, and single package pricing.</div>
         <button class="btn" style="max-width:240px;margin:0 auto" data-qact="new">+ Create Quotation</button>
       </div>`}
-    </div>`;
+    `;
 }
 
 /* ================= Quotation Builder Sheet (English) ================= */

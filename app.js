@@ -33,7 +33,7 @@ import { callEvent, sendMsgFlow } from './js/msg.js';
 import { buildReportPdf } from './js/report.js';
 import {
   DEFAULT_PRICES, QBUF, buildQuotePdf, buildQuoteWhatsappText, deleteQuote,
-  getQuoteCfg, loadQuotes, nextQuoteNo, openAddGearModal, rQuote, readCompressedImage,
+  getQuoteCfg, loadQuotes, nextQuoteNo, openAddGearModal, rQuote, rQuoteList, readCompressedImage,
   redrawQuoteGearAndCust, refreshQuoteBuilderTotals, saveQuoteCfg, setQBuf,
   showQuoteForm, showQuotePreview, showQuoteSettings, upsertQuote
 } from './js/quote.js';
@@ -467,15 +467,41 @@ function rollbackEv(prev) {
   schedRender();
 }
 
+const eventOwnerFields = ['ownerEmail', 'ownerName', 'studio', 'inviteeEmail', 'watchers', 'teamEmails', 'members', 'deletedAt', 'deletedBy'];
+
+function keepEventOwnerFields(ev, old) {
+  if (old && !isMine(old, ctx.me)) {
+    for (const key of eventOwnerFields) {
+      if (Object.prototype.hasOwnProperty.call(old, key)) ev[key] = old[key];
+      else delete ev[key];
+    }
+    ev.status = old.status;
+  }
+}
+
+async function writeExistingEvent(old, patch) {
+  const data = { ...patch };
+  delete data.id;
+  const owner = isMine(old, ctx.me);
+  if (!owner) for (const key of eventOwnerFields) delete data[key];
+  if (ctx.store.patchEvent) return ctx.store.patchEvent(old.id, data);
+  if (!owner) throw new Error('Team edits need partial updates');
+  return ctx.store.save({ ...old, ...data });
+}
+
+function writeEventForm(old, ev) {
+  if (!old) return ctx.store.save(ev);
+  const patch = { ...ev };
+  delete patch.createdAt;
+  if (!isMine(old, ctx.me)) delete patch.status;
+  return writeExistingEvent(old, patch);
+}
+
 function saveEvPatch(ev, patch, prev, failTag = 'event.patch') {
   /* owner/team ke patch mein bhi "kis ne badla" likho (partner ko sahi alert jaye). Invitee/watcher ke liye rules ye keys allow nahi karte. */
   { const me0 = ctx.me ? ctx.me.email : '';
     if (me0 && (ev.ownerEmail === me0 || (ev.teamEmails || []).includes(me0)) && patch && patch.lastBy === undefined) patch = { ...patch, lastBy: me0, lastByName: ctx.me.name || '' }; }
-  const exec = (ctx.store && ctx.store.patchEvent)
-    ? Promise.resolve(ctx.store.patchEvent(ev.id, patch)).catch(er => {
-        throw er;
-      })
-    : Promise.resolve(ctx.store.save(norm(ev)));
+  const exec = writeExistingEvent(prev?.was || ev, patch);
   return exec.catch(er => {
     rollbackEv(prev);
     const mm = ctx.me ? ctx.me.email : '';
@@ -516,13 +542,22 @@ function waMenu(num, nm) {
 
 async function saveBlock() {
   if (saving) return;
+  const email = ctx.me?.email, store = ctx.store, editingId = ctx.editing?.id;
+  if (!email || !store) return;
   saving = true;
   try {
     const date = (($('#bDate') || {}).value || '').trim(), note = (($('#bNote') || {}).value || '').trim();
     if (!date) return toast('Tareekh chunein');
-    const old = ctx.editing && ctx.editing.block ? ctx.editing : null;
+    const blockId = ctx.editing?.block ? editingId : null;
+    let old = blockId ? ctx.events.find(e => e.id === blockId && e.block) : null;
+    if (blockId && (!old || !canEdit(old, ctx.me, ctx.team))) return toast('Is event ko edit karne ki ijazat nahi');
     const clash = ctx.events.filter(o => (!old || o.id !== old.id) && o.date === date && live(o) && phaseOf(o) !== 'cancelled' && o.kind !== 'given' && !o.block);
     if (clash.length && !(await ask(`Is tareekh par pehle se event hai:<br>${clash.map(c => '&bull; ' + esc(titleOf(c))).join('<br>')}<br><br>Phir bhi date band karun?`, 'Band karo', 'Wapas'))) return;
+    if (ctx.me?.email !== email || ctx.store !== store || ctx.editing?.id !== editingId) return;
+    if (blockId) {
+      old = ctx.events.find(e => e.id === blockId && e.block);
+      if (!old || !canEdit(old, ctx.me, ctx.team)) return toast('Is event ko edit karne ki ijazat nahi');
+    }
     const ev = norm({
       id: old ? old.id : 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
       title: note ? 'Date band: ' + note : 'Date band', type: '', block: true,
@@ -533,14 +568,15 @@ async function saveBlock() {
       deletedAt: '', deletedBy: '', lastBy: ctx.me.email, lastByName: ctx.me.name,
       createdAt: old ? old.createdAt : new Date().toISOString(), updatedAt: new Date().toISOString()
     });
-    ev.teamEmails = teamEmailsFor(ev, old); ev.members = membersFor(ev, old);
+    if (old && !isMine(old, ctx.me)) keepEventOwnerFields(ev, old);
+    else { ev.teamEmails = teamEmailsFor(ev, old); ev.members = membersFor(ev, old); }
     const prev = commitEv(ev, !old);
     haptic('light');
     closeSheet(ctx);
     schedRender();
     toast('Date band ho gayi');
     queueAutoBackup(ctx);
-    Promise.resolve(ctx.store.save(ev)).catch(er => {
+    Promise.resolve(writeEventForm(old, ev)).catch(er => {
       rollbackEv(prev);
       toast('Cloud sync masla: ' + (er && er.message ? er.message : er));
     });
@@ -575,12 +611,15 @@ function remapHirePays(list, map) {
 
 async function saveForm() {
   if (saving) return;
-  if (ctx.editing && !canEdit(ctx.editing, ctx.me, ctx.team)) { toast('Is event ko edit karne ki ijazat nahi'); return; }
+  const email = ctx.me?.email, store = ctx.store, editId = ctx.editing?.id;
+  if (!email || !store) return;
+  let old = editId ? ctx.events.find(e => e.id === editId) : null;
+  if (editId && (!old || !canEdit(old, ctx.me, ctx.team))) return toast('Is event ko edit karne ki ijazat nahi');
   saving = true;
   try {
     const g = id => (($('#' + id) || {}).value || '').trim();
     const on = id => !!($('#' + id) && $('#' + id).checked);
-    const kind = ctx.formKind, old = ctx.editing, X = kind !== 'personal', given = kind === 'given';
+    const kind = ctx.formKind, X = kind !== 'personal', given = kind === 'given';
 
     readProgs(); readHires();
     const hold = on('fHold'), date = g('fDate');
@@ -617,7 +656,7 @@ async function saveForm() {
     const paidTick = on('fPaid') && canPayOnSave;
 
     let inviteeEmail = old ? old.inviteeEmail || '' : '';
-    if (given) {
+    if (given && (!old || isMine(old, ctx.me))) {
       const rawInv = g('fCEmail').toLowerCase().replace(/^@/, '');
       const whoEmail = ($('#who_hC')?.dataset?.email || '').trim().toLowerCase();
       if (rawInv && rawInv.includes('@')) {
@@ -637,6 +676,7 @@ async function saveForm() {
       }
     }
 
+    if (ctx.me?.email !== email || ctx.store !== store || ctx.editing?.id !== editId) return;
     const kindChanged = !!(old && old.kind !== kind);
     const title = X
       ? ((kindChanged && / k[oi] crossing$/.test(g('fTitle')) ? '' : g('fTitle')) || (cname ? cname + (given ? ' ko crossing' : ' ki crossing') : 'Crossing'))
@@ -695,8 +735,11 @@ async function saveForm() {
       updatedAt: new Date().toISOString()
     });
 
-    ev.teamEmails = teamEmailsFor(ev, old);
-    ev.members = membersFor(ev, old);
+    if (old && !isMine(old, ctx.me)) keepEventOwnerFields(ev, old);
+    else {
+      ev.teamEmails = teamEmailsFor(ev, old);
+      ev.members = membersFor(ev, old);
+    }
 
     if (kind !== 'given' && ev.date && phaseOf(ev) !== 'cancelled' && !hires.length) {
       const clash = ctx.events.filter(o => o.id !== ev.id && o.date === ev.date && live(o) && phaseOf(o) !== 'cancelled' && o.kind !== 'given' && !hiresOf(o).length && overlap(o, ev));
@@ -704,6 +747,14 @@ async function saveForm() {
         const l = clash.map(c => `&bull; ${esc(c.block ? 'Date band' + (c.notes ? ' (' + c.notes + ')' : '') : titleOf(c))}${phaseOf(c) === 'hold' ? ' [HOLD]' : ''} (${c.start ? t12(c.start) + (c.end ? ' – ' + t12(c.end) : '') : 'Poora din'})`).join('<br>');
         if (!(await ask(`${ev.start ? 'Is waqt' : 'Is din'} aap ka pehle se event / hold hai:<br>${l}<br><br>Kya phir bhi save karein? (Baad mein Crew hire add kar sakte hain)`, 'Phir Bhi Save Karo', 'Wapas'))) return;
       }
+    }
+
+    if (ctx.me?.email !== email || ctx.store !== store || ctx.editing?.id !== editId) return;
+    if (editId) {
+      const current = ctx.events.find(e => e.id === editId);
+      if (!current || current.ownerEmail !== old.ownerEmail || !canEdit(current, ctx.me, ctx.team)) return toast('Is event ko edit karne ki ijazat nahi');
+      old = current;
+      keepEventOwnerFields(ev, old);
     }
 
     /* Optimistic instant save: UI turant update aur sheet band, background mein Firestore sync + Auto-Backup */
@@ -716,9 +767,10 @@ async function saveForm() {
     queueSync(() => ctx);
     queueCal(() => ctx);
 
-    Promise.resolve(ctx.store.save(ev))
-      .then(() => { afterSave(old, ev); autoSaveContactsFromEvent(ev); })
+    Promise.resolve(writeEventForm(old, ev))
+      .then(() => { if (ctx.me?.email === email && ctx.store === store) { afterSave(old, ev); autoSaveContactsFromEvent(ev); } })
       .catch(er => {
+        if (ctx.me?.email !== email || ctx.store !== store) return;
         rollbackEv(prev);
         const mm = ctx.me ? ctx.me.email : '';
         reportBug('event.saveForm', er, ctx, `op=${old ? 'update' : 'create'} id=${ev.id} kind=${ev.kind} owner=${ev.ownerEmail === mm ? 'me' : 'other'} invitee=${ev.inviteeEmail ? 'yes' : 'none'} members=${ev.members.length} team=${ev.teamEmails.length} hires=${ev.hires.length} progs=${ev.programs.length} titleLen=${(ev.title || '').length} venueLen=${(ev.venue || '').length} mapLen=${(ev.venueMap || '').length} notesLen=${(ev.notes || '').length} meIn=${ev.members.includes(mm)}`);
@@ -739,9 +791,11 @@ async function ensureSharedContact(name, phone, role) {
   const wantTeam = teamEmailsFor({ ownerEmail: ctx.me.email });
   if (existing) {
     const needPhone = phone && !existing.phone;
-    const needTeam = wantTeam.some(m => !(existing.teamEmails || []).includes(m));
+    const ownsContact = existing.owner === ctx.me.email;
+    const needTeam = ownsContact && wantTeam.some(m => !(existing.teamEmails || []).includes(m));
     if (!needPhone && !needTeam) return;
-    const upd = { ...existing, phone: existing.phone || phone, teamEmails: [...new Set([...(existing.teamEmails || []), ...wantTeam])] };
+    const upd = { ...existing, phone: existing.phone || phone };
+    if (needTeam) upd.teamEmails = [...new Set([...(existing.teamEmails || []), ...wantTeam])];
     ctx.studios = ctx.studios.map(s => s.id === upd.id ? upd : s);
     try { await ctx.store.saveStudio(upd); } catch { /* ignore */ }
     return;
@@ -1031,19 +1085,21 @@ async function setPay(id, role, on, idx) {
 }
 
 async function softDelete(e) {
+  if (!e || !isMine(e, ctx.me)) return toast('Sirf event owner isay hata sakta hai');
+  const email = ctx.me.email, store = ctx.store;
   const now = new Date().toISOString();
   const ev = { ...e, deletedAt: now, deletedBy: ctx.me.email, updatedAt: now };
   const prev = commitEv(ev);
   closeSheet(ctx);
   schedRender();
-  toast('Dustbin mein chala gaya (30 din tak wapas aa sakta hai)', { undo: () => restoreEv(e.id, true), ms: 5200 });
+  toast('Dustbin mein chala gaya (30 din tak wapas aa sakta hai)', { undo: () => { if (ctx.me?.email === email && ctx.store === store) restoreEv(e.id, true); }, ms: 5200 });
   queueAutoBackup(ctx);
   saveEvPatch(ev, { deletedAt: now, deletedBy: ctx.me.email, updatedAt: now }, prev, 'event.softDelete')
     .then(ok => { if (ok !== false) notify(ev, 'deleted', others(ev)); });
 }
 
 async function restoreEv(id, fromUndo = false) {
-  const e = ctx.trash.find(x => x.id === id); if (!e) return;
+  const e = ctx.trash.find(x => x.id === id); if (!e || !isMine(e, ctx.me)) return;
   const now = new Date().toISOString();
   const ev = { ...e, deletedAt: '', deletedBy: '', updatedAt: now, teamEmails: teamEmailsFor(e), members: membersFor(e) };
   const prev = commitEv(ev);
@@ -1056,14 +1112,20 @@ async function restoreEv(id, fromUndo = false) {
 }
 
 async function purgeEv(id) {
+  const target = () => ctx.trash.find(e => e.id === id);
+  if (!target() || !isMine(target(), ctx.me)) return toast('Sirf event owner isay hata sakta hai');
+  const email = ctx.me.email, store = ctx.store;
   if (!(await ask('Ye event hamesha ke liye delete kar dun? Wapas nahi aaye ga.', 'Hamesha Hatao', 'Nahi'))) return;
-  const prev = { allEv: ctx.allEv, events: ctx.events, trash: ctx.trash, sig: evSig };
+  const e = target();
+  if (ctx.me?.email !== email || ctx.store !== store || !e || !isMine(e, ctx.me)) return;
+  try { await store.remove(id); }
+  catch { if (ctx.me?.email === email && ctx.store === store) toast('Nahi hua'); return; }
+  if (ctx.me?.email !== email || ctx.store !== store) return;
   ctx.allEv = ctx.allEv.filter(x => x.id !== id);
   ctx.events = ctx.events.filter(x => x.id !== id);
   ctx.trash = ctx.trash.filter(x => x.id !== id);
   if (ctx.me) lsSet('me_ev_' + ctx.me.email, JSON.stringify(ctx.allEv));
   showTrash(ctx);
-  Promise.resolve(ctx.store.remove(id)).catch(er => { rollbackEv(prev); toast('Nahi hua: ' + (er.message || er)); });
 }
 
 async function answerHappened(id, yes) {
@@ -1118,48 +1180,47 @@ function saveTeam() {
 }
 
 async function syncMembers() {
-  const L = ctx.events.filter(e => isStudioPartner(e, ctx.me, ctx.team) && (!e.date || e.date >= today()));
+  const email = ctx.me?.email, store = ctx.store;
+  if (!email || !store) return;
+  const L = ctx.events.filter(e => isMine(e, ctx.me) && (!e.date || e.date >= today()));
   for (const e of L) {
+    if (ctx.me?.email !== email || ctx.store !== store) return;
     const wantM = membersFor(e), wantT = teamEmailsFor(e);
     if (wantM.length === (e.members || []).length && wantM.every(m => (e.members || []).includes(m))
       && wantT.length === (e.teamEmails || []).length && wantT.every(m => (e.teamEmails || []).includes(m))) continue;
-    const ev = { ...e, teamEmails: wantT, members: wantM, updatedAt: new Date().toISOString() };
-    try { await ctx.store.save(ev); } catch { /* ignore */ }
+    const patch = { teamEmails: wantT, members: wantM, updatedAt: new Date().toISOString() };
+    try { await writeExistingEvent(e, patch); } catch { /* ignore */ }
   }
+  if (ctx.me?.email !== email || ctx.store !== store) return;
   /* Sync saved contacts/studios across all team members too */
-  const wantTeam = teamEmailsFor({ ownerEmail: ctx.me.email });
+  const wantTeam = teamEmailsFor({ ownerEmail: email });
   for (const s of ctx.studios) {
-    if (s.owner !== ctx.me.email) continue;
+    if (ctx.me?.email !== email || ctx.store !== store) return;
+    if (s.owner !== email) continue;
     const cur = s.teamEmails || [];
     if (wantTeam.length === cur.length && wantTeam.every(m => cur.includes(m))) continue;
-    try { await ctx.store.saveStudio({ ...s, teamEmails: wantTeam }); } catch { /* ignore */ }
+    try { await store.saveStudio({ ...s, teamEmails: wantTeam }); } catch { /* ignore */ }
   }
   /* Backfill studio/client/hire contacts from events into shared studios */
   for (const e of ctx.events) {
+    if (ctx.me?.email !== email || ctx.store !== store) return;
     if (isStudioPartner(e, ctx.me, ctx.team)) await autoSaveContactsFromEvent(e);
   }
 }
 
-/* ===== Member login details (owner only) ===== */
-const credKey = () => 'me_mcred_' + (ctx.me ? ctx.me.email : '');
-const credLocal = () => jget(credKey(), {});
-function credSave(email, username, pass) {
-  const m = credLocal(); m[email] = { u: username, p: pass }; lsSet(credKey(), JSON.stringify(m));
-  try { Promise.resolve(ctx.store.saveCred && ctx.store.saveCred(email, { owner: ctx.me.email, u: username, p: pass })).catch(() => {}); } catch { /* ignore */ }
+/* ===== Member usernames and legacy credential cleanup ===== */
+function clearLegacyMemberCredentials(email) {
+  if (email) lsDel('me_mcred_' + email);
 }
-async function credGet(email) {
-  const l = credLocal()[email]; if (l) return l;
-  try { const r = ctx.store.getCred && await ctx.store.getCred(email); if (r) { const m = credLocal(); m[email] = { u: r.u, p: r.p }; lsSet(credKey(), JSON.stringify(m)); return m[email]; } } catch { /* ignore */ }
-  return null;
+function memberPasswordNotice() {
+  return ctx.store?.mode === 'online'
+    ? 'Password app mein dobara dikhane ke liye save nahi kiya gaya; member ko account banate waqt set kiya gaya password chahiye.'
+    : 'Password yahan nahi dikhaya jata; member ko account banate waqt set kiya gaya password chahiye.';
 }
-async function showCred(email) {
+function showMemberUsername(email) {
+  if (!ctx.me || !isOwner(ctx.me)) return;
   const t = ctx.team.find(x => x.email === email); if (!t) return;
-  const c = await credGet(email);
-  const u = t.username || (c && c.u) || '';
-  if (!c) { ask(`<b>${esc(t.name)}</b><br>Username: <b>${esc(u || '—')}</b><br>Password: <b>save nahi hai</b>`, 'Theek hai', 'Band karo'); return; }
-  const msg = `MyEvent login\nUsername: ${c.u}\nPassword: ${c.p}`;
-  const go = await ask(`<b>${esc(t.name)}</b><br>Username: <b>${esc(c.u)}</b><br>Password: <b>${esc(c.p)}</b>`, 'WhatsApp par bhejo', 'Band karo');
-  if (go) waGo('', msg);
+  return ask(`<b>${esc(t.name)}</b><br>Username: <b>${esc(t.username || '—')}</b><br>Password yahan nahi dikhaya jata. Login mein madad ke liye studio owner se rabta karein.`, 'Theek hai', 'Band karo');
 }
 function askName(title, val) {
   return new Promise(res => {
@@ -1185,7 +1246,9 @@ async function renameTeam(email) {
 }
 
 async function makeMember() {
-  const name = ($('#mbName')?.value || '').trim(), user = cleanUser($('#mbUser')?.value || ''), pass = ($('#mbPass')?.value || '');
+  if (!ctx.me || !isOwner(ctx.me)) return toast('Sirf studio owner member account bana sakta hai');
+  const passInput = $('#mbPass');
+  const name = ($('#mbName')?.value || '').trim(), user = cleanUser($('#mbUser')?.value || ''), pass = (passInput?.value || '');
   if (!name) return toast('Partner / member ka naam likhein');
   if (!user) return toast('Username 3-20 harf ka ho: a-z, 0-9, . ya _');
   if (pass.length < 8 || pwScore(pass).n < 2) return toast('Password kamzor hai: 8+ harf, harf aur number mila kar likhein');
@@ -1197,12 +1260,12 @@ async function makeMember() {
       name, username: user, pass, studio: ctx.me.studio,
       admin: { email: ctx.me.email, name: ctx.me.name, username: lsGet('me_username', '') }
     });
+    if (passInput) passInput.value = '';
     rmMark(m.email, false); ctx.team = [...ctx.team, { email: m.email, name: m.name, username: m.username }];
-    credSave(m.email, user, pass);
     saveTeam();
     await sendNotif([m.email], 'team_add', `${ctx.me.name} ne aap ko ${ctx.me.studio} ki team mein add kiya.`, null);
     syncMembers(); showTeam(ctx); render();
-    ask(`<b>${esc(name)} ka account ban gaya!</b><br>Username: <b>${esc(user)}</b><br>Password: <b>${esc(pass)}</b>`, 'Theek hai', 'Band karo');
+    ask(`<b>${esc(name)} ka account ban gaya!</b><br>Username: <b>${esc(m.username)}</b><br>${esc(memberPasswordNotice())}`, 'Theek hai', 'Band karo');
   } catch (er) {
     if (b) { b.disabled = false; b.textContent = 'Member Account Banao'; }
     toast((er && er.message) || 'Account nahi ban saka');
@@ -1223,27 +1286,29 @@ async function addTeam() {
 }
 
 async function rmTeam(email) {
+  const actor = ctx.me?.email, store = ctx.store;
+  if (!actor || !store) return;
   const t = ctx.team.find(x => x.email === email); if (!t) return;
   if (!(await ask(`${esc(t.name)} ko team se hata dun?`, 'Hatao', 'Nahi'))) return;
+  if (ctx.me?.email !== actor || ctx.store !== store || !ctx.team.some(t => t.email === email)) return;
   ctx.team = ctx.team.filter(x => x.email !== email); rmMark(email, true); saveTeam();
   sendNotif([email], 'team_rm', `${ctx.me.name} ne aap ko studio team se hata diya.`, null);
   /* Remove teammate access from studio events & contacts */
   const now = new Date().toISOString();
   const evUpdates = [];
   ctx.allEv = ctx.allEv.map(e => {
-    if (!isStudioPartner(e, ctx.me, ctx.team) && e.ownerEmail !== ctx.me.email) return e;
+    if (!isMine(e, ctx.me)) return e;
     const hadT = (e.teamEmails || []).includes(email);
     const keepInMembers = email === e.ownerEmail || email === e.inviteeEmail || (e.watchers || []).includes(email);
     const hadM = !keepInMembers && (e.members || []).includes(email);
     if (!hadT && !hadM) return e;
-    const upd = {
-      ...e,
+    const patch = {
       teamEmails: (e.teamEmails || []).filter(m => m !== email),
       members: keepInMembers ? e.members : (e.members || []).filter(m => m !== email),
       updatedAt: now
     };
-    evUpdates.push(upd);
-    return upd;
+    evUpdates.push({ old: e, patch });
+    return { ...e, ...patch };
   });
   ctx.events = ctx.allEv.filter(e => !e.deletedAt);
   ctx.trash = ctx.allEv.filter(e => e.deletedAt);
@@ -1253,7 +1318,7 @@ async function rmTeam(email) {
     Promise.resolve(ctx.store.saveStudio(upd)).catch(() => {});
     return upd;
   });
-  evUpdates.forEach(u => Promise.resolve(ctx.store.save(u)).catch(() => {}));
+  evUpdates.forEach(({ old, patch }) => writeExistingEvent(old, patch).catch(() => {}));
   showTeam(ctx); schedRender();
 }
 
@@ -1351,40 +1416,49 @@ async function handleApproval(status, email) {
 
 /* Khata ka naam/number badla to purane events bhi naye naam par: naya alag khata nahi banta */
 async function renameParty(old, nw) {
-  const ok = khKey(old.name), me = ctx.me;
+  const ok = khKey(old.name), me = ctx.me, store = ctx.store;
+  if (!me || !store) return 0;
   const same = n => khKey(n) === ok;
   const changed = [];
   const upd = ctx.allEv.map(e => {
-    if (!isStudioPartner(e, me, ctx.team)) return e;
-    let c = false; const n = { ...e };
-    if (same(e.fromName)) { n.fromName = nw.name; n.fromContact = nw.phone; c = true; }
-    if (same(e.assigned)) { n.assigned = nw.name; n.assignedPhone = nw.phone; c = true; }
-    if (same(e.client)) { n.client = nw.name; n.clientPhone = nw.phone; c = true; }
-    if (hiresOf(e).some(h => same(h.name))) { n.hires = hiresOf(e).map(h => same(h.name) ? { ...h, name: nw.name, phone: nw.phone } : h); c = true; }
-    if (!c) return e;
-    if (e.title && same(e.client) && khKey(e.title) === ok) n.title = nw.name;
-    n.updatedAt = new Date().toISOString(); n.lastBy = me.email; n.lastByName = me.name;
-    changed.push(n); return n;
+    if (!canEdit(e, me, ctx.team)) return e;
+    const patch = {};
+    if (same(e.fromName)) { patch.fromName = nw.name; patch.fromContact = nw.phone; }
+    if (same(e.assigned)) { patch.assigned = nw.name; patch.assignedPhone = nw.phone; }
+    if (same(e.client)) { patch.client = nw.name; patch.clientPhone = nw.phone; }
+    if (hiresOf(e).some(h => same(h.name))) { patch.hires = hiresOf(e).map(h => same(h.name) ? { ...h, name: nw.name, phone: nw.phone } : h); }
+    if (!Object.keys(patch).length) return e;
+    if (e.title && same(e.client) && khKey(e.title) === ok) patch.title = nw.name;
+    patch.updatedAt = new Date().toISOString(); patch.lastBy = me.email; patch.lastByName = me.name;
+    const next = { ...e, ...patch };
+    changed.push({ old: e, patch, next }); return next;
   });
   if (!changed.length) return 0;
-  const ids = new Map(changed.map(e => [e.id, e]));
+  const ids = new Map(changed.map(({ next }) => [next.id, next]));
   ctx.allEv = upd;
   ctx.events = ctx.events.map(e => ids.get(e.id) || e);
   render();
-  for (const e of changed) { try { await ctx.store.save(e); } catch { /* ignore */ } }
+  for (const { old, patch } of changed) {
+    if (ctx.me?.email !== me.email || ctx.store !== store) break;
+    try { await writeExistingEvent(old, patch); } catch { /* ignore */ }
+  }
   return changed.length;
 }
 
 async function saveStudio(id) {
+  const email = ctx.me?.email, store = ctx.store;
+  if (!email || !store) return;
   clearFieldErrs();
   const name = ($('#stName')?.value || '').trim(); if (!name) return fieldErr('stName', 'Party / Studio ka naam likhein');
   const role = ($('#stRole')?.value || 'from').trim();
   const old = id ? ctx.studios.find(y => y.id === id) : null;
+  if (id && !old) return toast('Ye contact ab maujood nahi');
   if (!old && ctx.studios.some(y => khKey(y.name) === khKey(name))) return fieldErr('stName', 'Is naam ka khata pehle se hai');
   const x = {
+    ...(old || {}),
     id: old ? old.id : 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
-    owner: old ? old.owner : ctx.me.email,
-    teamEmails: teamEmailsFor({ ownerEmail: ctx.me.email }),
+    owner: old ? old.owner : email,
+    ...(!old || old.owner === email ? { teamEmails: teamEmailsFor({ ownerEmail: email }) } : {}),
     name,
     role,
     phone: ($('#stPhone')?.value || '').trim(),
@@ -1392,15 +1466,35 @@ async function saveStudio(id) {
   };
   const prevStudios = ctx.studios;
   ctx.studios = [...ctx.studios.filter(y => y.id !== x.id), x];
+  try { await store.saveStudio(x); }
+  catch {
+    if (ctx.me?.email !== email || ctx.store !== store) return;
+    if (ctx.studios.includes(x)) ctx.studios = prevStudios;
+    if (ctx.view === 'khata') schedRender();
+    return toast('Save nahi hua');
+  }
+  if (ctx.me?.email !== email || ctx.store !== store) return;
   let moved = 0;
   if (old && (khKey(old.name) !== khKey(name) || (old.phone || '') !== x.phone)) moved = await renameParty(old, x);
+  if (ctx.me?.email !== email || ctx.store !== store) return;
   closeSheet(ctx); toast(moved ? `Contact save ho gaya · ${moved} event naye naam par aa gaye` : 'Contact save ho gaya (team mein synced)');
   if (ctx.view === 'khata') schedRender();
-  Promise.resolve(ctx.store.saveStudio(x)).catch(() => {
-    ctx.studios = prevStudios;
-    if (ctx.view === 'khata') schedRender();
-    toast('Save nahi hua');
-  });
+}
+
+async function deleteStudio(id) {
+  const email = ctx.me?.email, store = ctx.store;
+  const ownsContact = () => !!email && ctx.studios.some(s => s.id === id && s.owner === email);
+  if (!store || !ownsContact()) return toast('Sirf contact owner isay hata sakta hai');
+  if (!(await ask('Ye party khata hata dun? Events wahin rahen ge.', 'Hatao', 'Nahi'))) return;
+  if (ctx.me?.email !== email || ctx.store !== store || !ownsContact()) return;
+  try { await store.delStudio(id); }
+  catch {
+    if (ctx.me?.email === email && ctx.store === store) toast('Nahi hua');
+    return;
+  }
+  if (ctx.me?.email !== email || ctx.store !== store) return;
+  ctx.studios = ctx.studios.filter(y => y.id !== id);
+  closeSheet(ctx); schedRender();
 }
 
 async function shareEv(e) {
@@ -1947,7 +2041,7 @@ document.addEventListener('click', async ev => {
   if (d.act === 'mkmember') return makeMember();
   if (d.act === 'rmteam') return rmTeam(d.id);
   if (d.act === 'rnteam') return renameTeam(d.id);
-  if (d.act === 'credteam') return showCred(d.id);
+  if (d.act === 'credteam') return showMemberUsername(d.id);
   if (d.act === 'savestudio') { const n = ($('#sStudio')?.value || '').trim(); if (n.length < 2) return toast('Studio ka naam likhein'); await setStudio(n); return toast('Studio naam save ho gaya'); }
   if (d.act === 'close') return closeSheet(ctx);
   if (d.act === 'picker') return showPicker(ctx);
@@ -1957,7 +2051,7 @@ document.addEventListener('click', async ev => {
   if (d.act === 'newst') return showStudioForm(null, ctx);
   if (d.act === 'editst') return showStudioForm(d.id, ctx);
   if (d.act === 'savest') return saveStudio(d.id);
-  if (d.act === 'delst') { if (await ask('Ye party khata hata dun? Events wahin rahen ge.', 'Hatao', 'Nahi')) { const prevSt = ctx.studios; ctx.studios = ctx.studios.filter(y => y.id !== d.id); closeSheet(ctx); schedRender(); Promise.resolve(ctx.store.delStudio(d.id)).catch(() => { ctx.studios = prevSt; schedRender(); toast('Nahi hua'); }); } return; }
+  if (d.act === 'delst') return deleteStudio(d.id);
   if (d.act === 'batt') return batteryAsk(true);
   if (d.act === 'calpick') { if (await calPick()) { toast('Calendar chun liya'); saveSettingsCloud(); queueCal(() => ctx); } return showSettings(ctx); }
   if (d.act === 'calsync') {
@@ -1981,7 +2075,11 @@ document.addEventListener('click', async ev => {
     return;
   }
   if (d.act === 'del') {
-    if (await ask('Ye event dustbin mein daal dun? Partner ko khabar jaye gi aur 30 din tak restore ho sakta hai.', 'Delete Karo', 'Nahi')) softDelete(ctx.editing);
+    const e = ctx.editing;
+    if (!e || !isMine(e, ctx.me)) return toast('Sirf event owner isay hata sakta hai');
+    const email = ctx.me.email, store = ctx.store;
+    if (!(await ask('Ye event dustbin mein daal dun? Partner ko khabar jaye gi aur 30 din tak restore ho sakta hai.', 'Delete Karo', 'Nahi'))) return;
+    if (ctx.me?.email === email && ctx.store === store) softDelete(ctx.events.find(ev => ev.id === e.id));
     return;
   }
   if (d.act === 'logout') {
@@ -2186,7 +2284,7 @@ document.addEventListener('input', ev => {
   if (id === 'qQuoteIn') {
     ctx.qs.quote = t.value;
     const ql = $('#quoteList');
-    if (ql) { const tmp = document.createElement('div'); tmp.innerHTML = rQuote(ctx); const nl = tmp.querySelector('#quoteList'); if (nl) ql.innerHTML = nl.innerHTML; }
+    if (ql) ql.innerHTML = rQuoteList(ctx);
   }
   if (QBUF && (id === 'qfDays' || id === 'qfUsbQty' || id === 'qfUsbPrice' || id === 'qfUsbLbl' || id === 'qfAlbQty' || id === 'qfAlbPrice' || id === 'qfAlbSheets' || id === 'qfDisc' || (t.dataset && (t.dataset.qgear || t.dataset.qaddon || t.dataset.qcust)))) {
     if (id === 'qfDays') {
@@ -2329,7 +2427,7 @@ $('#btnForgot').onclick = async () => {
     await ctx.store.resetPassword(v.trim().toLowerCase());
     toast('Agar ye account maujood hai to reset ka link email par bhej diya gaya. Spam bhi check karein.');
   } catch (er) {
-    toast(er && er.code === 'member' ? 'Team member ka password apne studio owner se badalwayein' : ((er && er.message) || 'Reset nahi ho saka'));
+    toast(er && er.code === 'member' ? 'Member accounts ke liye email reset nahi chalta. Login mein madad ke liye studio owner se rabta karein.' : ((er && er.message) || 'Reset nahi ho saka'));
   }
 };
 
@@ -2638,6 +2736,8 @@ function showAuth() {
   sessionUnlockedFor = ''; clearBeat();
   workspaceLoadedFor = '';
   clearLockedAuthUI();
+  clearLegacyMemberCredentials(ctx.me?.email);
+  $('#gsTeam')?.replaceChildren();
   ctx.me = null; ctx.events = []; ctx.allEv = []; ctx.trash = []; ctx.team = [];
   ctx.notifs = []; ctx.studios = []; ctx.pendingUsers = []; evSig = ''; pastShown = false; resetSchedSig();
   try { unsubE(); } catch {} try { unsubN(); } catch {} try { unsubS(); } catch {} try { unsubP(); } catch {}
@@ -3266,6 +3366,7 @@ function connect(u, { deferEnter = false } = {}) {
 
 let authHold = null;
 async function onUser(u) {
+  clearLegacyMemberCredentials(u?.email);
   if (u && authHold) { try { await authHold; } catch { /* ignore */ } }
   const ac = $('#authCard');
   if (u && ac && ac.classList.contains('busy')) {
@@ -3360,10 +3461,10 @@ $('#gsGo').onclick = async () => {
       try {
         const r = await ctx.store.createMember({ name: m.name, username: m.username, pass: m.pass, studio, admin: { email: u.email, name, username: uname } });
         ctx.team = [...ctx.team, { email: r.email, name: r.name, username: r.username }];
-        credSave(r.email, m.username, m.pass);
-        made.push(m);
+        made.push({ name: r.name, username: r.username });
       } catch (e) { failed.push(m.username + ': ' + ((e && e.message) || 'nahi bana')); }
     }
+    $('#gsTeam').replaceChildren();
     if (ctx.team.length) saveTeam();
     if (status === 'pending') {
       const nid = 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -3376,7 +3477,7 @@ $('#gsGo').onclick = async () => {
     gsU = null;
     onUser2({ ...u, name });
     if (made.length || failed.length) {
-      ask(`<b>Team accounts</b><br>${made.map(m => `${esc(m.name)}: <b>${esc(m.username)}</b> / <b>${esc(m.pass)}</b>`).join('<br>')}${failed.length ? '<br><br>Nahi bane:<br>' + failed.map(esc).join('<br>') : ''}<br><span class="muted">Ye login details members ko dein.</span>`, 'Theek hai', 'Band karo');
+      ask(`<b>Team accounts</b><br>${made.map(m => `${esc(m.name)} — Username: <b>${esc(m.username)}</b>`).join('<br>')}${failed.length ? '<br><br>Nahi bane:<br>' + failed.map(esc).join('<br>') : ''}${made.length ? `<br><span class="muted">${esc(memberPasswordNotice())}</span>` : ''}`, 'Theek hai', 'Band karo');
     }
   } catch (e) {
     err((e && e.message) || 'Account nahi ban saka');
@@ -3410,6 +3511,7 @@ $('#btnGoogle').onclick = async () => {
 
 (async () => {
   initErrorTracker(() => ctx);
+  lsDel('me_creds');
   try { applyTheme(); hydrate(); applyLangUI(); } catch { /* ignore */ }
   bioCheck().then(r => {
     ctx.bioAvail = !!(r && r.available);
@@ -3417,6 +3519,7 @@ $('#btnGoogle').onclick = async () => {
   });
   try {
     const cu = firebaseConfig ? jget('me_user', null) : null;
+    clearLegacyMemberCredentials(cu?.email);
     if (cu && cu.email && (lsGet('me_ev_' + cu.email) || lsGet('me_studio_' + cu.email))) {
       const lk = getLockCfg(cu);
       const st = cu.email === ADMIN_EMAIL ? 'approved' : lsGet('me_status_' + cu.email, 'approved');

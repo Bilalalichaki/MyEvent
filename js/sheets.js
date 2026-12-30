@@ -363,12 +363,12 @@ export function showPicker(ctx, presetDate = '') {
 export function showBlock(e, ctx, presetDate = '') {
   track('bl:' + (e ? e.id : ''), () => showBlock(e ? (ctx.events.find(x => x.id === e.id) || e) : e, ctx, presetDate));
   ctx.editing = e || null; ctx.formKind = 'personal';
-  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${e ? 'Date Band' : 'Date Band Karo'}</div><button class="btn-text strong" data-act="saveblock">Save</button></div>
+  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${e ? 'Date Band' : 'Date Band Karo'}</div>${!e || canEdit(e, ctx.me, ctx.team) ? '<button class="btn-text strong" data-act="saveblock">Save</button>' : ''}</div>
     <div class="sh-body">
       
       ${fld('bDate', 'Tareekh', e ? e.date : (presetDate || today()), 'type="date"')}
       ${fld('bNote', 'Wajah', e ? (e.notes || '') : '', 'autocomplete="off"')}
-      ${e ? `<button class="btn-del" data-act="del">Date khol do (Delete)</button>` : ''}
+      ${e && canDelete(e, ctx.me) ? `<button class="btn-del" data-act="del">Date khol do (Delete)</button>` : ''}
     </div>`, '');
 }
 
@@ -545,7 +545,7 @@ export function showForm(e, kind, ctx, presetDate = '') {
         name: 'fCName',
         nameLabel: given ? 'Third-Party Studio / Banda jis ko di (naam)' : 'Third-Party Studio jis ne crossing di (naam)',
         phone: 'fCPhone',
-        email: 'fCEmail',
+        email: (!e || isMine(e, ctx.me)) ? 'fCEmail' : '',
         hideEmail: !given,
         hint: 'hC',
         rolePref: given ? 'to' : 'from',
@@ -838,7 +838,7 @@ export function showStudioForm(id, ctx) {
         <option value="client" ${roleVal === 'client' ? 'selected' : ''}>Client</option>
       </select></label>
       ${personBlock({ name: 'stName', nameLabel: 'Studio / Party ka naam', phone: 'stPhone', hint: 'hSt', vName: x ? x.name : '', vPhone: x ? x.phone : '', ph: '' }, true)}
-      ${x ? `<button class="btn-tonal bad" data-act="delst" data-id="${esc(x.id)}">Ye Contact Hatao</button>` : ''}
+      ${x && x.owner === ctx.me?.email ? `<button class="btn-tonal bad" data-act="delst" data-id="${esc(x.id)}">Ye Contact Hatao</button>` : ''}
     </div>`, 'tall');
 }
 
@@ -979,7 +979,7 @@ export function showTeam(ctx) {
         const mem = /@member\.myevent\.app$/.test(t.email);
         return `<div class="tmcard">${avatarOf(t.name)}<div class="tmi"><b>${esc(t.name)}</b><small>${mem ? '@' + esc(t.username || t.email.split('@')[0]) + ' · Member' : esc(t.email)}</small></div><div class="tmb">
           <button class="icon-btn" data-act="rnteam" data-id="${esc(t.email)}" aria-label="Naam badlo">${ic('edit')}</button>
-          ${mem && isOwner(ctx.me) ? `<button class="icon-btn" data-act="credteam" data-id="${esc(t.email)}" aria-label="Login details">${ic('key')}</button>` : ''}
+          ${mem && isOwner(ctx.me) ? `<button class="icon-btn" data-act="credteam" data-id="${esc(t.email)}" aria-label="Username">${ic('person')}</button>` : ''}
           <button class="icon-btn bad" data-act="rmteam" data-id="${esc(t.email)}" aria-label="Hatao">${ic('trash')}</button></div></div>`;
       }).join('')}</div>` : empty('users', 'Abhi koi teammate add nahi')}
       ${sec('Naya Member')}

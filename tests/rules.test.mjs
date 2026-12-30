@@ -4,7 +4,7 @@
 import { test, before, after } from 'node:test';
 import fs from 'node:fs';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { doc, setDoc, updateDoc, getDoc } from 'firebase/firestore';
+import { doc, setDoc, updateDoc, getDoc, deleteDoc } from 'firebase/firestore';
 
 globalThis.window = globalThis.window || {};
 globalThis.document = globalThis.document || { documentElement: { classList: { add() {} } }, querySelector() { return null; } };
@@ -12,6 +12,7 @@ globalThis.localStorage = globalThis.localStorage || { getItem() { return null; 
 const { norm } = await import('../js/model.js');
 
 const ADMIN = 'bilalalichaki@gmail.com', USER = 'user@example.com', TEAM = 'crew@example.com';
+const OUTSIDER = 'stranger@x.com';
 let env;
 before(async () => {
   env = await initializeTestEnvironment({ projectId: 'myevent-rules-test', firestore: { rules: fs.readFileSync('../firestore.rules', 'utf8') } });
@@ -19,6 +20,7 @@ before(async () => {
     const db = c.firestore();
     await setDoc(doc(db, 'users', USER), { email: USER, name: 'U', status: 'approved', plan: 'paid', paidUntil: Date.now() + 864e5 });
     await setDoc(doc(db, 'users', TEAM), { email: TEAM, name: 'T', status: 'approved', plan: 'paid', paidUntil: Date.now() + 864e5 });
+    await setDoc(doc(db, 'users', OUTSIDER), { email: OUTSIDER, name: 'O', status: 'approved', plan: 'paid', paidUntil: Date.now() + 864e5 });
   });
 });
 after(async () => { await env.cleanup(); });
@@ -50,19 +52,22 @@ for (const who of [ADMIN, USER]) {
 
 test('doosre ke naam par create band', async () => {
   const db = env.authenticatedContext('u1', { email: USER }).firestore();
-  await assertFails(setDoc(doc(db, 'events', 'zz1'), full('someone@else.com', { members: [USER] })));
+  const ev = { ...full(USER), ownerEmail: 'someone@else.com' };
+  await assertFails(setDoc(doc(db, 'events', ev.id), ev));
 });
 test('extra/unknown key band', async () => {
   const db = env.authenticatedContext('u1', { email: USER }).firestore();
   const ev = { ...full(USER), hack: 1 };
-  await assertFails(setDoc(doc(db, 'events', 'zz2'), ev));
+  await assertFails(setDoc(doc(db, 'events', ev.id), ev));
 });
-test('non-member event read nahi kar sakta', async () => {
+test('approved non-member cannot read or edit event', async () => {
   const a = env.authenticatedContext('u1', { email: USER }).firestore();
   const ev = full(USER, { members: [USER], teamEmails: [] });
   await assertSucceeds(setDoc(doc(a, 'events', ev.id), ev));
-  const b = env.authenticatedContext('u2', { email: 'stranger@x.com' }).firestore();
-  await assertFails(getDoc(doc(b, 'events', ev.id)));
+  const b = env.authenticatedContext('u2', { email: OUTSIDER }).firestore();
+  const ref = doc(b, 'events', ev.id);
+  await assertFails(getDoc(ref));
+  await assertFails(updateDoc(ref, { title: 'Outsider edit' }));
 });
 
 test('owner patch lastBy/lastByName ke sath chalta hai', async () => {
@@ -71,10 +76,31 @@ test('owner patch lastBy/lastByName ke sath chalta hai', async () => {
   await assertSucceeds(setDoc(doc(db, 'events', ev.id), ev));
   await assertSucceeds(updateDoc(doc(db, 'events', ev.id), { paid: true, updatedAt: new Date().toISOString(), lastBy: USER, lastByName: 'U' }));
 });
-test('team member patch lastBy ke sath chalta hai', async () => {
+test('owner can edit, change sharing, and delete event', async () => {
+  const db = env.authenticatedContext('u1', { email: USER }).firestore();
+  const ev = full(USER);
+  const ref = doc(db, 'events', ev.id);
+  await assertSucceeds(setDoc(ref, ev));
+  await assertSucceeds(updateDoc(ref, { title: 'Owner edit' }));
+  await assertSucceeds(updateDoc(ref, { teamEmails: [USER], members: [USER] }));
+  await assertSucceeds(deleteDoc(ref));
+});
+test('team member can edit but cannot change sharing or delete event', async () => {
   const a = env.authenticatedContext('u1', { email: USER }).firestore();
   const ev = full(USER);
   await assertSucceeds(setDoc(doc(a, 'events', ev.id), ev));
   const t = env.authenticatedContext('u3', { email: TEAM }).firestore();
-  await assertSucceeds(updateDoc(doc(t, 'events', ev.id), { phase: 'hold', updatedAt: new Date().toISOString(), lastBy: TEAM, lastByName: 'T' }));
+  const ref = doc(t, 'events', ev.id);
+  await assertSucceeds(updateDoc(ref, { title: 'Team edit', phase: 'hold', updatedAt: new Date().toISOString(), lastBy: TEAM, lastByName: 'T' }));
+  for (const patch of [
+    { teamEmails: [USER, TEAM, OUTSIDER] },
+    { members: [USER, TEAM, OUTSIDER] },
+    { watchers: [OUTSIDER] },
+    { inviteeEmail: OUTSIDER },
+    { deletedAt: new Date().toISOString() },
+    { deletedBy: TEAM }
+  ]) {
+    await assertFails(updateDoc(ref, patch));
+  }
+  await assertFails(deleteDoc(ref));
 });

@@ -390,6 +390,9 @@ service cloud.firestore {
                               && me() in resource.data.teamEmails)
                           || (isAdmin() && me() in resource.data.members))
                         && lowerStr(request.resource.data.get('ownerEmail', '')) == lowerStr(resource.data.get('ownerEmail', ''))
+                        && (me() == lowerStr(resource.data.get('ownerEmail', ''))
+                            || !request.resource.data.diff(resource.data).affectedKeys()
+                                 .hasAny(['ownerEmail', 'teamEmails', 'members', 'inviteeEmail', 'watchers', 'deletedAt', 'deletedBy']))
                         && (!('createdAt' in resource.data)
                             || resource.data.createdAt == ''
                             || resource.data.createdAt == null
@@ -419,10 +422,7 @@ service cloud.firestore {
                         && isValidPaidByPatch(request.resource.data, resource.data))
                     );
       allow delete: if isApproved()
-                    && (me() == lowerStr(resource.data.get('ownerEmail', ''))
-                        || ('teamEmails' in resource.data
-                            && resource.data.teamEmails is list
-                            && me() in resource.data.teamEmails));
+                    && me() == lowerStr(resource.data.get('ownerEmail', ''));
     }
 
     // Notifications (bell): approved users kisi ko bhi; pending user sirf admin ko signup_req bhej sakta hai
@@ -481,12 +481,12 @@ service cloud.firestore {
                       || me() in resource.data.get('teamEmails', []));
       allow update: if isApproved()
                     && isValidStudio(request.resource.data, id)
+                    && request.resource.data.owner == resource.data.owner
                     && (me() == resource.data.owner
-                        || me() in resource.data.get('teamEmails', []))
-                    && request.resource.data.owner == resource.data.owner;
+                        || (me() in resource.data.get('teamEmails', [])
+                            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['teamEmails'])));
       allow delete: if isApproved()
-                    && (me() == resource.data.owner
-                        || me() in resource.data.get('teamEmails', []));
+                    && me() == resource.data.owner;
     }
 
     // Users: apni profile sab parh sakte hain; doosron ki sirf approved users; poori list sirf admin
@@ -568,7 +568,9 @@ service cloud.firestore {
                     && (me() == resource.data.get('owner', '')
                         || me() in resource.data.get('teamEmails', [])
                         || me() == id)
-                    && request.resource.data.get('owner', '') == resource.data.get('owner', '');
+                    && request.resource.data.get('owner', '') == resource.data.get('owner', '')
+                    && (me() == resource.data.get('owner', '')
+                        || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['teamEmails']));
       allow delete: if isAdmin()
                     || (hasEmail()
                         && (me() == id

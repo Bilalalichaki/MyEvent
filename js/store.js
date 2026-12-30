@@ -42,8 +42,6 @@ export function localStore() {
     },
     async resetPassword() { throw new Error('Password reset sirf online app mein chalta hai'); },
     async signOut() { localStorage.removeItem('me_session'); authCb(null); },
-    async saveCred(email, c) { const m = get('me_creds', {}); m[email] = c; set('me_creds', m); },
-    async getCred(email) { return get('me_creds', {})[email] || null; },
     async signInGoogle() { throw new Error('Google login sirf online app mein chalta hai'); },
     async deleteAccount() {
       const s = get('me_session', null), u = get('me_users', {});
@@ -226,8 +224,6 @@ export async function firebaseStore() {
       try { await A.sendPasswordResetEmail(auth, email); } catch (er) { if (er.code !== 'auth/user-not-found') throw er; }
     },
     async signOut() { await A.signOut(auth); },
-    async saveCred() { /* password ab server par save nahi hota (sirf owner ke phone par) */ },
-    async getCred() { return null; },
     async signInGoogle(idToken) {
       await A.signInWithCredential(auth, A.GoogleAuthProvider.credential(idToken));
       return mail();

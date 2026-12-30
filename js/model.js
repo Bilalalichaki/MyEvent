@@ -97,7 +97,7 @@ export const phaseOf = e => e.phase || 'confirmed';
 export const titleOf = e => e.title || e.type || 'Event';
 export const isMine = (e, me) => !!me && e.ownerEmail === me.email;
 
-/* Dono partners (owner + team) edit, hold, pay aur delete kar sakte hain */
+/* Owner aur team edit, hold aur pay kar sakte hain; delete sirf owner. */
 export const isStudioPartner = (e, me, team = []) => {
   if (!me) return false;
   if (e.ownerEmail === me.email) return true;
@@ -107,7 +107,7 @@ export const isStudioPartner = (e, me, team = []) => {
 };
 
 export const canEdit = (e, me, team = []) => isStudioPartner(e, me, team);
-export const canDelete = (e, me, team = []) => isStudioPartner(e, me, team);
+export const canDelete = (e, me) => isMine(e, me);
 
 export const isIn = (e, me) => e.kind === 'received'
   ? isMine(e, me) || isStudioPartner(e, me)
