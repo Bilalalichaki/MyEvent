@@ -1272,3 +1272,23 @@ button.chip,.rq button,.gbtn{min-height:34px;border-radius:999px;font-weight:600
 .dbtn:first-child{background:var(--primary);color:var(--on-primary);border-color:transparent}
 .dbtn svg{width:20px;height:20px}
 .btn-s.qi{width:44px;min-width:44px;padding:0;justify-content:center}
+
+/* Chota event card (zyada events ek nazar mein) */
+.item{padding:10px 12px;gap:10px;margin-bottom:7px}
+.leadw{width:46px;flex:none;display:flex;flex-direction:column;align-items:center;gap:5px}
+.leadw .lead{width:100%;min-height:46px;padding:5px 0}
+.hbadge{font-size:9px;font-weight:800;letter-spacing:.6px;line-height:1;padding:3px 6px;border-radius:6px;background:var(--warn);color:#fff}
+.item .t{font-size:15px;line-height:1.25}
+.item .t2{font-size:12.5px;margin:0 0 2px}
+.item .stu{margin:0 0 1px;font-size:12px}
+.item .m{display:flex;flex-wrap:nowrap;gap:10px;overflow:hidden;margin-top:2px}
+.item .m .mi{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}
+.item .chips{margin-top:5px;gap:4px}
+
+.stu{min-width:0}.stu b{flex:0 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
+.stu span{flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
+.stu i,.stu em,.mi i,.mi em{font-style:normal}
+.stu svg{flex:none}
+.item .stu{flex-wrap:wrap;row-gap:0}
+.item .stu b{max-width:calc(100% - 22px)}
+.item .stu span{flex:1 1 100%;font-size:12px}

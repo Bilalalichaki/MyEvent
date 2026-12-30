@@ -81,6 +81,8 @@ export const norm = e => {
     deletedBy: str(e.deletedBy),
     lastBy: str(e.lastBy).toLowerCase(),
     lastByName: str(e.lastByName),
+    createdBy: str(e.createdBy),
+    createdByName: str(e.createdByName),
     createdAt: str(e.createdAt),
     updatedAt: str(e.updatedAt),
     teamEmails: Array.isArray(e.teamEmails) ? e.teamEmails.filter(Boolean).map(x => String(x).toLowerCase()) : [],
@@ -120,6 +122,8 @@ export const pendingIn = (e, me) => !!me && e.inviteeEmail === me.email && !isMi
 export const attending = (e, me, team = []) => isPersonal(e, me, team) || isStudioPartner(e, me, team) || (isIn(e, me) && e.status === 'accepted');
 export const canPhase = (e, me, team = []) => isStudioPartner(e, me, team) || (isIn(e, me) && e.status === 'accepted');
 
+/* Kis ne event/crossing li: team member ne li ho to uska naam, warna Aap / owner ka naam */
+export const actorOf = (e, me) => (e.createdByName && e.createdBy && (!me || e.createdBy !== me.email)) ? e.createdByName : nameOf(e, me);
 export const nameOf = (e, me) => (me && e.ownerEmail === me.email) ? 'Aap' : (e.ownerName || e.ownerEmail);
 export const studioOf = e => ((e.kind === 'received' ? e.fromName : e.studio) || '').trim();
 export const crewOf = e => [...hiresOf(e).map(h => h.name).filter(Boolean), ...(e.assigned ? [e.assigned] : [])];

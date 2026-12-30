@@ -690,6 +690,7 @@ async function saveForm() {
       happened: old ? !!(old.date === date && old.happened) : !!(isPastNew && !hold && paidTick),
       deletedAt: '', deletedBy: '',
       lastBy: ctx.me.email, lastByName: ctx.me.name,
+      createdBy: old ? old.createdBy || '' : ctx.me.email, createdByName: old ? old.createdByName || '' : ctx.me.name,
       createdAt: old ? old.createdAt : new Date().toISOString(),
       updatedAt: new Date().toISOString()
     });

@@ -148,8 +148,8 @@ const DICT = {
 export const tr = k => (DICT[getLang()] && DICT[getLang()][k]) || DICT.ur[k] || k;
 
 
-/* ===== English mode: poori app English + bracket mein Roman Urdu =====
-   Roman Urdu text DOM mein aate hi "English (Roman Urdu)" ban jata hai. Urdu mode mein ye layer chalti hi nahi. */
+/* ===== English mode: poori app sirf English =====
+   Roman Urdu text DOM mein aate hi English ban jata hai. Urdu mode mein ye layer chalti hi nahi. */
 let exactMap = null, patList = null;
 const esc1 = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function buildMaps() {
@@ -178,7 +178,7 @@ export function trEn(text) {
   if (core.length < 2) return text;
   const v = enOf(core);
   if (v === undefined || v.toLowerCase() === core.toLowerCase()) return text;
-  return m[1] + v + ' (' + core + ')' + m[3];
+  return m[1] + v + m[3];
 }
 const ATTRS = ['placeholder', 'title', 'aria-label'];
 const SKIP = 'script,style,textarea,[data-notr]';

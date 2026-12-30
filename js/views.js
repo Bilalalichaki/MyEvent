@@ -3,7 +3,7 @@ import { ADMIN_EMAIL, tr } from './i18n.js';
 import {
   VERB, attending, canPhase, countdown, crewOf, crossOutDue, crossOutTotal,
   hay, hireDue, hiresOf, incomeDue, incomeGot, incomeTotal, isIn, isMine, isOut, isPaid,
-  isPersonal, isStudioPartner, isTeam, isUp, live, nameOf, payOK, pendingIn,
+  isPersonal, isStudioPartner, isTeam, isUp, actorOf, live, nameOf, payOK, pendingIn,
   phaseOf, sideLabel, sortDesc, sortUp, split, studioOf, svcOf, titleOf
 } from './model.js';
 import { KTAB, khCat, khataBreakdown, khataData } from './ledger.js';
@@ -18,8 +18,8 @@ const avatarOf = (n, cls = 'sm') => `<span class="avatar ${cls}">${esc(String(n 
 function studioTag(e, me) {
   const st = (e.kind === 'given' && !studioOf(e)) ? (e.assigned || '') : studioOf(e);
   if (!st) return '';
-  const actor = isMine(e, me) ? 'Aap' : nameOf(e, me);
-  return `<div class="stu">${ic('wallet', 's')}<b>${esc(st)}</b><span>(${esc(actor)} ${VERB[e.kind] || VERB.personal})</span></div>`;
+  const actor = actorOf(e, me);
+  return `<div class="stu">${ic('wallet', 's')}<b>${esc(st)}</b><span><i>${esc(actor)}</i> <em>${VERB[e.kind] || VERB.personal}</em></span></div>`;
 }
 
 export function evItem(e, i = 0, acts = false, past = false, ctx = {}) {
@@ -65,7 +65,7 @@ export function evItem(e, i = 0, acts = false, past = false, ctx = {}) {
   if (e.kind === 'given') {
     const outRem = crossOutDue(e), outTot = crossOutTotal(e);
     if (outTot > 0 || e.feePaid) {
-      chips.push(outRem > 0 ? `<span class="chip ${debited ? 'bad' : ''}">${ic('money', 's')}${debited ? 'Dena ' : 'Rate '}${rs(outRem)}</span>` : `<span class="chip ok">${ic('check', 's')}Studio Ada</span>`);
+      chips.push(outRem > 0 ? `<span class="chip mny ${debited ? 'bad' : ''}">${ic('money', 's')}${debited ? 'Dena ' : 'Rate '}${rs(outRem)}</span>` : `<span class="chip ok">${ic('check', 's')}Studio Ada</span>`);
     }
     if (e.clientTotal > 0) {
       const inRem = incomeDue(e, me, team);
@@ -77,7 +77,7 @@ export function evItem(e, i = 0, acts = false, past = false, ctx = {}) {
     const incTot = incomeTotal(e);
     if (incTot > 0 || isPaid(e, me, team)) {
       const bal = incomeDue(e, me, team);
-      chips.push(bal > 0 ? `<span class="chip ${debited ? 'warn' : ''}">${ic('money', 's')}${debited ? 'Baqi ' : 'Milna '}${rs(bal)}</span>` : `<span class="chip ok">${ic('check', 's')}Paid</span>`);
+      chips.push(bal > 0 ? `<span class="chip mny ${debited ? 'warn' : ''}">${ic('money', 's')}${debited ? 'Baqi ' : 'Milna '}${rs(bal)}</span>` : `<span class="chip ok">${ic('check', 's')}Paid</span>`);
     }
   }
 
@@ -93,16 +93,19 @@ export function evItem(e, i = 0, acts = false, past = false, ctx = {}) {
     if (ph === 'hold' && canPhase(e, me, team)) btn.push(`<button class="btn-s fill" data-ph="confirmed" data-id="${eid}">Done</button>`, `<button class="btn-s tonal" data-ph="cancelled" data-id="${eid}">Reject</button>`);
   }
 
+  /* Chota card: sirf zaroori chips (hold/cancel, jawab, paisa). Baqi tafseel card kholne par. */
+  const keep = chips.filter(c => /class="chip (warn|bad|ok|mny)/.test(c));
+  const hired = !incoming && hiresOf(e).length > 0 && live(e);
   const showStuTop = !!studioOf(e) && (e.kind === 'received' || e.kind === 'given');
+  const autoT = showStuTop && String(e.title || '').trim() === studioOf(e) + ' ki crossing';
   return `<div class="item k-${esc(e.kind)}${past || off ? ' past' : ''}${ph === 'hold' ? ' hold' : ''}" style="--i:${Math.min(i, 8)}" data-open="${esc(e.id)}">
-    <div class="lead">${lead}</div>
+    <div class="leadw"><div class="lead">${lead}</div>${hired ? '<span class="hbadge">HIRED</span>' : ''}</div>
     <div class="ibody">
       ${showStuTop ? studioTag(e, me) : ''}
-      ${(crew.length && !incoming) ? `<div class="t">${esc(crew.join(', '))}</div><div class="t2">${ic('camera', 's')}${esc(titleOf(e))}</div>` : `<div class="t">${esc(titleOf(e))}</div>`}
+      ${(crew.length && !incoming) ? `<div class="t">${esc(crew.join(', '))}</div>${autoT ? '' : `<div class="t2">${ic('camera', 's')}${esc(titleOf(e))}</div>`}` : (autoT && showStuTop ? '' : `<div class="t">${esc(titleOf(e))}</div>`)}
       ${showStuTop ? '' : studioTag(e, me)}
       ${meta.length ? `<div class="m">${meta.join('')}</div>` : ''}
-      ${chips.length ? `<div class="chips">${chips.join('')}</div>` : ''}
-      ${e.createdAt ? `<div class="stamp">${ph === 'hold' ? 'Hold lagi' : 'Booking'}: ${esc(nameOf(e, me))} · ${fmtStamp(e.createdAt)}</div>` : ''}
+      ${keep.length ? `<div class="chips">${keep.join('')}</div>` : ''}
       ${btn.length ? `<div class="acts">${btn.join('')}</div>` : ''}
     </div>
     <span class="chev">${ic('chev')}</span>
@@ -116,7 +119,7 @@ const hhmm = t => { const x = t12(t).split(' '); return `<b>${x[0]}</b><small>${
 function roleLine(e, me, team) {
   const b = [], crew = hiresOf(e).map(h => h.name).filter(Boolean);
   if (isTeam(e, me, team)) {
-    b.push(`<span class="mi">${ic('person', 's')}${esc(nameOf(e, me))} ${e.kind === 'given' ? 'ne crossing di' : e.kind === 'received' ? 'ne crossing li' : 'ne event dala'}</span>`);
+    b.push(`<span class="mi">${ic('person', 's')}<i>${esc(actorOf(e, me))}</i> <em>${e.kind === 'given' ? 'ne crossing di' : e.kind === 'received' ? 'ne crossing li' : 'ne event dala'}</em></span>`);
   } else if (isOut(e, me, team)) {
     b.push(`<span class="mi">${ic('out', 's')}${esc(e.assigned || e.inviteeEmail || 'Studio')} ko cross kiya</span>`);
   } else if (isPersonal(e, me, team)) {

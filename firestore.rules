@@ -168,7 +168,7 @@ service cloud.firestore {
         'hiredName', 'hiredPhone', 'hiredFee', 'hiredPaid', 'phase', 'holdUntil',
         'watchers', 'studio', 'paid', 'feePaid', 'paidBy', 'cancelledAt',
         'happened', 'deletedAt', 'deletedBy', 'lastBy', 'lastByName',
-        'createdAt', 'updatedAt', 'teamEmails', 'members'
+        'createdBy', 'createdByName', 'createdAt', 'updatedAt', 'teamEmails', 'members'
       ];
     }
 
@@ -244,6 +244,8 @@ service cloud.firestore {
           && (!('deletedBy' in affected) || validOptStr(reqData, 'deletedBy', 150))
           && (!('lastBy' in affected) || validOptStr(reqData, 'lastBy', 150))
           && (!('lastByName' in affected) || validOptStr(reqData, 'lastByName', 150))
+          && (!('createdBy' in affected) || validOptStr(reqData, 'createdBy', 150))
+          && (!('createdByName' in affected) || validOptStr(reqData, 'createdByName', 150))
           && (!('createdAt' in affected) || validOptStr(reqData, 'createdAt', 60))
           && (!('updatedAt' in affected) || validOptStr(reqData, 'updatedAt', 60))
           && (!('teamEmails' in affected) || validOptList(reqData, 'teamEmails', 30))

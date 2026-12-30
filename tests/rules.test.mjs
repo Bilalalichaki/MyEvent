@@ -29,7 +29,7 @@ const full = (owner, extra = {}) => norm({
   venue: 'Hall Karachi', venueMap: 'https://maps.app.goo.gl/x', groom: 'A', bride: 'B', client: 'C', clientPhone: '0300', kind: 'received',
   ownerEmail: owner, ownerName: 'Owner', fromName: 'Studio', fromContact: '0301', status: 'accepted', notes: 'n', checks: { a: true },
   total: 1000, advance: 100, crossFee: 500, payments: [{ amt: 1 }], programs: [{ name: 'Barat' }], services: { photo: true }, gender: { male: true },
-  hires: [{ name: 'H', phone: '1', fee: 5, advance: 1 }], phase: 'confirmed', studio: 'S', lastBy: owner, lastByName: 'O',
+  hires: [{ name: 'H', phone: '1', fee: 5, advance: 1 }], phase: 'confirmed', studio: 'S', lastBy: owner, lastByName: 'O', createdBy: owner, createdByName: 'O',
   createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), teamEmails: [owner, TEAM, 'x@x.com'], members: [owner, TEAM, 'x@x.com'], ...extra
 });
 
