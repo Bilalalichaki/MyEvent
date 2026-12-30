@@ -136,10 +136,12 @@ service cloud.firestore {
       return /databases/$(database)/documents/users/$(e);
     }
 
+    function ownerDataOK(o) {
+      return o.get('role', '') != 'member' && planOK(o);
+    }
+
     function ownerPlanOK(oe) {
-      return exists(userPath(oe))
-          && get(userPath(oe)).data.get('role', '') != 'member'
-          && planOK(get(userPath(oe)).data);
+      return exists(userPath(oe)) && ownerDataOK(get(userPath(oe)).data);
     }
 
     function accessOK(d) {
@@ -154,12 +156,14 @@ service cloud.firestore {
         : planOK(d);
     }
 
+    function userOK(u) {
+      return u.get('status', 'approved') == 'approved' && accessOK(u);
+    }
+
     function isApproved() {
       return hasEmail() && (
-        isAdmin() ||
-        (exists(userDoc())
-          && get(userDoc()).data.get('status', 'approved') == 'approved'
-          && accessOK(get(userDoc()).data))
+        me() == 'bilalalichaki@gmail.com'
+        || (exists(userDoc()) && userOK(get(userDoc()).data))
       );
     }
 
@@ -322,15 +326,13 @@ service cloud.firestore {
     }
 
     function validEventAudit(d, a) {
-      return !a.hasAny(['lastBy', 'lastByName', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
-          || (
-            (!('lastBy' in a) || validOptStr(d, 'lastBy', 150))
-            && (!('lastByName' in a) || validOptStr(d, 'lastByName', 150))
-            && (!('createdBy' in a) || validOptStr(d, 'createdBy', 150))
-            && (!('createdByName' in a) || validOptStr(d, 'createdByName', 150))
-            && (!('createdAt' in a) || validOptStr(d, 'createdAt', 60))
-            && (!('updatedAt' in a) || validOptStr(d, 'updatedAt', 60))
-          );
+      return validOptStr(d, 'updatedAt', 60)
+          && validOptStr(d, 'lastBy', 150)
+          && validOptStr(d, 'lastByName', 150)
+          && (!a.hasAny(['createdBy', 'createdByName', 'createdAt'])
+              || ((!('createdBy' in a) || validOptStr(d, 'createdBy', 150))
+                  && (!('createdByName' in a) || validOptStr(d, 'createdByName', 150))
+                  && (!('createdAt' in a) || validOptStr(d, 'createdAt', 60))));
     }
 
     function isValidEventAffectedFields(reqData, affected, id) {
@@ -349,10 +351,12 @@ service cloud.firestore {
     // Owner sab badal sakta hai; teammate/admin sharing aur trash fields nahi; invitee/watcher sirf apne fields.
     function eventUpdateOK(reqData, resData, id) {
       let aff = reqData.diff(resData).affectedKeys();
+      let added = reqData.diff(resData).addedKeys();
       let owner = lowerStr(resData.get('ownerEmail', ''));
       let inv = lowerStr(resData.get('inviteeEmail', ''));
       let m = me();
-      return aff.hasOnly(eventAllowedKeys())
+      // Nayi key ho to whitelist (purani keys create ke waqt whitelist se guzar chuki hain)
+      return (added.size() == 0 || added.hasOnly(eventAllowedKeys()))
           && isValidEventAffectedFields(reqData, aff, id)
           && (
             // Owner, studio teammates (teamEmails), ya admin (if member). ownerEmail aur createdAt immutable

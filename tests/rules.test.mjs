@@ -282,3 +282,24 @@ test('notifs: monitor ko sirf type=monitor padhne ko milta hai, bhej nahi sakta'
   await lab('control: admin can send notif', assertSucceeds(setDoc(doc(as(ADM), 'notifs', 'n_out2'), { ...out, id: 'n_out2', from: ADM })));
   await setRole(MON, null);
 });
+
+// Naap (sirf maloomat, fail nahi hota): member/owner ek edit mein kitni keys tak chal jata hai
+test('capacity report: ek update mein max keys (informational)', async () => {
+  await setRole(ADM, 'admin');
+  const keys = [['title', 't'], ['notes', 'n'], ['venue', 'v'], ['client', 'c'], ['total', 1], ['advance', 2], ['groom', 'g'], ['bride', 'b'],
+    ['crossFee', 3], ['clientTotal', 4], ['payments', [{ amt: 1 }]], ['hires', [{ name: 'H', phone: '1', fee: 1, advance: 0 }]], ['phase', 'hold']];
+  const run = async who => {
+    let best = 0;
+    for (let n = 1; n <= keys.length; n++) {
+      const ev = full(USER, { members: [USER, ADM], teamEmails: [USER, ADM] });
+      await seedEvent(ev);
+      const patch = { updatedAt: nowIso(), lastBy: who, lastByName: 'X' };
+      keys.slice(0, n).forEach(([k, v]) => { patch[k] = typeof v === 'string' ? v + Math.random() : v; });
+      try { await updateDoc(doc(as(who), 'events', ev.id), patch); best = n; } catch { break; }
+    }
+    return best;
+  };
+  const m = await run(ADM), o = await run(USER);
+  console.log('CAPACITY member(admin) max keys + 3 audit =', m, '| owner =', o, '| of', keys.length);
+  await setRole(ADM, null);
+});
