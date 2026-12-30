@@ -154,6 +154,27 @@ service cloud.firestore {
       );
     }
 
+    // Studio roles: owner ke baghair koi role doc nahi. roles/{member} sirf owner likhta hai.
+    // Role doc na ho (ya anjaan role) to koi extra ikhtiyar nahi milta.
+    function roleDocPath() {
+      return /databases/$(database)/documents/roles/$(me());
+    }
+
+    function isMonitor() {
+      return exists(roleDocPath()) && get(roleDocPath()).data.get('role', '') == 'monitor';
+    }
+
+    // member ka users doc batata hai ke wo kis owner ki team mein hai (team[0]); sirf wohi owner role de sakta hai
+    function memberOwnedBy(member, owner) {
+      return exists(/databases/$(database)/documents/users/$(member))
+          && get(/databases/$(database)/documents/users/$(member)).data.get('role', '') == 'member'
+          && get(/databases/$(database)/documents/users/$(member)).data.get('team', []) is list
+          && get(/databases/$(database)/documents/users/$(member)).data.get('team', []).size() > 0
+          && get(/databases/$(database)/documents/users/$(member)).data.team[0] is map
+          && get(/databases/$(database)/documents/users/$(member)).data.team[0].get('email', '') is string
+          && get(/databases/$(database)/documents/users/$(member)).data.team[0].get('email', '').lower() == owner;
+    }
+
     // ===============================================================
     // Domain Validators
     // ===============================================================
@@ -331,6 +352,36 @@ service cloud.firestore {
           && isValidEventAffectedFields(reqData, aff, id);
     }
 
+    function isValidRole(d, member) {
+      return d.keys().hasOnly(['owner', 'role', 'updatedAt', 'by'])
+          && 'owner' in d && validStr(d.owner, 3, 150)
+          && d.owner != member
+          && d.get('role', '') in ['admin', 'monitor']
+          && validOptStr(d, 'updatedAt', 60)
+          && validOptStr(d, 'by', 150);
+    }
+
+    // Monitor feed: sirf schedule ke allowlisted fields. Phone, paisa, notes, hires, payments yahan KABHI nahi aate.
+    function isValidView(d, id) {
+      return d.keys().hasOnly(['id', 'owner', 'admins', 'viewers', 'title', 'type', 'kind', 'date', 'start', 'end',
+                               'venue', 'venueMap', 'phase', 'programs', 'updatedAt'])
+          && d.get('id', id) == id
+          && 'owner' in d && validStr(d.owner, 3, 150)
+          && 'viewers' in d && d.viewers is list && d.viewers.size() >= 1 && d.viewers.size() <= 30
+          && d.get('admins', []) is list && d.get('admins', []).size() <= 30
+          && validOptStr(d, 'title', 300)
+          && validOptStr(d, 'type', 120)
+          && d.get('kind', 'personal') in ['personal', 'received', 'given']
+          && validOptStr(d, 'date', 30)
+          && validOptStr(d, 'start', 20)
+          && validOptStr(d, 'end', 20)
+          && validOptStr(d, 'venue', 500)
+          && validOptStr(d, 'venueMap', 300)
+          && d.get('phase', 'confirmed') in ['confirmed', 'hold', 'cancelled']
+          && validOptList(d, 'programs', 50)
+          && validOptStr(d, 'updatedAt', 60);
+    }
+
     function isValidNotif(d, id) {
       return d.keys().hasOnly([
                'id', 'to', 'from', 'fromName', 'type', 'eventId',
@@ -448,12 +499,15 @@ service cloud.firestore {
     // Events: owner, studio teammates, ya invitee/watchers (sirf approved users)
     match /events/{id} {
       allow read: if isApproved()
+                  && !isMonitor()
                   && (me() in resource.data.members || isAdmin());
       allow create: if isApproved()
+                    && !isMonitor()
                     && isValidEvent(request.resource.data, id)
                     && me() == lowerStr(request.resource.data.ownerEmail)
                     && me() in request.resource.data.members;
       allow update: if isApproved()
+                    && !isMonitor()
                     && isValidEventUpdate(request.resource.data, resource.data, id)
                     && (
                       // Owner, studio teammates, ya admin (if member) — ownerEmail aur createdAt immutable
@@ -494,6 +548,7 @@ service cloud.firestore {
                         && isValidPaidByPatch(request.resource.data, resource.data))
                     );
       allow delete: if isApproved()
+                    && !isMonitor()
                     && me() == lowerStr(resource.data.get('ownerEmail', ''));
     }
 
@@ -502,13 +557,15 @@ service cloud.firestore {
       allow create: if hasEmail()
                     && isValidNotif(request.resource.data, id)
                     && me() == request.resource.data.from
+                    && !isMonitor()
                     && request.resource.data.get('read', false) == false
                     && (isApproved()
                         || (request.resource.data.type == 'signup_req'
                             && request.resource.data.to == 'bilalalichaki@gmail.com'));
       allow read: if hasEmail()
                   && me() == resource.data.to
-                  && (isApproved() || isAdmin());
+                  && (isApproved() || isAdmin())
+                  && (resource.data.type == 'monitor' || !isMonitor());
       allow update: if hasEmail()
                     && isValidNotif(request.resource.data, id)
                     && me() == resource.data.to
@@ -517,6 +574,50 @@ service cloud.firestore {
       allow delete: if hasEmail()
                     && me() == resource.data.to
                     && (isApproved() || isAdmin());
+    }
+
+    // Roles: roles/{memberEmail}. Sirf us member ka owner (team[0]) admin/monitor de ya hata sakta hai.
+    // Admin/monitor khud ko ya kisi aur ko promote nahi kar sakte (write sirf owner ka).
+    match /roles/{member} {
+      allow get: if hasEmail()
+                 && (me() == member || me() == resource.data.get('owner', ''));
+      allow list: if false;
+      allow create: if isApproved()
+                    && !isMonitor()
+                    && isValidRole(request.resource.data, member)
+                    && me() == request.resource.data.owner
+                    && memberOwnedBy(member, me());
+      allow update: if isApproved()
+                    && !isMonitor()
+                    && isValidRole(request.resource.data, member)
+                    && me() == resource.data.get('owner', '')
+                    && request.resource.data.owner == resource.data.get('owner', '')
+                    && memberOwnedBy(member, me());
+      allow delete: if hasEmail()
+                    && me() == resource.data.get('owner', '');
+    }
+
+    // Monitor feed (evView/{eventId}): owner aur studio admins likhte hain, viewers (monitors) sirf parhte hain.
+    // viewers/owner/admins sirf owner badal sakta hai.
+    match /evView/{id} {
+      allow read: if isApproved()
+                  && (me() == resource.data.get('owner', '')
+                      || me() in resource.data.get('admins', [])
+                      || me() in resource.data.get('viewers', []));
+      allow create: if isApproved()
+                    && !isMonitor()
+                    && isValidView(request.resource.data, id)
+                    && me() == request.resource.data.owner;
+      allow update: if isApproved()
+                    && !isMonitor()
+                    && isValidView(request.resource.data, id)
+                    && request.resource.data.owner == resource.data.get('owner', '')
+                    && (me() == resource.data.get('owner', '')
+                        || (me() in resource.data.get('admins', [])
+                            && request.resource.data.get('viewers', []) == resource.data.get('viewers', [])
+                            && request.resource.data.get('admins', []) == resource.data.get('admins', [])));
+      allow delete: if hasEmail()
+                    && me() == resource.data.get('owner', '');
     }
 
     // Member login details ab server par save nahi hote (purane docs bhi delete ho sakte hain)
@@ -546,18 +647,22 @@ service cloud.firestore {
     // Studios directory: owner aur studio team members ke beech live sync
     match /studios/{id} {
       allow create: if isApproved()
+                    && !isMonitor()
                     && isValidStudio(request.resource.data, id)
                     && me() == request.resource.data.owner;
       allow read: if isApproved()
+                  && !isMonitor()
                   && (me() == resource.data.owner
                       || me() in resource.data.get('teamEmails', []));
       allow update: if isApproved()
+                    && !isMonitor()
                     && isValidStudio(request.resource.data, id)
                     && request.resource.data.owner == resource.data.owner
                     && (me() == resource.data.owner
                         || (me() in resource.data.get('teamEmails', [])
                             && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['teamEmails'])));
       allow delete: if isApproved()
+                    && !isMonitor()
                     && me() == resource.data.owner;
     }
 
@@ -627,15 +732,18 @@ service cloud.firestore {
     match /backups/{id} {
       allow read: if isAdmin()
                   || (isApproved()
+                      && !isMonitor()
                       && (me() == id
                           || (resource != null
                               && (me() == resource.data.get('owner', '')
                                   || me() in resource.data.get('teamEmails', [])))));
       allow create: if isApproved()
+                    && !isMonitor()
                     && isValidBackup(request.resource.data, id)
                     && me() == id
                     && me() == request.resource.data.get('owner', '');
       allow update: if isApproved()
+                    && !isMonitor()
                     && isValidBackup(request.resource.data, id)
                     && (me() == resource.data.get('owner', '')
                         || me() in resource.data.get('teamEmails', [])
