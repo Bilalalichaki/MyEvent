@@ -68,6 +68,8 @@ test('approved non-member cannot read or edit event', async () => {
   const ref = doc(b, 'events', ev.id);
   await assertFails(getDoc(ref));
   await assertFails(updateDoc(ref, { title: 'Outsider edit' }));
+  // control: wahi edit owner ke liye chalti hai
+  await assertSucceeds(updateDoc(doc(a, 'events', ev.id), { title: 'Owner edit' }));
 });
 
 test('owner patch lastBy/lastByName ke sath chalta hai', async () => {
@@ -101,6 +103,10 @@ test('team member can edit but cannot change sharing or delete event', async () 
     { deletedBy: TEAM }
   ]) {
     await assertFails(updateDoc(ref, patch));
+    // control: wahi patch owner ke liye valid hai, yani teammate ka fail hona sharing rule ki wajah se hai
+    const own = full(USER);
+    await assertSucceeds(setDoc(doc(a, 'events', own.id), own));
+    await assertSucceeds(updateDoc(doc(a, 'events', own.id), patch));
   }
   await assertFails(deleteDoc(ref));
 });

@@ -252,6 +252,16 @@ service cloud.firestore {
           && (!('members' in affected) || ('members' in reqData && reqData.members is list && reqData.members.size() >= 1 && reqData.members.size() <= 50));
     }
 
+    // Sharing/trash fields sirf owner badal sakta hai. Seedhe barabari check (diff() se kam expressions: 1000 ki limit)
+    function sharingUnchanged(reqData, resData) {
+      return reqData.get('teamEmails', []) == resData.get('teamEmails', [])
+          && reqData.get('members', []) == resData.get('members', [])
+          && reqData.get('inviteeEmail', '') == resData.get('inviteeEmail', '')
+          && reqData.get('watchers', []) == resData.get('watchers', [])
+          && reqData.get('deletedAt', '') == resData.get('deletedAt', '')
+          && reqData.get('deletedBy', '') == resData.get('deletedBy', '');
+    }
+
     function isValidEventUpdate(reqData, resData, id) {
       return reqData.diff(resData).addedKeys().hasOnly(eventAllowedKeys())
           && reqData.diff(resData).changedKeys().hasOnly(eventAllowedKeys())
@@ -391,8 +401,7 @@ service cloud.firestore {
                           || (isAdmin() && me() in resource.data.members))
                         && lowerStr(request.resource.data.get('ownerEmail', '')) == lowerStr(resource.data.get('ownerEmail', ''))
                         && (me() == lowerStr(resource.data.get('ownerEmail', ''))
-                            || !request.resource.data.diff(resource.data).affectedKeys()
-                                 .hasAny(['ownerEmail', 'teamEmails', 'members', 'inviteeEmail', 'watchers', 'deletedAt', 'deletedBy']))
+                            || sharingUnchanged(request.resource.data, resource.data))
                         && (!('createdAt' in resource.data)
                             || resource.data.createdAt == ''
                             || resource.data.createdAt == null
