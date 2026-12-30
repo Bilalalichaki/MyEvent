@@ -336,20 +336,47 @@ service cloud.firestore {
           && validEventAudit(reqData, affected);
     }
 
-    // Sharing/trash fields sirf owner badal sakta hai. Seedhe barabari check (diff() se kam expressions: 1000 ki limit)
-    function sharingUnchanged(reqData, resData) {
-      return reqData.get('teamEmails', []) == resData.get('teamEmails', [])
-          && reqData.get('members', []) == resData.get('members', [])
-          && reqData.get('inviteeEmail', '') == resData.get('inviteeEmail', '')
-          && reqData.get('watchers', []) == resData.get('watchers', [])
-          && reqData.get('deletedAt', '') == resData.get('deletedAt', '')
-          && reqData.get('deletedBy', '') == resData.get('deletedBy', '');
-    }
-
-    function isValidEventUpdate(reqData, resData, id) {
+    // Event update ka poora faisla ek jagah: diff() sirf ek baar, owner ek baar (Firestore 1000 expressions ki limit).
+    // Owner sab badal sakta hai; teammate/admin sharing aur trash fields nahi; invitee/watcher sirf apne fields.
+    function eventUpdateOK(reqData, resData, id) {
       let aff = reqData.diff(resData).affectedKeys();
+      let owner = lowerStr(resData.get('ownerEmail', ''));
+      let inv = lowerStr(resData.get('inviteeEmail', ''));
       return aff.hasOnly(eventAllowedKeys())
-          && isValidEventAffectedFields(reqData, aff, id);
+          && isValidEventAffectedFields(reqData, aff, id)
+          && (
+            // Owner, studio teammates (teamEmails), ya admin (if member). ownerEmail aur createdAt immutable
+            ((me() == owner
+                || ('teamEmails' in resData && resData.teamEmails is list && me() in resData.teamEmails)
+                || (isAdmin() && me() in resData.members))
+              && lowerStr(reqData.get('ownerEmail', '')) == owner
+              && (me() == owner
+                  || !aff.hasAny(['teamEmails', 'members', 'inviteeEmail', 'watchers', 'deletedAt', 'deletedBy']))
+              && (!('createdAt' in resData)
+                  || resData.createdAt == ''
+                  || resData.createdAt == null
+                  || reqData.get('createdAt', '') == resData.createdAt))
+            ||
+            // External crossing recipient (inviteeEmail, jab tak declined na ho): response, phase, payments, happened, paidBy
+            (me() in resData.members
+              && inv != ''
+              && me() == inv
+              && resData.get('status', '') != 'declined'
+              && aff.hasOnly(['status', 'phase', 'paidBy', 'updatedAt', 'cancelledAt', 'payments', 'advance', 'paid', 'happened'])
+              && (!aff.hasAny(['status'])
+                  || reqData.get('status', '') in ['pending', 'accepted', 'declined'])
+              && (!aff.hasAny(['phase', 'cancelledAt'])
+                  || ((resData.get('status', '') == 'accepted'
+                       || reqData.get('status', '') == 'accepted')
+                      && reqData.get('phase', 'confirmed') in ['confirmed', 'hold', 'cancelled']))
+              && isValidPaidByPatch(reqData, resData))
+            ||
+            // Other members (watchers): sirf apni paidBy[me()] entry aur updatedAt
+            (me() in resData.members
+              && me() != inv
+              && aff.hasOnly(['paidBy', 'updatedAt'])
+              && isValidPaidByPatch(reqData, resData))
+          );
     }
 
     function isValidRole(d, member) {
@@ -508,45 +535,7 @@ service cloud.firestore {
                     && me() in request.resource.data.members;
       allow update: if isApproved()
                     && !isMonitor()
-                    && isValidEventUpdate(request.resource.data, resource.data, id)
-                    && (
-                      // Owner, studio teammates, ya admin (if member) — ownerEmail aur createdAt immutable
-                      ((me() == lowerStr(resource.data.get('ownerEmail', ''))
-                          || ('teamEmails' in resource.data
-                              && resource.data.teamEmails is list
-                              && me() in resource.data.teamEmails)
-                          || (isAdmin() && me() in resource.data.members))
-                        && lowerStr(request.resource.data.get('ownerEmail', '')) == lowerStr(resource.data.get('ownerEmail', ''))
-                        && (me() == lowerStr(resource.data.get('ownerEmail', ''))
-                            || sharingUnchanged(request.resource.data, resource.data))
-                        && (!('createdAt' in resource.data)
-                            || resource.data.createdAt == ''
-                            || resource.data.createdAt == null
-                            || request.resource.data.get('createdAt', '') == resource.data.createdAt))
-                      ||
-                      // External crossing recipient (inviteeEmail, jab tak declined na ho):
-                      // response, phase, payment recording (payments/advance/paid), happened, aur apni paidBy entry update kar sakta hai
-                      (me() in resource.data.members
-                        && lowerStr(resource.data.get('inviteeEmail', '')) != ''
-                        && me() == lowerStr(resource.data.get('inviteeEmail', ''))
-                        && resource.data.get('status', '') != 'declined'
-                        && request.resource.data.diff(resource.data).affectedKeys()
-                             .hasOnly(['status', 'phase', 'paidBy', 'updatedAt', 'cancelledAt', 'payments', 'advance', 'paid', 'happened'])
-                        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['status'])
-                            || request.resource.data.get('status', '') in ['pending', 'accepted', 'declined'])
-                        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['phase', 'cancelledAt'])
-                            || ((resource.data.get('status', '') == 'accepted'
-                                 || request.resource.data.get('status', '') == 'accepted')
-                                && request.resource.data.get('phase', 'confirmed') in ['confirmed', 'hold', 'cancelled']))
-                        && isValidPaidByPatch(request.resource.data, resource.data))
-                      ||
-                      // Other members (watchers jo inviteeEmail nahi hain): sirf apni paidBy[me()] entry aur updatedAt
-                      (me() in resource.data.members
-                        && me() != lowerStr(resource.data.get('inviteeEmail', ''))
-                        && request.resource.data.diff(resource.data).affectedKeys()
-                             .hasOnly(['paidBy', 'updatedAt'])
-                        && isValidPaidByPatch(request.resource.data, resource.data))
-                    );
+                    && eventUpdateOK(request.resource.data, resource.data, id);
       allow delete: if isApproved()
                     && !isMonitor()
                     && me() == lowerStr(resource.data.get('ownerEmail', ''));
