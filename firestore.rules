@@ -82,29 +82,28 @@ service cloud.firestore {
     }
 
     function validOptStr(data, field, maxLen) {
-      return !(field in data)
-          || data[field] == null
-          || (data[field] is string && data[field].size() <= maxLen);
+      let v = data.get(field, '');
+      return v == null || (v is string && v.size() <= maxLen);
     }
 
     function validOptBool(data, field) {
-      return !(field in data) || data[field] == null || data[field] is bool;
+      let v = data.get(field, false);
+      return v == null || v is bool;
     }
 
     function validOptNum(data, field) {
-      return !(field in data) || data[field] == null || data[field] is number;
+      let v = data.get(field, 0);
+      return v == null || v is number;
     }
 
     function validOptList(data, field, maxLen) {
-      return !(field in data)
-          || data[field] == null
-          || (data[field] is list && data[field].size() <= maxLen);
+      let v = data.get(field, []);
+      return v == null || (v is list && v.size() <= maxLen);
     }
 
     function validOptMap(data, field, maxLen) {
-      return !(field in data)
-          || data[field] == null
-          || (data[field] is map && data[field].size() <= maxLen);
+      let v = data.get(field, {});
+      return v == null || (v is map && v.size() <= maxLen);
     }
 
     function lowerStr(val) {
@@ -126,22 +125,32 @@ service cloud.firestore {
 
     // Plan: purana account (koi plan nahi) chalta rahe ga; trial/paid ki muddat baaqi honi chahiye
     function planOK(d) {
-      return d.get('plan', '') == ''
-          || (d.get('plan', '') == 'trial' && d.get('trialEnd', 0) is number && d.get('trialEnd', 0) > nowMs())
-          || (d.get('plan', '') == 'paid' && d.get('paidUntil', 0) is number && d.get('paidUntil', 0) > nowMs());
+      let p = d.get('plan', '');
+      return p == ''
+          || (p == 'trial' && d.get('trialEnd', 0) is number && d.get('trialEnd', 0) > nowMs())
+          || (p == 'paid' && d.get('paidUntil', 0) is number && d.get('paidUntil', 0) > nowMs());
     }
 
     // Member ka plan us ke owner (team[0]) ka plan hai (member chaining allowed nahi)
+    function userPath(e) {
+      return /databases/$(database)/documents/users/$(e);
+    }
+
+    function ownerPlanOK(oe) {
+      return exists(userPath(oe))
+          && get(userPath(oe)).data.get('role', '') != 'member'
+          && planOK(get(userPath(oe)).data);
+    }
+
     function accessOK(d) {
+      let t = d.get('team', []);
       return d.get('role', '') == 'member'
-        ? (d.get('team', []) is list
-           && d.get('team', []).size() > 0
-           && d.team[0] is map
-           && d.team[0].get('email', '') is string
-           && d.team[0].get('email', '') != ''
-           && exists(/databases/$(database)/documents/users/$(d.team[0].email.lower()))
-           && get(/databases/$(database)/documents/users/$(d.team[0].email.lower())).data.get('role', '') != 'member'
-           && planOK(get(/databases/$(database)/documents/users/$(d.team[0].email.lower())).data))
+        ? (t is list
+           && t.size() > 0
+           && t[0] is map
+           && t[0].get('email', '') is string
+           && t[0].get('email', '') != ''
+           && ownerPlanOK(t[0].email.lower()))
         : planOK(d);
     }
 
@@ -342,15 +351,16 @@ service cloud.firestore {
       let aff = reqData.diff(resData).affectedKeys();
       let owner = lowerStr(resData.get('ownerEmail', ''));
       let inv = lowerStr(resData.get('inviteeEmail', ''));
+      let m = me();
       return aff.hasOnly(eventAllowedKeys())
           && isValidEventAffectedFields(reqData, aff, id)
           && (
             // Owner, studio teammates (teamEmails), ya admin (if member). ownerEmail aur createdAt immutable
-            ((me() == owner
-                || ('teamEmails' in resData && resData.teamEmails is list && me() in resData.teamEmails)
-                || (isAdmin() && me() in resData.members))
+            ((m == owner
+                || ('teamEmails' in resData && resData.teamEmails is list && m in resData.teamEmails)
+                || (isAdmin() && m in resData.members))
               && lowerStr(reqData.get('ownerEmail', '')) == owner
-              && (me() == owner
+              && (m == owner
                   || !aff.hasAny(['teamEmails', 'members', 'inviteeEmail', 'watchers', 'deletedAt', 'deletedBy']))
               && (!('createdAt' in resData)
                   || resData.createdAt == ''
@@ -358,9 +368,9 @@ service cloud.firestore {
                   || reqData.get('createdAt', '') == resData.createdAt))
             ||
             // External crossing recipient (inviteeEmail, jab tak declined na ho): response, phase, payments, happened, paidBy
-            (me() in resData.members
+            (m in resData.members
               && inv != ''
-              && me() == inv
+              && m == inv
               && resData.get('status', '') != 'declined'
               && aff.hasOnly(['status', 'phase', 'paidBy', 'updatedAt', 'cancelledAt', 'payments', 'advance', 'paid', 'happened'])
               && (!aff.hasAny(['status'])
@@ -372,8 +382,8 @@ service cloud.firestore {
               && isValidPaidByPatch(reqData, resData))
             ||
             // Other members (watchers): sirf apni paidBy[me()] entry aur updatedAt
-            (me() in resData.members
-              && me() != inv
+            (m in resData.members
+              && m != inv
               && aff.hasOnly(['paidBy', 'updatedAt'])
               && isValidPaidByPatch(reqData, resData))
           );
