@@ -1,0 +1,14 @@
+{
+  "name": "myevent-api-staging",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-dependency staging backend API on Cloudflare Workers Free Plan for MyEvent with Firebase Auth and Owner/Admin/Monitor RBAC.",
+  "scripts": {
+    "build": "node scripts/build-bundle.mjs",
+    "test": "node --test tests/worker.test.mjs",
+    "check": "node --check src/index.js && node --check dist/worker.js"
+  },
+  "dependencies": {},
+  "devDependencies": {}
+}

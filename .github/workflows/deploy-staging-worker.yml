@@ -1,0 +1,61 @@
+name: Staging API Worker
+
+on:
+  workflow_dispatch:
+    inputs:
+      firebase_project_id:
+        description: 'Staging Firebase Project ID (optional if set as GitHub Variable/Cloudflare Dashboard)'
+        required: false
+        default: ''
+  push:
+    branches: [main]
+    paths:
+      - 'workers/api-staging/**'
+      - '.github/workflows/deploy-staging-worker.yml'
+  pull_request:
+    paths:
+      - 'workers/api-staging/**'
+      - '.github/workflows/deploy-staging-worker.yml'
+
+jobs:
+  test:
+    name: Verify Staging Worker (Isolated Tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Rebuild and check single-file Worker bundle
+        working-directory: workers/api-staging
+        run: |
+          node scripts/build-bundle.mjs
+          npm run check
+          git diff --exit-code dist/worker.js
+      - name: Run isolated RBAC and Auth tests
+        working-directory: workers/api-staging
+        run: npm test
+
+  deploy:
+    name: Deploy to myevent-api-staging
+    needs: test
+    if: github.event_name == 'workflow_dispatch' || vars.CF_STAGING_AUTO_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Cloudflare Secrets
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACC: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CF_TOKEN" ] || [ -z "$CF_ACC" ]; then
+            echo "ERROR: Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in GitHub Repository Secrets first." >&2
+            exit 1
+          fi
+      - name: Deploy Cloudflare Worker (Free Plan)
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: workers/api-staging
+          command: deploy

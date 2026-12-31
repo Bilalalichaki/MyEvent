@@ -1,0 +1,19 @@
+name = "myevent-api-staging"
+main = "dist/worker.js"
+compatibility_date = "2025-10-01"
+workers_dev = true
+
+[vars]
+ENVIRONMENT = "staging"
+REQUIRE_VERIFIED_EMAIL = "false"
+ALLOW_STAGING_SEED = "false"
+# Set these non-secret or secret variables in Cloudflare Dashboard or GitHub Actions:
+# FIREBASE_PROJECT_ID = "your-staging-firebase-project-id"
+# ADMIN_EMAILS = "your-staging-admin@example.com"
+# ALLOWED_ORIGINS = "*"
+
+# Bind your Free Cloudflare D1 database in Cloudflare Dashboard (or uncomment below with your staging D1 ID):
+# [[d1_databases]]
+# binding = "DB"
+# database_name = "myevent-staging-db"
+# database_id = "YOUR_STAGING_D1_DATABASE_ID"
