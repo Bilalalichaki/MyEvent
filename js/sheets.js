@@ -1,4 +1,5 @@
 import { KHI_VENUES, overpassVenues, nominatimVenues, photonVenues, fuzzyPick } from './venues.js';
+import { cleanRole, roleInfo, roleName } from './roles.js';
 import {
   CHECKS, KINDS, NATIVE, PAY_METHODS, TYPES, ask, esc, findNum, fmtDate, fmtStamp,
   haptic, ic, intl, lsGet, mapUrl, normPhone, rs, shortDate, t12, telNum, today
@@ -483,7 +484,7 @@ export function showDetail(e, ctx) {
   }
 
   const canE = canEdit(e, ctx.me, ctx.team), canD = canDelete(e, ctx.me, ctx.team), eid = esc(e.id);
-  const acts = `${canE ? `<button class="icon-btn" data-act="editev" aria-label="Edit">${ic('edit')}</button>` : ''}${canE && phaseOf(e) !== 'cancelled' ? `<button class="icon-btn" data-ph="cancelled" data-id="${eid}" aria-label="Event cancel karo">${ic('alert')}</button>` : ''}${canD ? `<button class="icon-btn bad" data-act="del" aria-label="Delete">${ic('trash')}</button>` : ''}`;
+  const acts = `${canE ? `<button class="icon-btn" data-act="editev" aria-label="Edit">${ic('edit')}</button>` : ''}${canE && phaseOf(e) !== 'cancelled' ? `<button class="icon-btn" data-ph="cancelled" data-id="${eid}" aria-label="Event cancel karo">${ic('alert')}</button>` : ''}${canD ? `<button class="icon-btn bad" data-act="del" aria-label="Delete">${ic('trash')}</button>` : ''}${canD && !e.block && ctx.team.some(t => cleanRole(t.role) === 'monitor') ? `<button class="icon-btn" data-act="assignmon" aria-label="Monitor chunein">${ic('person')}</button>` : ''}`;
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Event Tafseel</div><div class="sh-acts">${acts}</div></div>
     <div class="sh-body">
       <div class="kindbar k-${esc(e.kind)}">${ic(K.icon)}<span>${K.label}</span></div>
@@ -970,14 +971,26 @@ export function showTrash(ctx) {
     </div>`, 'tall');
 }
 
+/* Owner-only preview: members whose role is not chosen yet keep their old access until the owner decides. Never auto-promoted. */
+function rolePreviewHtml(ctx) {
+  if (!ctx.me || !isOwner(ctx.me)) return '';
+  const un = ctx.team.filter(t => /@member\.myevent\.app$/.test(t.email) && !cleanRole(t.role));
+  if (!un.length) return '';
+  return `<div class="dcard" style="margin-top:0"><div class="t">Role chunna baaqi hai (${un.length})</div>
+    <div class="muted" style="font-size:13px;margin-top:4px">${un.map(t => esc(t.name)).join(', ')}.<br>${esc(roleInfo(''))} Role chunne tak ye members purane tareeqe se kaam karte rahenge.</div></div>`;
+}
+
 export function showTeam(ctx) {
   track('team', () => showTeam(ctx));
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Studio Team (${esc(ctx.me.studio || 'Studio')})</div></div>
     <div class="sh-body">
       
+      ${rolePreviewHtml(ctx)}
       ${ctx.team.length ? `<div class="tmlist">${ctx.team.map(t => {
         const mem = /@member\.myevent\.app$/.test(t.email);
-        return `<div class="tmcard">${avatarOf(t.name)}<div class="tmi"><b>${esc(t.name)}</b><small>${mem ? '@' + esc(t.username || t.email.split('@')[0]) + ' · Member' : esc(t.email)}</small></div><div class="tmb">
+        const rl = cleanRole(t.role);
+        const roleBtn = mem && isOwner(ctx.me) ? `<button type="button" class="btn-s ${rl ? 'fill' : 'tonal'}" data-act="roleteam" data-id="${esc(t.email)}" style="margin-top:6px">${esc(roleName(rl))}</button>` : '';
+        return `<div class="tmcard">${avatarOf(t.name)}<div class="tmi"><b>${esc(t.name)}</b><small>${mem ? '@' + esc(t.username || t.email.split('@')[0]) + ' · Member' : esc(t.email)}</small>${roleBtn}</div><div class="tmb">
           <button class="icon-btn" data-act="rnteam" data-id="${esc(t.email)}" aria-label="Naam badlo">${ic('edit')}</button>
           ${mem && isOwner(ctx.me) ? `<button class="icon-btn" data-act="credteam" data-id="${esc(t.email)}" aria-label="Username">${ic('person')}</button>` : ''}
           <button class="icon-btn bad" data-act="rmteam" data-id="${esc(t.email)}" aria-label="Hatao">${ic('trash')}</button></div></div>`;

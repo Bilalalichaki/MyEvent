@@ -1,0 +1,74 @@
+/* Roles: owner / admin / monitor.
+   - owner  : studio owner (full access, assigns roles)
+   - admin  : studio partner with full event + money access, cannot change team/roles
+   - monitor: read-only schedule (evView projection), never sees raw events/studios/backups
+   A missing or unknown role means NO extra privilege (legacy teammate stays as before). */
+
+export const ROLES = ['admin', 'monitor'];
+export const roleName = r => r === 'admin' ? 'Admin' : r === 'monitor' ? 'Monitor' : 'Role nahi chuna';
+export const roleInfo = r => r === 'admin'
+  ? 'Events, payment, khata aur quotation dekh aur badal sakta hai. Team aur role nahi badal sakta.'
+  : r === 'monitor'
+    ? 'Sirf apne diye gaye events ka schedule dekh sakta hai. Phone, payment, khata ya quotation nahi.'
+    : 'Purana access chal raha hai. Admin ya Monitor chun lein.';
+export const cleanRole = r => ROLES.includes(r) ? r : '';
+
+export const monitorSet = team => new Set((team || []).filter(t => cleanRole(t.role) === 'monitor').map(t => t.email));
+export const adminList = team => (team || []).filter(t => cleanRole(t.role) === 'admin').map(t => t.email);
+
+/* strip anything that looks like a phone number (7+ digits, with spaces/dashes/+); ISO dates are kept */
+const PHONE_RE = /\+?\d[\d\s\-()]{5,}\d/g;
+export const stripPhones = s => String(s == null ? '' : s)
+  .replace(PHONE_RE, m => (/^\d{4}-\d{2}-\d{2}$/.test(m.trim()) || m.replace(/\D/g, '').length < 7) ? m : '')
+  .replace(/\s{2,}/g, ' ').trim();
+const s = (v, n) => stripPhones(v).slice(0, n);
+const raw = (v, n) => String(v == null ? '' : v).slice(0, n);
+
+export const VIEW_KEYS = ['id', 'owner', 'admins', 'viewers', 'title', 'type', 'kind', 'date', 'start', 'end',
+  'venue', 'venueMap', 'phase', 'programs', 'updatedAt'];
+
+/* Allowlisted schedule projection of an event. No client, phone, notes, money, hires, crew. */
+export function buildView(ev, { admins = [], viewers = [] } = {}) {
+  const programs = (Array.isArray(ev.programs) ? ev.programs : []).slice(0, 50).map(p => {
+    const o = { name: s(p && p.name, 80) };
+    if (p && p.time) o.time = raw(p.time, 20);
+    if (p && p.start) o.start = raw(p.start, 20);
+    if (p && p.end) o.end = raw(p.end, 20);
+    return o;
+  });
+  return {
+    id: ev.id,
+    owner: ev.ownerEmail,
+    admins: [...new Set(admins)].slice(0, 30),
+    viewers: [...new Set(viewers)].slice(0, 30),
+    title: s(ev.title || ev.type || 'Event', 300),
+    type: s(ev.type, 120),
+    kind: ['personal', 'received', 'given'].includes(ev.kind) ? ev.kind : 'personal',
+    date: raw(ev.date, 30),
+    start: raw(ev.start, 20),
+    end: raw(ev.end, 20),
+    venue: s(ev.venue, 500),
+    venueMap: raw(ev.venueMap, 300),
+    phase: ['confirmed', 'hold', 'cancelled'].includes(ev.phase) ? ev.phase : 'confirmed',
+    programs,
+    updatedAt: ev.updatedAt || new Date().toISOString()
+  };
+}
+
+export const viewSig = v => JSON.stringify(VIEW_KEYS.map(k => v[k] === undefined ? null : v[k]));
+
+/* Split a big update into small chunks (rules cap expressions per write). Audit fields go in every chunk. */
+const AUDIT = new Set(['updatedAt', 'lastBy', 'lastByName']);
+export function splitPatch(patch, max = 8) {
+  const keys = Object.keys(patch).filter(k => !AUDIT.has(k));
+  if (keys.length <= max) return [patch];
+  const audit = {};
+  Object.keys(patch).forEach(k => { if (AUDIT.has(k)) audit[k] = patch[k]; });
+  const out = [];
+  for (let i = 0; i < keys.length; i += max) {
+    const c = { ...audit };
+    keys.slice(i, i + max).forEach(k => { c[k] = patch[k]; });
+    out.push(c);
+  }
+  return out;
+}

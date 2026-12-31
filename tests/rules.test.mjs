@@ -283,6 +283,22 @@ test('notifs: monitor ko sirf type=monitor padhne ko milta hai, bhej nahi sakta'
   await setRole(MON, null);
 });
 
+test('client projection (js/roles.js buildView) rules se pass hota hai; admin ka poora patch bhi', async () => {
+  const { buildView, splitPatch } = await import('../js/roles.js');
+  await setRole(ADM, 'admin'); await setRole(MON, 'monitor');
+  const ev = norm({ id: 'pv1', title: 'Ali weds Sana 0300-1234567', type: 'Shadi', kind: 'personal', date: '2027-01-05', start: '18:00', end: '22:00',
+    venue: 'Hall Karachi', venueMap: 'https://maps.app.goo.gl/x', ownerEmail: USER, phase: 'confirmed', updatedAt: nowIso(),
+    programs: [{ name: 'Barat', time: '19:00', notes: 'x' }, { name: 'Walima', start: '20:00', end: '21:00' }] });
+  const v = buildView(ev, { admins: [ADM], viewers: [MON] });
+  await step('owner creates client view', assertSucceeds(setDoc(doc(as(USER), 'evView', v.id), v)));
+  await step('monitor reads it', assertSucceeds(getDoc(doc(as(MON), 'evView', v.id))));
+  const want = buildView({ ...ev, title: 'Changed', venue: 'V2', phase: 'hold', updatedAt: nowIso() }, { admins: v.admins, viewers: v.viewers });
+  const patch = {}; ['title', 'type', 'kind', 'date', 'start', 'end', 'venue', 'venueMap', 'phase', 'programs', 'updatedAt'].forEach(k => { patch[k] = want[k]; });
+  await step('admin full 11-field view patch', assertSucceeds(updateDoc(doc(as(ADM), 'evView', v.id), patch)));
+  if (splitPatch({ a: 1, updatedAt: 'x' }, 8).length !== 1) throw new Error('splitPatch should keep small patches whole');
+  await setRole(ADM, null); await setRole(MON, null);
+});
+
 // Naap (sirf maloomat, fail nahi hota): member/owner ek edit mein kitni keys tak chal jata hai
 test('capacity guard: member/owner ek update mein kam az kam itni keys badal sakein', async () => {
   await setRole(ADM, 'admin');

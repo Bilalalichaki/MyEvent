@@ -6,7 +6,7 @@ import { sanitizeEvent } from './model.js';
 export function localStore() {
   const get = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
   const set = (k, v) => localStorage.setItem(k, JSON.stringify(v));
-  let authCb = () => {}, evCb = () => {}, nCb = () => {}, sCb = () => {}, pCb = () => {};
+  let authCb = () => {}, evCb = () => {}, nCb = () => {}, sCb = () => {}, pCb = () => {}, vCb = () => {};
   const skey = () => 'me_studios_shared';
   const emitS = () => sCb(get(skey(), []));
   const emit = () => evCb(get('me_events', []));
@@ -79,8 +79,36 @@ export function localStore() {
       set(skey(), a); emitS();
     },
     async delStudio(id) { set(skey(), get(skey(), []).filter(y => y.id !== id)); emitS(); },
-    onNotifs(cb) { nCb = cb; emitN(); return () => {}; },
+    onNotifs(cb, errCb, opts = {}) {
+      const only = opts.onlyMonitor;
+      nCb = only ? (a => cb(a.filter(n => n.type === 'monitor'))) : cb;
+      emitN(); return () => {};
+    },
     async notify(n) { const a = get('me_notifs', []); a.push(n); set('me_notifs', a); emitN(); },
+    /* ===== Roles + monitor schedule projection (demo mode) ===== */
+    async getRole(member) { return get('me_roles', {})[member] || null; },
+    async setRole(member, role, owner) {
+      const r = get('me_roles', {});
+      r[member] = { owner, role, updatedAt: new Date().toISOString(), by: owner };
+      set('me_roles', r);
+    },
+    async delRole(member) { const r = get('me_roles', {}); delete r[member]; set('me_roles', r); },
+    onRole(email, cb) { cb(get('me_roles', {})[email] || null, false); return () => {}; },
+    async saveView(v) {
+      const a = get('me_evview', []), i = a.findIndex(x => x.id === v.id);
+      if (i >= 0) a[i] = v; else a.push(v);
+      set('me_evview', a); vCb();
+    },
+    async patchView(id, patch) {
+      const a = get('me_evview', []), i = a.findIndex(x => x.id === id);
+      if (i >= 0) { a[i] = { ...a[i], ...patch }; set('me_evview', a); vCb(); }
+    },
+    async delView(id) { set('me_evview', get('me_evview', []).filter(x => x.id !== id)); vCb(); },
+    onViews(kind, email, cb) {
+      const pick = a => a.filter(v => kind === 'owner' ? v.owner === email : (v[kind === 'admin' ? 'admins' : 'viewers'] || []).includes(email));
+      vCb = () => cb(pick(get('me_evview', [])));
+      vCb(); return () => { vCb = () => {}; };
+    },
     async markRead(ids) { const a = get('me_notifs', []); a.forEach(n => { if (ids.includes(n.id)) n.read = true; }); set('me_notifs', a); emitN(); },
     async saveProfile(p) {
       const u = get('me_users', {});
@@ -293,9 +321,33 @@ export async function firebaseStore() {
     async save(ev) { await F.setDoc(F.doc(db, 'events', ev.id), sanitizeEvent(ev)); },
     async patchEvent(id, patch) { await F.updateDoc(F.doc(db, 'events', id), patch); },
     async remove(id) { await F.deleteDoc(F.doc(db, 'events', id)); },
-    onNotifs(cb, errCb) {
-      const q = F.query(F.collection(db, 'notifs'), F.where('to', '==', mail()));
+    onNotifs(cb, errCb, opts = {}) {
+      /* Monitor accounts may only read type == 'monitor' notifications (rules enforce it) */
+      const q = opts.onlyMonitor
+        ? F.query(F.collection(db, 'notifs'), F.where('to', '==', mail()), F.where('type', '==', 'monitor'))
+        : F.query(F.collection(db, 'notifs'), F.where('to', '==', mail()));
       return F.onSnapshot(q, s => cb(s.docs.map(d => d.data())), er => errCb && errCb(er));
+    },
+    /* ===== Roles + monitor schedule projection ===== */
+    async getRole(member) {
+      const x = await F.getDoc(F.doc(db, 'roles', member));
+      return x.exists() ? x.data() : null;
+    },
+    async setRole(member, role, owner) {
+      await F.setDoc(F.doc(db, 'roles', member), { owner, role, updatedAt: new Date().toISOString(), by: owner });
+    },
+    async delRole(member) { await F.deleteDoc(F.doc(db, 'roles', member)); },
+    /* null = no role doc; a read error is NOT reported as "no role" (keeps previous state) */
+    onRole(email, cb, errCb) {
+      return F.onSnapshot(F.doc(db, 'roles', email), s => cb(s.exists() ? s.data() : null, !!(s.metadata && s.metadata.fromCache)), er => errCb && errCb(er));
+    },
+    async saveView(v) { await F.setDoc(F.doc(db, 'evView', v.id), v); },
+    async patchView(id, patch) { await F.updateDoc(F.doc(db, 'evView', id), patch); },
+    async delView(id) { await F.deleteDoc(F.doc(db, 'evView', id)); },
+    onViews(kind, email, cb, errCb) {
+      const f = kind === 'owner' ? F.where('owner', '==', email)
+        : F.where(kind === 'admin' ? 'admins' : 'viewers', 'array-contains', email);
+      return F.onSnapshot(F.query(F.collection(db, 'evView'), f), s => cb(s.docs.map(d => d.data())), er => errCb && errCb(er));
     },
     async notify(n) { await F.setDoc(F.doc(db, 'notifs', n.id), n); },
     async markRead(ids) { await Promise.all(ids.map(id => F.updateDoc(F.doc(db, 'notifs', id), { read: true }))); },

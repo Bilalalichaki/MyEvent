@@ -49,6 +49,8 @@ import {
   showStudioForm, showSummary, showTeam, showTrash, venueSearch, whoAll,
   whoFind, whoRefresh
 } from './js/sheets.js';
+import { adminList, buildView, cleanRole, monitorSet, roleName, splitPatch, viewSig } from './js/roles.js';
+import { askAssign, askRole, rMonitor, showMonitorDetail, showMonitorMenu } from './js/monitorui.js';
 import { firebaseConfig } from './firebase-config.js';
 
 const DAY30 = 30 * 864e5;
@@ -61,6 +63,9 @@ const ctx = {
   allEv: [],
   trash: [],
   team: [],
+  myRole: '',
+  views: [],
+  gen: 0,
   notifs: [],
   pendingUsers: [],
   allUsers: [],
@@ -334,7 +339,9 @@ function render() {
   if (!ctx.me || blockedSt(ctx.me.status)) return;
   ctx.latestUpdate = latestUpdate;
   let h;
-  if (ctx.view === 'quote' && !flagOn('quote') && ctx.me.email !== ADMIN_EMAIL) {
+  if (ctx.myRole === 'monitor') {
+    h = rMonitor(ctx);
+  } else if (ctx.view === 'quote' && !flagOn('quote') && ctx.me.email !== ADMIN_EMAIL) {
     h = `<div class="empty" style="padding:48px 16px"><div style="font-weight:700;font-size:15px">Quotation Feature Temporarily Off</div><div class="muted" style="margin-top:6px">Admin ne abhi Quotation tab band kiya hua hai.</div></div>`;
   } else {
     const fn = { dash: rDash, cross: rCross, mine: rMine, cal: rCal, khata: rKhata, quote: rQuote }[ctx.view];
@@ -368,7 +375,9 @@ function setView(v) {
 }
 
 /* ================= Notifications ================= */
-const membersFor = (e, old = null) => [...new Set([
+/* Monitors never get raw event access: they are filtered out of every sharing list */
+const noMon = list => { const m = monitorSet(ctx.team); return m.size ? list.filter(x => !m.has(x)) : list; };
+const membersFor = (e, old = null) => noMon([...new Set([
   ctx.me ? ctx.me.email : '',
   e.ownerEmail,
   ...ctx.team.map(t => t.email),
@@ -376,15 +385,15 @@ const membersFor = (e, old = null) => [...new Set([
   ...(old ? old.members || [] : []),
   ...(e.inviteeEmail ? [e.inviteeEmail] : []),
   ...(e.watchers || [])
-])].filter(Boolean);
+])].filter(Boolean));
 
-const teamEmailsFor = (e, old = null) => [...new Set([
+const teamEmailsFor = (e, old = null) => noMon([...new Set([
   ctx.me ? ctx.me.email : '',
   e.ownerEmail,
   ...ctx.team.map(t => t.email),
   ...(e.teamEmails || []),
   ...(old ? (old.members || []).filter(m => m !== old.inviteeEmail && !(old.watchers || []).includes(m)) : [])
-])].filter(Boolean);
+])].filter(Boolean));
 
 const others = ev => (ev.members || []).filter(m => m !== ctx.me.email);
 
@@ -484,7 +493,12 @@ async function writeExistingEvent(old, patch) {
   delete data.id;
   const owner = isMine(old, ctx.me);
   if (!owner) for (const key of eventOwnerFields) delete data[key];
-  if (ctx.store.patchEvent) return ctx.store.patchEvent(old.id, data);
+  if (ctx.store.patchEvent) {
+    /* rules cap work per write: very large edits go in small chunks (audit fields repeat in each) */
+    let r;
+    for (const c of splitPatch(data, 8)) r = await ctx.store.patchEvent(old.id, c);
+    return r;
+  }
   if (!owner) throw new Error('Team edits need partial updates');
   return ctx.store.save({ ...old, ...data });
 }
@@ -1657,7 +1671,7 @@ document.addEventListener('click', async ev => {
     document.querySelectorAll('.ac-drop').forEach(d => d.classList.add('hidden'));
   }
   if (ev.target.closest('a[href]')) return;
-  const t = ev.target.closest('[data-act],[data-ans],[data-ph],[data-open],[data-nopen],[data-day],[data-nav],[data-v],[data-kind],[data-cf],[data-th],[data-accent],[data-pick],[data-kh],[data-acpick],[data-stat],[data-hap],[data-padd],[data-vfill],[data-xk],[data-tone],[data-rem],[data-accp],[data-sumaccp],[data-ktab],[data-dkt],[data-payadd],[data-paysave],[data-paydel],[data-qamt],[data-sharekh],[data-adddate],[data-wa],[data-bulk],[data-bdir],[data-qbulk],[data-remadd],[data-lang],[data-setlang],[data-appr],[data-htype],[data-qact],[data-qflt],[data-qcat],[data-qalb],[data-qtplm],[data-qtplt]');
+  const t = ev.target.closest('[data-act],[data-ans],[data-ph],[data-open],[data-nopen],[data-day],[data-nav],[data-v],[data-kind],[data-cf],[data-th],[data-accent],[data-pick],[data-kh],[data-acpick],[data-stat],[data-hap],[data-padd],[data-vfill],[data-xk],[data-tone],[data-rem],[data-accp],[data-sumaccp],[data-ktab],[data-dkt],[data-payadd],[data-paysave],[data-paydel],[data-qamt],[data-sharekh],[data-adddate],[data-wa],[data-bulk],[data-bdir],[data-qbulk],[data-remadd],[data-lang],[data-setlang],[data-appr],[data-htype],[data-qact],[data-qflt],[data-qcat],[data-qalb],[data-qtplm],[data-qtplt],[data-mon]');
   if (!t) return;
   const d = t.dataset;
 
@@ -1669,6 +1683,9 @@ document.addEventListener('click', async ev => {
     saveSettingsCloud();
     return;
   }
+
+  /* Monitor accounts: only schedule viewing, notifications and logout are allowed. Rules enforce the same on the server. */
+  if (ctx.myRole === 'monitor' && !(d.mon || d.nopen || ['close', 'logout', 'readall'].includes(d.act))) return;
 
   if (!ctx.store) return toast('App tayar ho rahi hai...');
 
@@ -2041,6 +2058,8 @@ document.addEventListener('click', async ev => {
   if (d.act === 'mkmember') return makeMember();
   if (d.act === 'rmteam') return rmTeam(d.id);
   if (d.act === 'rnteam') return renameTeam(d.id);
+  if (d.act === 'roleteam') return setMemberRole(d.id);
+  if (d.act === 'assignmon') return assignMonitor(ctx.editing && ctx.editing.id);
   if (d.act === 'credteam') return showMemberUsername(d.id);
   if (d.act === 'savestudio') { const n = ($('#sStudio')?.value || '').trim(); if (n.length < 2) return toast('Studio ka naam likhein'); await setStudio(n); return toast('Studio naam save ho gaya'); }
   if (d.act === 'close') return closeSheet(ctx);
@@ -2129,9 +2148,11 @@ document.addEventListener('click', async ev => {
   if (d.kind) return showForm(null, d.kind, ctx, ctx.presetDate);
   if (d.th) { ctx.themePref = d.th; lsSet('me_theme', d.th); applyTheme(); saveSettingsCloud(); document.querySelectorAll('#thModeSeg button').forEach(b => b.classList.toggle('on', b.dataset.th === d.th)); return; }
   if (d.accent) { ctx.accentPref = d.accent; lsSet('me_accent', d.accent); applyTheme(); saveSettingsCloud(); document.querySelectorAll('#thSeg button').forEach(b => b.classList.toggle('on', b.dataset.accent === d.accent)); return; }
+  if (d.mon) { const v = ctx.views.find(x => x.id === d.mon); if (v) showMonitorDetail(v); return; }
   if (d.nopen) {
     const n = ctx.notifs.find(x => x.id === d.nopen); if (!n) return;
     if (!n.read) { try { await ctx.store.markRead([n.id]); } catch { /* ignore */ } n.read = true; updateBell(); }
+    if (ctx.myRole === 'monitor') { const v = ctx.views.find(x => x.id === n.eventId); if (v) showMonitorDetail(v); return; }
     if (n.type === 'signup_req') { await refreshPendingUsers(); return showApprovals(ctx); }
     if (/^team_/.test(n.type)) return showTeam(ctx);
     const e = ctx.events.find(x => x.id === n.eventId);
@@ -2396,7 +2417,7 @@ $('#view').addEventListener('scroll', () => {
   else if (t < fabTop - 8 || t < 20) f.classList.remove('mini');
   fabTop = t;
 }, { passive: true });
-$('#btnAvatar').onclick = () => { if (ctx.store) showSettings(ctx, ''); };
+$('#btnAvatar').onclick = () => { if (!ctx.store) return; if (ctx.myRole === 'monitor') showMonitorMenu(ctx); else showSettings(ctx, ''); };
 $('#btnBell').onclick = () => showNotifs(ctx);
 setInterval(() => { if (!document.hidden) rotTick(); }, 5000);
 $('#sheet').addEventListener('click', ev => { if (ev.target.id === 'sheet') closeSheet(ctx); });
@@ -2581,7 +2602,7 @@ $('#btnTrial').onclick = async () => {
   } catch { b.disabled = false; b.textContent = '7 Din Free Trial Shuru Karein'; toast('Trial shuru nahi hua, dobara koshish karein'); }
 };
 
-let unsubE = () => {}, unsubN = () => {}, unsubS = () => {}, unsubP = () => {}, nativeInit = false;
+let unsubE = () => {}, unsubN = () => {}, unsubS = () => {}, unsubP = () => {}, unsubR = () => {}, unsubV = () => {}, nativeInit = false;
 
 async function resolveStatus(u, p) {
   if (u.email === ADMIN_EMAIL) { ctx.plan = null; ctx.planBan = ''; return 'approved'; }
@@ -2739,9 +2760,11 @@ function showAuth() {
   clearLegacyMemberCredentials(ctx.me?.email);
   $('#gsTeam')?.replaceChildren();
   ctx.me = null; ctx.events = []; ctx.allEv = []; ctx.trash = []; ctx.team = [];
+  ctx.myRole = ''; ctx.views = []; ctx.gen++; viewMap.clear(); applyRoleUI();
   ctx.notifs = []; ctx.studios = []; ctx.pendingUsers = []; evSig = ''; pastShown = false; resetSchedSig();
   try { unsubE(); } catch {} try { unsubN(); } catch {} try { unsubS(); } catch {} try { unsubP(); } catch {}
   unsubE = unsubN = unsubS = unsubP = () => {};
+  stopRoleListeners();
   lsDel('me_user');
   hideBoot(); showLoader(false);
   $('#auth').classList.remove('hidden'); $('#gate').classList.add('hidden'); $('#app').classList.add('hidden'); $('#gsetup').classList.add('hidden');
@@ -2850,6 +2873,7 @@ function applyProfileFields(p, u, liveUpdate = false) {
     saveQuoteCfg(ctx.me, merged);
   }
 
+  if (ctx.me && isOwner(ctx.me) && ctx.team.length) queueReconcileRoles();
   if (liveUpdate) { setBar(); schedRender(); }
 }
 
@@ -2858,6 +2882,7 @@ function showGate(status) {
   try { closeSheet(ctx); } catch { /* ignore */ }
   try { unsubE(); } catch {} try { unsubN(); } catch {} try { unsubS(); } catch {}
   unsubE = unsubN = unsubS = () => {};
+  stopRoleListeners();
   $('#auth').classList.add('hidden'); $('#app').classList.add('hidden'); $('#gsetup').classList.add('hidden');
   $('#gate').classList.remove('hidden');
   const member = !!(ctx.me && ctx.me.role === 'member');
@@ -2962,6 +2987,7 @@ function showUser(u, deferEnter = false) {
   if (cachedStatus === 'approved' && snap && planInfo(snap).state === 'expired') cachedStatus = 'expired';
   ctx.me = { ...u, studio: lsGet('me_studio_' + u.email, ''), role: lsGet('me_role_' + u.email, isAdm ? 'admin' : 'user'), status: cachedStatus };
   ctx.plan = snap ? planInfo(snap) : null; setPlanBan();
+  ctx.myRole = cleanRole(lsGet('me_myrole_' + u.email, '')); applyRoleUI();
   if (deferEnter) {
     hideBoot();
     const lt = $('#ldr .ldr-t');
@@ -3072,7 +3098,7 @@ async function checkMinBuildLock() {
 }
 
 async function recoverStudioFallback(u) {
-  if (!ctx.me || ctx.me.email !== u.email || ctx.me.studio) return;
+  if (!ctx.me || ctx.me.email !== u.email || ctx.me.studio || ctx.myRole === 'monitor') return;
   let found = '';
   const evSt = ctx.allEv.find(e => e.studio && isStudioPartner(e, ctx.me, ctx.team));
   if (evSt) found = evSt.studio;
@@ -3263,9 +3289,193 @@ async function driveOnboard() {
 }
 const maybeAskDrive = driveOnboard;
 
+/* ================= Roles: owner / admin / monitor ================= */
+const viewMap = new Map();
+const noop = () => {};
+function stopRoleListeners() {
+  try { unsubR(); } catch { /* ignore */ }
+  try { unsubV(); } catch { /* ignore */ }
+  unsubR = unsubV = noop;
+}
+function applyRoleUI() { document.body.classList.toggle('is-monitor', ctx.myRole === 'monitor'); }
+
+/* Remove locally cached copies of data a monitor must not hold (already-downloaded device cache of the
+   Firestore SDK itself can only be wiped by clearing app data; remote erase is not possible). */
+function clearSensitiveCaches(email) {
+  ['me_ev_', 'me_st_', 'me_quotes_'].forEach(k => lsDel(k + email));
+  ['me_auto_backup_cache', 'me_last_backup', 'me_nshown', 'me_calmap'].forEach(k => lsDel(k));
+}
+
+function applyViews(l) {
+  ctx.views = (l || []).filter(v => v && v.id && (v.viewers || []).includes(ctx.me.email))
+    .map(v => ({ id: v.id, title: v.title || '', type: v.type || '', kind: v.kind || 'personal', date: v.date || '', start: v.start || '', end: v.end || '', venue: v.venue || '', venueMap: v.venueMap || '', phase: v.phase || 'confirmed', programs: Array.isArray(v.programs) ? v.programs : [], updatedAt: v.updatedAt || '' }));
+  schedRender();
+}
+
+function switchRoleMode() {
+  const u = ctx.me; if (!u) return;
+  ctx.gen++;
+  try { unsubE(); } catch { /* ignore */ } try { unsubN(); } catch { /* ignore */ } try { unsubS(); } catch { /* ignore */ }
+  unsubE = unsubN = unsubS = noop;
+  stopRoleListeners();
+  if (ctx.myRole === 'monitor') clearSensitiveCaches(u.email);
+  ctx.allEv = []; ctx.events = []; ctx.trash = []; ctx.studios = []; ctx.notifs = []; ctx.views = []; evSig = '';
+  viewMap.clear(); applyRoleUI(); updateBell();
+  try { closeSheet(ctx); } catch { /* ignore */ }
+  render.k = '';
+  connect(ctx.me);
+  ctx.view = 'dash'; setBar(); render();
+}
+
+function applyMyRole(r, fromCache = false) {
+  if (!ctx.me) return;
+  if (!r && fromCache) return; /* an offline "no such doc" must not strip a role */
+  const role = r ? cleanRole(r.role) : '';
+  if (role === ctx.myRole) return;
+  const was = ctx.myRole;
+  ctx.myRole = role; lsSet('me_myrole_' + ctx.me.email, role);
+  if ((role === 'monitor') !== (was === 'monitor')) switchRoleMode();
+  else { restartViewListener(); setBar(); schedRender(); }
+}
+
+async function resolveMyRole() {
+  const email = ctx.me && ctx.me.email;
+  if (!email || !ctx.store || !ctx.store.getRole) return;
+  try { const r = await ctx.store.getRole(email); if (ctx.me && ctx.me.email === email) applyMyRole(r); } catch { /* ignore */ }
+}
+
+function startRoleListeners(u, live) {
+  if (ctx.store.onRole && u.email !== ADMIN_EMAIL) {
+    unsubR = ctx.store.onRole(u.email, (r, fc) => { if (live()) applyMyRole(r, fc); }, () => {}) || noop;
+  }
+  restartViewListener();
+}
+
+function restartViewListener() {
+  try { unsubV(); } catch { /* ignore */ }
+  unsubV = noop;
+  const me = ctx.me; if (!me || !ctx.store || !ctx.store.onViews || ctx.myRole === 'monitor') return;
+  const kind = isOwner(me) ? 'owner' : ctx.myRole === 'admin' ? 'admin' : '';
+  if (!kind) return;
+  const gen = ctx.gen;
+  unsubV = ctx.store.onViews(kind, me.email, l => {
+    if (gen !== ctx.gen || !ctx.me) return;
+    viewMap.clear(); (l || []).forEach(v => viewMap.set(v.id, v));
+    queueViews();
+  }, () => {}) || noop;
+}
+
+let viewT = 0;
+function queueViews() { clearTimeout(viewT); viewT = setTimeout(syncViews, 1200); }
+const sameView = (a, b) => viewSig({ ...a, updatedAt: '' }) === viewSig({ ...b, updatedAt: '' });
+async function syncViews() {
+  const me = ctx.me, store = ctx.store, gen = ctx.gen;
+  if (!me || !store || !store.saveView || !viewMap.size) return;
+  const owner = isOwner(me);
+  if (!owner && ctx.myRole !== 'admin') return;
+  for (const e of ctx.allEv) {
+    if (ctx.gen !== gen || ctx.me !== me) return;
+    const cur = viewMap.get(e.id); if (!cur) continue;
+    try {
+      if (owner) {
+        if (e.ownerEmail !== me.email) continue;
+        if (e.deletedAt || e.block) { await store.delView(e.id); continue; }
+        const want = buildView(e, { admins: adminList(ctx.team), viewers: cur.viewers });
+        if (!sameView(want, cur)) await store.saveView(want);
+      } else if (!e.deletedAt) {
+        const want = buildView(e, { admins: cur.admins, viewers: cur.viewers });
+        if (sameView(want, cur)) continue;
+        const patch = {};
+        ['title', 'type', 'kind', 'date', 'start', 'end', 'venue', 'venueMap', 'phase', 'programs', 'updatedAt'].forEach(k => { patch[k] = want[k]; });
+        await store.patchView(e.id, patch);
+      }
+    } catch { /* retry on next change */ }
+  }
+}
+
+/* The roles/{member} docs are the truth; the role copy inside ctx.team is only a mirror. Heal the mirror
+   (e.g. fresh device, or the team list was saved before the profile arrived) so monitors never get re-added to events. */
+let recT = 0;
+function queueReconcileRoles() { clearTimeout(recT); recT = setTimeout(reconcileRoles, 800); }
+async function reconcileRoles() {
+  const me = ctx.me, store = ctx.store, gen = ctx.gen;
+  if (!me || !store || !store.getRole || !isOwner(me)) return;
+  const mem = ctx.team.filter(t => /@member\.myevent\.app$/.test(t.email));
+  if (!mem.length) return;
+  const found = new Map(); let changed = false;
+  for (const t of mem) {
+    let role = '';
+    try {
+      const r = await store.getRole(t.email);
+      role = r && r.owner === me.email ? cleanRole(r.role) : '';
+    } catch (er) {
+      if (!er || er.code !== 'permission-denied') return; /* offline etc.: keep what we have */
+    }
+    if (ctx.gen !== gen || ctx.me !== me) return;
+    found.set(t.email, role);
+    if (role !== cleanRole(t.role)) changed = true;
+  }
+  if (!changed) return;
+  ctx.team = ctx.team.map(x => found.has(x.email) ? { ...x, role: found.get(x.email) } : x);
+  saveTeam(); syncMembers(); queueViews(); schedRender();
+}
+
+async function pruneViewer(email) {
+  for (const cur of [...viewMap.values()]) {
+    if (!(cur.viewers || []).includes(email)) continue;
+    const viewers = cur.viewers.filter(x => x !== email);
+    try { if (viewers.length) await ctx.store.saveView({ ...cur, viewers }); else await ctx.store.delView(cur.id); } catch { /* ignore */ }
+  }
+}
+
+async function assignMonitor(id) {
+  if (!ctx.me || !isOwner(ctx.me)) return toast('Sirf studio owner monitor chun sakta hai');
+  const e = ctx.allEv.find(x => x.id === id);
+  if (!e || e.block || e.deletedAt || !isMine(e, ctx.me)) return toast('Ye event monitor ko nahi diya ja sakta');
+  const mons = ctx.team.filter(t => cleanRole(t.role) === 'monitor');
+  if (!mons.length) return toast('Pehle Team mein kisi member ka role Monitor karein');
+  const cur = (viewMap.get(id) || {}).viewers || [];
+  const pick = await askAssign(titleOf(e), mons, cur);
+  if (!pick) return;
+  try {
+    const v = buildView(e, { admins: adminList(ctx.team), viewers: pick });
+    if (pick.length) await ctx.store.saveView(v); else if (cur.length) await ctx.store.delView(id);
+    const added = pick.filter(x => !cur.includes(x)), removed = cur.filter(x => !pick.includes(x));
+    const shell = { id: e.id, title: v.title, date: v.date };
+    if (added.length) sendNotif(added, 'monitor', 'Aap ko ek event ka schedule dikhaya gaya hai.', shell);
+    if (removed.length) sendNotif(removed, 'monitor', 'Ek event ka schedule ab aap ko nahi dikhaya jayega.', shell);
+    toast(pick.length ? 'Monitor ko schedule mil gaya' : 'Monitor hata diya');
+  } catch { toast('Save nahi hua. Dobara koshish karein'); }
+}
+
+async function setMemberRole(email) {
+  if (!ctx.me || !isOwner(ctx.me)) return toast('Sirf studio owner role de sakta hai');
+  const t = ctx.team.find(x => x.email === email); if (!t) return;
+  if (!/@member\.myevent\.app$/.test(email)) return toast('Role sirf member account ko diya ja sakta hai. Is partner ka apna account hai.');
+  const pick = await askRole(t.name, t.role);
+  if (pick === null) return;
+  const role = pick === 'none' ? '' : cleanRole(pick);
+  if (role === cleanRole(t.role)) return;
+  const actor = ctx.me.email;
+  try {
+    if (role) await ctx.store.setRole(email, role, actor); else await ctx.store.delRole(email);
+  } catch { return toast('Role save nahi hua. Dobara koshish karein'); }
+  if (ctx.me?.email !== actor) return;
+  ctx.team = ctx.team.map(x => x.email === email ? { ...x, role } : x);
+  saveTeam();
+  if (role !== 'monitor') await pruneViewer(email);
+  sendNotif([email], role === 'monitor' ? 'monitor' : 'team_add', role ? `${ctx.me.name} ne aap ka role ${roleName(role)} kar diya.` : `${ctx.me.name} ne aap ka role hata diya.`, null);
+  syncMembers(); queueViews(); showTeam(ctx); render();
+  toast(role ? `Role: ${roleName(role)}` : 'Role hata diya');
+}
+
 function connect(u, { deferEnter = false } = {}) {
   if (!ctx.store) return;
   try { unsubE(); } catch {} try { unsubN(); } catch {} try { unsubS(); } catch {} try { unsubP(); } catch {}
+  stopRoleListeners();
+  const gen = ++ctx.gen;
+  const live = () => gen === ctx.gen && !!ctx.me && ctx.me.email === u.email;
+  const monitor = ctx.myRole === 'monitor';
   if (!deferEnter) lsSet('me_user', JSON.stringify({ email: u.email, name: u.name }));
   flushErrorQueue(ctx.store, ctx);
   bioCheck().then(r => { ctx.bioAvail = !!(r && r.available); });
@@ -3312,30 +3522,50 @@ function connect(u, { deferEnter = false } = {}) {
     }) || (() => {});
   }
 
-  unsubE = ctx.store.onEvents(l => {
-    lastSync = Date.now(); rotTick(); applyEvents(l, u); rEv();
-  }, er => {
+  const denied = er => {
     rEv();
+    if (!live()) return;
     if (er && er.code === 'permission-denied') {
-      loadProfile(ctx.me, { deferEnter: waitingRestore }).then(() => { if (ctx.me && !blockedSt(ctx.me.status)) toast('Firestore Rules update karein'); });
+      /* a monitor account is denied raw events by design: check the role first, then fall back to the old hint */
+      resolveMyRole().then(() => {
+        if (!live() || ctx.myRole === 'monitor') return;
+        loadProfile(ctx.me, { deferEnter: waitingRestore }).then(() => { if (ctx.me && !blockedSt(ctx.me.status)) toast('Firestore Rules update karein'); });
+      });
     } else toast('Data load nahi hua');
-  }) || (() => {});
+  };
+  if (monitor) {
+    ctx.allEv = []; ctx.events = []; ctx.trash = []; ctx.studios = [];
+    unsubE = (ctx.store.onViews && ctx.store.onViews('viewer', u.email, l => {
+      if (!live()) return;
+      lastSync = Date.now(); applyViews(l); rEv();
+    }, denied)) || (() => { rEv(); });
+    rSt();
+  } else {
+    unsubE = ctx.store.onEvents(l => {
+      if (!live()) return;
+      lastSync = Date.now(); rotTick(); applyEvents(l, u); rEv();
+    }, denied) || (() => {});
 
-  try { ctx.studios = JSON.parse(lsGet('me_st_' + u.email, '[]')) || []; } catch { ctx.studios = []; }
-  unsubS = (ctx.store.onStudios && ctx.store.onStudios(l => {
-    ctx.studios = l; lsSet('me_st_' + u.email, JSON.stringify(l)); rSt();
-    if (ctx.view === 'khata') render();
-  }, () => { rSt(); })) || (() => { rSt(); });
+    try { ctx.studios = JSON.parse(lsGet('me_st_' + u.email, '[]')) || []; } catch { ctx.studios = []; }
+    unsubS = (ctx.store.onStudios && ctx.store.onStudios(l => {
+      if (!live()) return;
+      ctx.studios = l; lsSet('me_st_' + u.email, JSON.stringify(l)); rSt();
+      if (ctx.view === 'khata') render();
+    }, () => { rSt(); })) || (() => { rSt(); });
+  }
 
   unsubN = ctx.store.onNotifs(l => {
-    ctx.notifs = l.filter(n => n.to === u.email && sinceJoin(n, ctx.me)).sort((a, b) => a.createdAt < b.createdAt ? 1 : -1);
-    updateBell(); alertNew(); processTeamNotifs();
-  }, () => {}) || (() => {});
+    if (!live()) return;
+    ctx.notifs = l.filter(n => n.to === u.email && (!monitor || n.type === 'monitor') && sinceJoin(n, ctx.me)).sort((a, b) => a.createdAt < b.createdAt ? 1 : -1);
+    updateBell(); alertNew(); if (!monitor) processTeamNotifs();
+  }, () => {}, { onlyMonitor: monitor }) || (() => {});
+
+  startRoleListeners(u, live);
 
   let profStatus = 'pending';
   loadProfile(u, { deferEnter }).then(s => {
     profStatus = s;
-    if (!blockedSt(s)) restoreQuotesFromCloud(ctx).then(ch => { if (ch && ctx.view === 'quote') render(); });
+    if (!blockedSt(s) && ctx.myRole !== 'monitor') restoreQuotesFromCloud(ctx).then(ch => { if (ch && ctx.view === 'quote') render(); });
   }).finally(rProf);
   checkMinBuildLock();
 
@@ -3351,10 +3581,10 @@ function connect(u, { deferEnter = false } = {}) {
         return;
       }
       enterWorkspace(ctx.me, true);
-      queueCal(() => ctx);
+      if (ctx.myRole !== 'monitor') queueCal(() => ctx);
       if (u.email === ADMIN_EMAIL) refreshPendingUsers();
-      if (ctx.team.length) setTimeout(() => { if (ctx.me && ctx.me.email === u.email) syncMembers(); }, 1500);
-      restoreQuotesFromCloud(ctx).then(ch => { if (ch && ctx.view === 'quote') render(); });
+      if (ctx.team.length && ctx.myRole !== 'monitor') setTimeout(() => { if (ctx.me && ctx.me.email === u.email) syncMembers(); }, 1500);
+      if (ctx.myRole !== 'monitor') restoreQuotesFromCloud(ctx).then(ch => { if (ch && ctx.view === 'quote') render(); });
       let shown = false;
       try { shown = await driveOnboard(); } catch { /* ignore */ }
       if (!ctx.me || ctx.me.email !== u.email) return;

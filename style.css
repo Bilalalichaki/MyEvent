@@ -1306,3 +1306,9 @@ button.chip,.rq button,.gbtn{min-height:34px;border-radius:999px;font-weight:600
   .boot-name, .boot-sub, .bhex { opacity: 1; }
   .auth-card.ok .tick { stroke-dashoffset: 0; }
 }
+
+/* Monitor accounts: schedule only */
+body.is-monitor .nav, body.is-monitor #fab { display: none !important; }
+body.is-monitor .view { padding-bottom: 24px; }
+.mon-card { cursor: pointer; display: block; }
+.mon-card .uhead { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
