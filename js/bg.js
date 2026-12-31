@@ -1,3 +1,4 @@
+import { assertSafeImage } from './imgsafe.js';
 /* Background picture: pick, preview, apply */
 import { lsGet, lsSet, lsDel } from './utils.js';
 
@@ -65,7 +66,7 @@ export function applyBg(th) {
 
 /* read a gallery file -> compressed JPEG dataURL */
 export function bgReadFile(file, max = 1280) {
-  return new Promise((res, rej) => {
+  return assertSafeImage(file).then(() => new Promise((res, rej) => {
     const fr = new FileReader();
     fr.onerror = () => rej(new Error('read'));
     fr.onload = () => {
@@ -89,5 +90,5 @@ export function bgReadFile(file, max = 1280) {
       im.src = fr.result;
     };
     fr.readAsDataURL(file);
-  });
+  }));
 }

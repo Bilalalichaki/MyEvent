@@ -6,5 +6,7 @@
   "orientation": "portrait",
   "background_color": "#f6f5f0",
   "theme_color": "#0f766e",
-  "icons": []
+  "icons": [
+    { "src": "img/logo.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
 }

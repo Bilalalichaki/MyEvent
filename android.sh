@@ -37,6 +37,7 @@ if [ -f google-services.json ]; then npm i @capacitor/push-notifications@7; fi
 export * as app from 'firebase/app';
 export * as auth from 'firebase/auth';
 export * as firestore from 'firebase/firestore';
+export * as functions from 'firebase/functions';
 EOF
   npx esbuild fb-entry.js --bundle --format=esm --minify --outfile=www/fb.js
 ) || echo "Firebase bundle skip ho gaya (app internet se load kare gi)"
@@ -99,7 +100,7 @@ fi
 # App icon (agar ye step fail ho to bhi APK ban jaye gi)
 (
   python3 -c "import PIL" 2>/dev/null || pip install -q pillow --break-system-packages
-  python3 make_icon.py
+  python3 make_logo.py
   npx --yes @capacitor/assets@3 generate --android
 ) || echo "Icon step skip ho gaya"
 

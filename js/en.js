@@ -889,5 +889,14 @@ export const EN = {"\"Allow from this source\" on karke wapas aayen, phir \"Inst
 "Save nahi hua. Dobara koshish karein":"Not saved. Try again",
 "Aap ko ek event ka schedule dikhaya gaya hai.":"A schedule has been shared with you.",
 "Ek event ka schedule ab aap ko nahi dikhaya jayega.":"An event schedule will no longer be shown to you.",
+"Server Backend ON":"Server Backend ON",
+"Sirf tab chalu karein jab Functions deploy ho chuke hon":"Turn on only after Functions are deployed",
+"Sirf JPG, PNG ya WebP picture chalegi":"Only JPG, PNG or WebP pictures are allowed",
+"Picture bohat bari hai (12 MB tak)":"Picture is too large (up to 12 MB)",
+"Picture khali hai":"Picture is empty",
+"Password badal diya. Member ko naya password batayein":"Password changed. Tell the member the new password",
+"Password kamzor hai: 8+ harf, harf aur number":"Password is weak: 8+ characters with letters and a number",
+"Password nahi badla":"Password was not changed",
+"Sirf studio owner member account bana sakta hai":"Only the studio owner can create member accounts",
 "Role chunne tak ye members purane tareeqe se kaam karte rahenge.":"Until a role is chosen these members keep working the old way."
 };

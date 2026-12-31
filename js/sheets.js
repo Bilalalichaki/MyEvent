@@ -993,6 +993,7 @@ export function showTeam(ctx) {
         return `<div class="tmcard">${avatarOf(t.name)}<div class="tmi"><b>${esc(t.name)}</b><small>${mem ? '@' + esc(t.username || t.email.split('@')[0]) + ' · Member' : esc(t.email)}</small>${roleBtn}</div><div class="tmb">
           <button class="icon-btn" data-act="rnteam" data-id="${esc(t.email)}" aria-label="Naam badlo">${ic('edit')}</button>
           ${mem && isOwner(ctx.me) ? `<button class="icon-btn" data-act="credteam" data-id="${esc(t.email)}" aria-label="Username">${ic('person')}</button>` : ''}
+          ${mem && isOwner(ctx.me) && ctx.appConfig && ctx.appConfig.flags && ctx.appConfig.flags.backend === true ? `<button class="icon-btn" data-act="pwmember" data-id="${esc(t.email)}" aria-label="Naya password">${ic('lock')}</button>` : ''}
           <button class="icon-btn bad" data-act="rmteam" data-id="${esc(t.email)}" aria-label="Hatao">${ic('trash')}</button></div></div>`;
       }).join('')}</div>` : empty('users', 'Abhi koi teammate add nahi')}
       ${sec('Naya Member')}
@@ -1039,7 +1040,7 @@ export function showApprovals(ctx) {
   const need = all.filter(needsAction), rest = all.filter(u => !needsAction(u) && (u.status || 'approved') !== 'rejected');
   const cfg = ctx.appConfig || {};
   const minB = Number(cfg.minBuild) || 0;
-  const flags = { quote: true, drive: true, signup: true, backup: true, ...(cfg.flags || {}) };
+  const flags = { quote: true, drive: true, signup: true, backup: true, backend: false, ...(cfg.flags || {}) };
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">${tr('admin_approvals')} (${need.length})</div></div>
     <div class="sh-body">
       <div class="accsum">${[['Total', all.length], ['Trial', all.filter(u => planInfo(u).state === 'trial').length], ['Paid', all.filter(u => planInfo(u).state === 'paid').length], ['Expired', all.filter(u => planInfo(u).state === 'expired').length]].map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join('')}</div>
@@ -1059,6 +1060,7 @@ export function showApprovals(ctx) {
         <div class="row-sw"><div class="tx"><b>Google Drive Backup ON</b></div><label class="sw"><input type="checkbox" id="admFlgDrive" ${flags.drive !== false ? 'checked' : ''}><i></i></label></div>
         <div class="row-sw"><div class="tx"><b>New User Signups ON</b></div><label class="sw"><input type="checkbox" id="admFlgSignup" ${flags.signup !== false ? 'checked' : ''}><i></i></label></div>
         <div class="row-sw"><div class="tx"><b>Cloud Auto-Backup ON</b></div><label class="sw"><input type="checkbox" id="admFlgBackup" ${flags.backup !== false ? 'checked' : ''}><i></i></label></div>
+        <div class="row-sw"><div class="tx"><b>Server Backend ON</b><small>Sirf tab chalu karein jab Functions deploy ho chuke hon</small></div><label class="sw"><input type="checkbox" id="admFlgServer" ${flags.backend === true ? 'checked' : ''}><i></i></label></div>
         <button type="button" class="btn" data-act="saveminbuild" style="margin-top:10px">Save Security &amp; Feature Flags</button>
       </div>
     </div>`, 'full');

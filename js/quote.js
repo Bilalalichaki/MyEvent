@@ -1,3 +1,4 @@
+import { assertSafeImage } from './imgsafe.js';
 import { $, ask, esc, fmtDate, ic, jget, lsGet, lsSet, num, rs, today, toast } from './utils.js';
 import { Pdf, prepPdfImage } from './pdf.js';
 
@@ -416,7 +417,7 @@ export function calcQuoteTotals(q, cfg) {
 
 /* ================= Image Compression Helper ================= */
 export function readCompressedImage(file, maxW = 1200, maxH = 1680, asPng = false, maxBytes = 0) {
-  return new Promise((resolve, reject) => {
+  return assertSafeImage(file).then(() => new Promise((resolve, reject) => {
     const fr = new FileReader();
     fr.onerror = () => reject(new Error('Could not read image'));
     fr.onload = () => {
@@ -462,7 +463,7 @@ export function readCompressedImage(file, maxW = 1200, maxH = 1680, asPng = fals
       im.src = fr.result;
     };
     fr.readAsDataURL(file);
-  });
+  }));
 }
 
 /* ================= Quotation Builder Draft State ================= */

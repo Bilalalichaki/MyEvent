@@ -3,6 +3,19 @@ import { normPhone } from './utils.js';
 import { ADMIN_EMAIL } from './i18n.js';
 import { sanitizeEvent } from './model.js';
 
+/* Offline demo accounts: passwords are stored only as salted PBKDF2 hashes, never as text */
+const hexOf = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+async function hashPw(pass, salt = hexOf(crypto.getRandomValues(new Uint8Array(16)))) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: new TextEncoder().encode(salt), iterations: 120000, hash: 'SHA-256' }, k, 256);
+  return 'pbkdf2$' + salt + '$' + hexOf(bits);
+}
+async function checkPw(pass, stored) {
+  if (typeof stored !== 'string') return false;
+  if (!stored.startsWith('pbkdf2$')) return pass === stored; /* old plain entry: accepted once, then upgraded */
+  return (await hashPw(pass, stored.split('$')[1])) === stored;
+}
+
 export function localStore() {
   const get = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
   const set = (k, v) => localStorage.setItem(k, JSON.stringify(v));
@@ -24,7 +37,7 @@ export function localStore() {
       if (u[email]) throw new Error('Ye email pehle se mojood hai');
       if (username && Object.keys(u).some(k => u[k].username === username)) throw new Error('Ye username kisi aur ne le liya hai');
       const status = email === ADMIN_EMAIL ? 'approved' : 'pending';
-      u[email] = { name, pass, username: username || '', studio: studio || '', lang, status, createdAt: new Date().toISOString() };
+      u[email] = { name, pass: await hashPw(pass), username: username || '', studio: studio || '', lang, status, createdAt: new Date().toISOString() };
       set('me_users', u); set('me_session', email);
       authCb({ email, name });
     },
@@ -35,7 +48,8 @@ export function localStore() {
         if (k) email = k;
       }
       const u = all[email];
-      if (!u || u.pass !== pass) throw new Error('Email / username ya password ghalat hai');
+      if (!u || !(await checkPw(pass, u.pass))) throw new Error('Email / username ya password ghalat hai');
+      if (!String(u.pass).startsWith('pbkdf2$')) { u.pass = await hashPw(pass); set('me_users', all); }
       set('me_session', email);
       authCb({ email, name: u.name });
       return email;
@@ -48,10 +62,11 @@ export function localStore() {
       if (s) { delete u[s]; set('me_users', u); }
       localStorage.removeItem('me_session'); authCb(null);
     },
+    async resetMemberPassword() { throw new Error('Password reset sirf online app mein chalta hai'); },
     async createMember({ name, username, pass, studio, admin }) {
       const u = get('me_users', {}), email = username + '@member.myevent.app';
       if (u[email] || Object.keys(u).some(k => u[k].username === username)) throw new Error('Ye username kisi aur ne le liya hai');
-      u[email] = { name, pass, username, studio: studio || '', role: 'member', status: 'approved', team: [admin] };
+      u[email] = { name, pass: await hashPw(pass), username, studio: studio || '', role: 'member', status: 'approved', team: [admin] };
       set('me_users', u);
       return { email, name, username };
     },
@@ -182,11 +197,11 @@ export function localStore() {
 }
 
 export async function firebaseStore() {
-  let app, A, F;
+  let app, A, F, FN = null;
   try {
     let m;
     try { m = await import('./fb.js'); } catch { m = await import('../fb.js'); }
-    app = m.app; A = m.auth; F = m.firestore;
+    app = m.app; A = m.auth; F = m.firestore; FN = m.functions || null;
   } catch {
     const base = 'https://www.gstatic.com/firebasejs/10.12.2/';
     const [a, b, c] = await Promise.all([
@@ -283,7 +298,16 @@ export async function firebaseStore() {
         throw er;
       }
     },
-    async createMember({ name, username, pass, studio, admin }) {
+    /* Server functions (Cloud Functions). Only used when the Admin flag "Server Backend" is ON. */
+    async backend(name, data) {
+      if (!FN) FN = await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js');
+      const call = FN.httpsCallable(FN.getFunctions(fapp, 'us-central1'), name);
+      try { return (await call(data)).data; }
+      catch (er) { throw new Error((er && er.message && !/^internal$/i.test(er.message)) ? er.message : 'Server se kaam nahi hua. Dobara koshish karein'); }
+    },
+    async resetMemberPassword(email, pass) { return this.backend('resetMemberPassword', { email, pass }); },
+    async createMember({ name, username, pass, studio, admin, viaBackend }) {
+      if (viaBackend) return this.backend('createMember', { name, username, pass });
       const t = await F.getDoc(F.doc(db, 'usernames', username));
       if (t.exists()) throw new Error('Ye username kisi aur ne le liya hai');
       const email = username + '@member.myevent.app';

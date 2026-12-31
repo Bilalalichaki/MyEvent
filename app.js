@@ -1259,6 +1259,24 @@ async function renameTeam(email) {
   saveTeam(); showTeam(ctx); render(); toast('Naam badal diya');
 }
 
+const serverOn = () => !!(ctx.appConfig && ctx.appConfig.flags && ctx.appConfig.flags.backend === true && ctx.store && ctx.store.mode === 'online');
+
+/* Owner sets a new password for a member. The password goes straight to the server function (hashed there). */
+async function resetMemberPw(email) {
+  if (!ctx.me || !isOwner(ctx.me) || !serverOn()) return;
+  const t = ctx.team.find(x => x.email === email); if (!t) return;
+  const d = $('#dlg');
+  const pass = await new Promise(res => {
+    d.innerHTML = `<div class="dlg pop"><p><b>${esc(t.name)} ka naya password</b><br><small>8+ harf, harf aur number</small></p><input id="npIn" type="password" autocomplete="new-password" autocapitalize="none"><div class="dlg-b" style="margin-top:12px"><button class="btn-text" data-np="0">Nahi</button><button class="btn-text strong" data-np="1">Badlo</button></div></div>`;
+    d.classList.remove('hidden');
+    d.onclick = ev => { const b = ev.target.closest('[data-np]'); if (!b) return; const v = ($('#npIn').value || ''); d.classList.add('hidden'); d.onclick = null; $('#dlg').innerHTML = ''; res(b.dataset.np === '1' ? v : null); };
+  });
+  if (pass === null) return;
+  if (pass.length < 8 || pwScore(pass).n < 2) return toast('Password kamzor hai: 8+ harf, harf aur number');
+  try { await ctx.store.resetMemberPassword(email, pass); toast('Password badal diya. Member ko naya password batayein'); }
+  catch (er) { toast((er && er.message) || 'Password nahi badla'); }
+}
+
 async function makeMember() {
   if (!ctx.me || !isOwner(ctx.me)) return toast('Sirf studio owner member account bana sakta hai');
   const passInput = $('#mbPass');
@@ -1271,7 +1289,7 @@ async function makeMember() {
   if (b) { b.disabled = true; b.textContent = 'Account ban raha hai...'; }
   try {
     const m = await ctx.store.createMember({
-      name, username: user, pass, studio: ctx.me.studio,
+      name, username: user, pass, studio: ctx.me.studio, viaBackend: serverOn(),
       admin: { email: ctx.me.email, name: ctx.me.name, username: lsGet('me_username', '') }
     });
     if (passInput) passInput.value = '';
@@ -2044,7 +2062,8 @@ document.addEventListener('click', async ev => {
       quote: !$('#admFlgQuote') || $('#admFlgQuote').checked,
       drive: !$('#admFlgDrive') || $('#admFlgDrive').checked,
       signup: !$('#admFlgSignup') || $('#admFlgSignup').checked,
-      backup: !$('#admFlgBackup') || $('#admFlgBackup').checked
+      backup: !$('#admFlgBackup') || $('#admFlgBackup').checked,
+      backend: !!($('#admFlgServer') && $('#admFlgServer').checked)
     };
     const nextCfg = { minBuild, maintenanceOn, maintenanceMsg, flags };
     try { await ctx.store.saveAppConfig(nextCfg, ctx.me.email); ctx.appConfig = nextCfg; toast('Security & Feature Flags save ho gaye'); }
@@ -2061,6 +2080,7 @@ document.addEventListener('click', async ev => {
   if (d.act === 'roleteam') return setMemberRole(d.id);
   if (d.act === 'assignmon') return assignMonitor(ctx.editing && ctx.editing.id);
   if (d.act === 'credteam') return showMemberUsername(d.id);
+  if (d.act === 'pwmember') return resetMemberPw(d.id);
   if (d.act === 'savestudio') { const n = ($('#sStudio')?.value || '').trim(); if (n.length < 2) return toast('Studio ka naam likhein'); await setStudio(n); return toast('Studio naam save ho gaya'); }
   if (d.act === 'close') return closeSheet(ctx);
   if (d.act === 'picker') return showPicker(ctx);
