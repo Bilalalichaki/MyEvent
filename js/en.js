@@ -898,5 +898,17 @@ export const EN = {"\"Allow from this source\" on karke wapas aayen, phir \"Inst
 "Password kamzor hai: 8+ harf, harf aur number":"Password is weak: 8+ characters with letters and a number",
 "Password nahi badla":"Password was not changed",
 "Sirf studio owner member account bana sakta hai":"Only the studio owner can create member accounts",
+"Saare events aur crossing dekh sakta hai (kis se li, kis ko di, crew, program). Client ka phone, paisa, khata ya quotation nahi.":"Can see all events and crossings (who it came from or went to, crew, programs). No client phone, money, ledger or quotation.",
+"Saare events aur crossing yahan hain. Client ka phone aur paisa nahi dikhta.":"All events and crossings are here. Client phone and money are hidden.",
+"Abhi koi event nahi hai":"No events yet",
+"Crossing li":"Crossing taken",
+"Kis se li":"Taken from",
+"Kis ko di":"Given to",
+"Kism":"Type",
+"Services":"Services",
+"Crew":"Crew",
+"Event dala":"Added by",
+"Hold tak":"Hold until",
+"Side":"Side",
 "Role chunne tak ye members purane tareeqe se kaam karte rahenge.":"Until a role is chosen these members keep working the old way."
 };

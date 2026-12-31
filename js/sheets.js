@@ -484,7 +484,7 @@ export function showDetail(e, ctx) {
   }
 
   const canE = canEdit(e, ctx.me, ctx.team), canD = canDelete(e, ctx.me, ctx.team), eid = esc(e.id);
-  const acts = `${canE ? `<button class="icon-btn" data-act="editev" aria-label="Edit">${ic('edit')}</button>` : ''}${canE && phaseOf(e) !== 'cancelled' ? `<button class="icon-btn" data-ph="cancelled" data-id="${eid}" aria-label="Event cancel karo">${ic('alert')}</button>` : ''}${canD ? `<button class="icon-btn bad" data-act="del" aria-label="Delete">${ic('trash')}</button>` : ''}${canD && !e.block && ctx.team.some(t => cleanRole(t.role) === 'monitor') ? `<button class="icon-btn" data-act="assignmon" aria-label="Monitor chunein">${ic('person')}</button>` : ''}`;
+  const acts = `${canE ? `<button class="icon-btn" data-act="editev" aria-label="Edit">${ic('edit')}</button>` : ''}${canE && phaseOf(e) !== 'cancelled' ? `<button class="icon-btn" data-ph="cancelled" data-id="${eid}" aria-label="Event cancel karo">${ic('alert')}</button>` : ''}${canD ? `<button class="icon-btn bad" data-act="del" aria-label="Delete">${ic('trash')}</button>` : ''}`;
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Event Tafseel</div><div class="sh-acts">${acts}</div></div>
     <div class="sh-body">
       <div class="kindbar k-${esc(e.kind)}">${ic(K.icon)}<span>${K.label}</span></div>

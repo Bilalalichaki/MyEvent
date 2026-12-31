@@ -7,12 +7,16 @@ import { cleanRole, roleInfo, roleName } from './roles.js';
 const byTime = (a, b) => ((a.date || '9999') + (a.start || '')).localeCompare((b.date || '9999') + (b.start || ''));
 const phaseChip = p => p === 'cancelled' ? '<span class="pchip warn">Cancel</span>' : p === 'hold' ? '<span class="pchip trial">Hold</span>' : '';
 
+const kindChip = v => v.kind === 'received' ? '<span class="pchip">Crossing li</span>' : v.kind === 'given' ? '<span class="pchip">Crossing di</span>' : '';
+const crossLine = v => v.kind === 'received' ? (v.studioName ? 'Kis se li: ' + v.studioName : '') : v.kind === 'given' ? (v.studioName ? 'Kis ko di: ' + v.studioName : '') : '';
+
 function card(v) {
   const when = [v.date ? fmtDate(v.date) : '', v.start ? t12(v.start) + (v.end ? ' – ' + t12(v.end) : '') : ''].filter(Boolean).join(' · ');
+  const who = [v.groom, v.bride].filter(Boolean).join(' & ') || v.client || '';
+  const line = (x, i) => x ? `<div class="muted">${i ? ic(i, 's') + ' ' : ''}${esc(x)}</div>` : '';
   return `<button type="button" class="dcard mon-card" data-mon="${esc(v.id)}" style="width:100%;text-align:left">
-    <div class="uhead"><div class="t">${esc(v.title || 'Event')}</div>${phaseChip(v.phase)}</div>
-    ${when ? `<div class="muted" style="font-size:13px;margin-top:4px">${esc(when)}</div>` : ''}
-    ${v.venue ? `<div class="muted" style="font-size:13px;margin-top:2px">${ic('pin', 's')} ${esc(v.venue)}</div>` : ''}
+    <div class="uhead"><div class="t">${esc(v.title || 'Event')}</div><span>${kindChip(v)}${phaseChip(v.phase)}</span></div>
+    ${line(when)}${line(who)}${line(crossLine(v))}${line(v.venue, 'pin')}
   </button>`;
 }
 
@@ -21,9 +25,9 @@ export function rMonitor(ctx) {
   const up = all.filter(v => !v.date || v.date >= t).sort(byTime);
   const past = all.filter(v => v.date && v.date < t).sort((a, b) => byTime(b, a)).slice(0, 10);
   return `<div class="mon-wrap">
-    <p class="hint" style="margin:4px 2px 0">Aap ko sirf diye gaye events ka schedule nazar aata hai.</p>
+    <p class="hint" style="margin:4px 2px 0">Saare events aur crossing yahan hain. Client ka phone aur paisa nahi dikhta.</p>
     ${sec('Aane wale events (' + up.length + ')')}
-    ${up.length ? up.map(card).join('') : empty('calm', 'Abhi koi event assign nahi hua')}
+    ${up.length ? up.map(card).join('') : empty('calm', 'Abhi koi event nahi hai')}
     ${past.length ? sec('Guzre hue') + past.map(card).join('') : ''}
   </div>`;
 }
@@ -31,12 +35,22 @@ export function rMonitor(ctx) {
 export function showMonitorDetail(v) {
   const row = (l, x) => x ? `<div class="drow"><span>${l}</span><b>${x}</b></div>` : '';
   const pg = (v.programs || []).map(p => `<div class="drow"><span>${esc(p.name || '')}</span><b>${esc([p.time || p.start, p.end].filter(Boolean).map(t12).join(' – ') || '-')}</b></div>`).join('');
-  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Schedule</div></div>
+  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Event</div></div>
     <div class="sh-body">
       <div class="dcard"><div class="t">${esc(v.title || 'Event')}</div>
+        ${row('Kism', v.kind === 'received' ? 'Crossing li' : v.kind === 'given' ? 'Crossing di' : 'Event')}
+        ${row(v.kind === 'received' ? 'Kis se li' : 'Kis ko di', v.kind === 'personal' ? '' : esc(v.studioName || ''))}
+        ${row('Client', esc(v.client || ''))}
+        ${row('Groom', esc(v.groom || ''))}
+        ${row('Bride', esc(v.bride || ''))}
+        ${row('Side', esc([v.brideSide && 'Bride Side', v.groomSide && 'Groom Side'].filter(Boolean).join(' · ')))}
         ${row('Tareekh', v.date ? esc(fmtDate(v.date)) : '')}
         ${row('Waqt', v.start ? esc(t12(v.start) + (v.end ? ' – ' + t12(v.end) : '')) : '')}
         ${row('Jagah', esc(v.venue || ''))}
+        ${row('Services', esc((v.svc || []).join(', ')))}
+        ${row('Crew', esc((v.crew || []).join(', ')))}
+        ${row('Event dala', esc(v.createdByName || v.ownerName || ''))}
+        ${v.holdUntil ? row('Hold tak', esc(fmtDate(v.holdUntil))) : ''}
         ${v.phase === 'cancelled' ? row('Halat', 'Cancel') : v.phase === 'hold' ? row('Halat', 'Hold') : ''}
         ${pg}
       </div>
@@ -75,13 +89,4 @@ export async function askRole(name, current) {
     ${opt('admin', 'Admin')}${opt('monitor', 'Monitor')}
     <div class="dlg-b" style="margin-top:12px"><button class="btn-text" data-rd="x">Nahi</button><button class="btn-text" data-rd="none">Role hatao</button></div>`);
   return r ? r.pick : null;
-}
-
-/* returns array of monitor emails chosen, or null(cancel) */
-export async function askAssign(title, monitors, current) {
-  if (!monitors.length) return null;
-  const r = await dlg(`<p><b>Monitor chunein</b><br><small>${esc(title)}</small></p>
-    <div style="margin-top:8px">${monitors.map(m => `<label class="row-sw" style="margin:6px 0"><div class="tx"><b>${esc(m.name)}</b></div><label class="sw"><input type="checkbox" data-mv="${esc(m.email)}" ${current.includes(m.email) ? 'checked' : ''}><i></i></label></label>`).join('')}</div>
-    <div class="dlg-b" style="margin-top:12px"><button class="btn-text" data-rd="x">Nahi</button><button class="btn-text strong" data-rd="ok">Save</button></div>`);
-  return r ? r.checked : null;
 }

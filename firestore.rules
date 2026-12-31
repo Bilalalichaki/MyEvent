@@ -402,10 +402,12 @@ service cloud.firestore {
           && validOptStr(d, 'by', 150);
     }
 
-    // Monitor feed: sirf schedule ke allowlisted fields. Phone, paisa, notes, hires, payments yahan KABHI nahi aate.
+    // Monitor feed: event + crossing ke allowlisted fields. Client phone, paisa, notes, hires ki fee/phone, payments yahan KABHI nahi aate.
     function isValidView(d, id) {
       return d.keys().hasOnly(['id', 'owner', 'admins', 'viewers', 'title', 'type', 'kind', 'date', 'start', 'end',
-                               'venue', 'venueMap', 'phase', 'programs', 'updatedAt'])
+                               'venue', 'venueMap', 'phase', 'programs', 'updatedAt',
+                               'client', 'groom', 'bride', 'brideSide', 'groomSide', 'ownerName', 'createdByName',
+                               'studioName', 'crew', 'svc', 'status', 'holdUntil'])
           && d.get('id', id) == id
           && 'owner' in d && validStr(d.owner, 3, 150)
           && 'viewers' in d && d.viewers is list && d.viewers.size() >= 1 && d.viewers.size() <= 30
@@ -420,7 +422,17 @@ service cloud.firestore {
           && validOptStr(d, 'venueMap', 300)
           && d.get('phase', 'confirmed') in ['confirmed', 'hold', 'cancelled']
           && validOptList(d, 'programs', 50)
-          && validOptStr(d, 'updatedAt', 60);
+          && validOptStr(d, 'updatedAt', 60)
+          && validOptStr(d, 'client', 120)
+          && validOptStr(d, 'groom', 120)
+          && validOptStr(d, 'bride', 120)
+          && validOptStr(d, 'ownerName', 120)
+          && validOptStr(d, 'createdByName', 120)
+          && validOptStr(d, 'studioName', 120)
+          && validOptList(d, 'crew', 30)
+          && validOptList(d, 'svc', 8)
+          && d.get('status', '') in ['', 'pending', 'accepted', 'declined']
+          && validOptStr(d, 'holdUntil', 30);
     }
 
     function isValidNotif(d, id) {

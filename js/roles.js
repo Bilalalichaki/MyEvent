@@ -1,7 +1,7 @@
 /* Roles: owner / admin / monitor.
    - owner  : studio owner (full access, assigns roles)
    - admin  : studio partner with full event + money access, cannot change team/roles
-   - monitor: read-only schedule (evView projection), never sees raw events/studios/backups
+   - monitor: read-only view of all events and crossing (evView projection: no client phone, no money, no notes), never sees raw events/studios/backups
    A missing or unknown role means NO extra privilege (legacy teammate stays as before). */
 
 export const ROLES = ['admin', 'monitor'];
@@ -9,7 +9,7 @@ export const roleName = r => r === 'admin' ? 'Admin' : r === 'monitor' ? 'Monito
 export const roleInfo = r => r === 'admin'
   ? 'Events, payment, khata aur quotation dekh aur badal sakta hai. Team aur role nahi badal sakta.'
   : r === 'monitor'
-    ? 'Sirf apne diye gaye events ka schedule dekh sakta hai. Phone, payment, khata ya quotation nahi.'
+    ? 'Saare events aur crossing dekh sakta hai (kis se li, kis ko di, crew, program). Client ka phone, paisa, khata ya quotation nahi.'
     : 'Purana access chal raha hai. Admin ya Monitor chun lein.';
 export const cleanRole = r => ROLES.includes(r) ? r : '';
 
@@ -25,7 +25,12 @@ const s = (v, n) => stripPhones(v).slice(0, n);
 const raw = (v, n) => String(v == null ? '' : v).slice(0, n);
 
 export const VIEW_KEYS = ['id', 'owner', 'admins', 'viewers', 'title', 'type', 'kind', 'date', 'start', 'end',
-  'venue', 'venueMap', 'phase', 'programs', 'updatedAt'];
+  'venue', 'venueMap', 'phase', 'programs', 'updatedAt',
+  'client', 'groom', 'bride', 'brideSide', 'groomSide', 'ownerName', 'createdByName', 'studioName', 'crew', 'svc', 'status', 'holdUntil'];
+/* keys an admin may patch (everything except identity and access lists) */
+export const VIEW_PATCH_KEYS = VIEW_KEYS.filter(k => !['id', 'owner', 'admins', 'viewers'].includes(k));
+
+import { svcOf, crewOf } from './model.js';
 
 /* Allowlisted schedule projection of an event. No client, phone, notes, money, hires, crew. */
 export function buildView(ev, { admins = [], viewers = [] } = {}) {
@@ -51,7 +56,19 @@ export function buildView(ev, { admins = [], viewers = [] } = {}) {
     venueMap: raw(ev.venueMap, 300),
     phase: ['confirmed', 'hold', 'cancelled'].includes(ev.phase) ? ev.phase : 'confirmed',
     programs,
-    updatedAt: ev.updatedAt || new Date().toISOString()
+    updatedAt: ev.updatedAt || new Date().toISOString(),
+    client: s(ev.client, 120),
+    groom: s(ev.groom, 120),
+    bride: s(ev.bride, 120),
+    brideSide: !!ev.brideSide,
+    groomSide: !!ev.groomSide,
+    ownerName: s(ev.ownerName, 120),
+    createdByName: s(ev.createdByName, 120),
+    studioName: s(ev.kind === 'received' ? ev.fromName : ev.studio, 120),
+    crew: crewOf(ev).slice(0, 30).map(x => s(x, 80)).filter(Boolean),
+    svc: svcOf(ev).slice(0, 8),
+    status: ['pending', 'accepted', 'declined'].includes(ev.status) ? ev.status : '',
+    holdUntil: raw(ev.holdUntil, 30)
   };
 }
 

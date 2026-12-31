@@ -1365,3 +1365,52 @@ body.is-monitor .view{padding-bottom:var(--sp-4)}
 /* team roles: caption + body sizes, 16px rhythm */
 .tmcard{padding:var(--sp-3) var(--sp-4);gap:var(--sp-3)}
 .tmcard .tmi small,.tmcard small{font-size:var(--fs-caption)}
+
+/* ===== App-wide look: glass layers + ambient light + 8pt rhythm ===== */
+body::before{
+  content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+  background:
+    radial-gradient(70% 38% at 12% -4%,var(--glow-a),transparent 72%),
+    radial-gradient(60% 36% at 100% 104%,var(--glow-b),transparent 72%),
+    radial-gradient(40% 24% at 100% 38%,color-mix(in srgb,var(--glow-a) 55%,transparent),transparent 75%);
+}
+.view{background:transparent}
+.appbar{background:transparent}
+.appbar.scrolled{background:color-mix(in srgb,var(--bg) 72%,transparent);-webkit-backdrop-filter:blur(20px) saturate(1.2);backdrop-filter:blur(20px) saturate(1.2)}
+.item,.stat,.cal,.dcard,.money,.tmcard,.prog,.hire{
+  background:var(--glass);border:1px solid var(--glass-edge);box-shadow:var(--glass-shadow);
+  -webkit-backdrop-filter:blur(18px) saturate(1.2);backdrop-filter:blur(18px) saturate(1.2);
+}
+.stat{background:linear-gradient(180deg,color-mix(in srgb,var(--primary) 8%,var(--glass)),var(--glass))}
+.item:active{background:color-mix(in srgb,var(--primary) 10%,var(--glass))}
+.nav{
+  background:color-mix(in srgb,var(--surface) 70%,transparent);
+  -webkit-backdrop-filter:blur(24px) saturate(1.3);backdrop-filter:blur(24px) saturate(1.3);
+  border-top:1px solid var(--glass-edge);box-shadow:0 -8px 24px rgba(0,0,0,.10);
+}
+.sheet{
+  background:color-mix(in srgb,var(--bg) 86%,transparent);
+  -webkit-backdrop-filter:blur(28px) saturate(1.2);backdrop-filter:blur(28px) saturate(1.2);
+  border-top:1px solid var(--glass-edge);
+}
+.dlg,.upd{
+  background:color-mix(in srgb,var(--surface) 82%,transparent);border-color:var(--glass-edge);
+  -webkit-backdrop-filter:blur(28px) saturate(1.2);backdrop-filter:blur(28px) saturate(1.2);
+}
+/* spacing on the 8pt grid (4/8/16/24) */
+.item{padding:var(--sp-3);margin-bottom:var(--sp-2);border-radius:var(--rad-md);gap:var(--sp-3)}
+.dcard,.money{margin-top:var(--sp-3);padding:var(--sp-3);border-radius:var(--rad-md)}
+.stat{border-radius:var(--rad-md)}
+.cal{border-radius:var(--rad-md);padding:var(--sp-3)}
+.hint,.muted{font-size:var(--fs-body)}
+.sec,.sech{font-size:var(--fs-caption);letter-spacing:.06em;text-transform:uppercase}
+@media (prefers-reduced-transparency:reduce){
+  .item,.stat,.cal,.dcard,.money,.tmcard,.nav,.sheet,.dlg,.upd{-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--surface)}
+}
+
+/* long text must wrap, never run off the screen */
+.dlg,.dlg *{min-width:0;overflow-wrap:anywhere}
+.dlg .btn-s{height:auto;min-height:44px;white-space:normal;line-height:1.4;padding:var(--sp-3);text-align:left}
+.dlg .btn-s small{display:block;white-space:normal;margin-top:var(--sp-1);font-size:var(--fs-caption);line-height:1.4;opacity:.85}
+.dlg-b{flex-wrap:wrap;gap:var(--sp-2)}
+.t,.drow b,.drow span{overflow-wrap:anywhere}

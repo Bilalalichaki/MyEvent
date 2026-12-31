@@ -6,6 +6,7 @@ rm -rf www && mkdir www
 cp index.html app.js theme-init.js style.css manifest.json firebase-config.js www/
 cp -r js www/
 cp -r fonts www/
+cp -r img www/
 echo "window.APP_BUILD=${GITHUB_RUN_NUMBER:-0};" > www/version.js
 
 cat > capacitor.config.json <<'EOF'

@@ -243,6 +243,10 @@ test('evView: monitor sirf apna feed padhta hai, likh nahi sakta; allowlist se b
     const b = view(USER, bad);
     await lab('forbidden field denied ' + Object.keys(bad)[0], assertFails(setDoc(doc(as(USER), 'evView', b.id), b)));
   }
+  const rich = view(USER, { client: 'Ali', groom: 'Ali', bride: 'Sana', brideSide: true, groomSide: false, ownerName: 'Studio', createdByName: 'Zed', studioName: 'Nila Studio', crew: ['Bilal', 'Zed'], svc: ['Photo', 'Video'], status: 'accepted', holdUntil: '' });
+  await lab('crossing/client-name fields allowed (no phone, no money)', assertSucceeds(setDoc(doc(as(USER), 'evView', rich.id), rich)));
+  await lab('crew must be a list', assertFails(setDoc(doc(as(USER), 'evView', 'zc1'), view(USER, { id: 'zc1', crew: 'Bilal' }))));
+  await lab('bad status denied', assertFails(setDoc(doc(as(USER), 'evView', 'zc2'), view(USER, { id: 'zc2', status: 'hacked' }))));
   const g = view(USER);
   await lab('control: same doc without extras ok', assertSucceeds(setDoc(doc(as(USER), 'evView', g.id), g)));
   await setRole(ADM, null); await setRole(MON, null);

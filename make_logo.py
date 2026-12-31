@@ -36,11 +36,11 @@ os.makedirs('assets', exist_ok=True)
 os.makedirs('img', exist_ok=True)
 
 # ---- Android icon (adaptive): full-bleed white, artwork inside the safe zone ----
-icon, *_ = tile(1024, 0.70, transparent_corners=False)
+icon, *_ = tile(1024, 0.78, transparent_corners=False)
 icon.convert('RGB').save('assets/icon-only.png')
 Image.new('RGB', (1024, 1024), (255, 255, 255)).save('assets/icon-background.png')
 fg = Image.new('RGBA', (1024, 1024), (0, 0, 0, 0))
-k = 1024 * 0.56 / max(W, H)
+k = 1024 * 0.64 / max(W, H)
 ar = artwork.convert('RGBA').resize((int(W * k), int(H * k)), Image.LANCZOS)
 fg.paste(ar, ((1024 - ar.width) // 2, (1024 - ar.height) // 2))  # opaque on white (white adaptive background)
 fg.save('assets/icon-foreground.png')

@@ -49,8 +49,8 @@ import {
   showStudioForm, showSummary, showTeam, showTrash, venueSearch, whoAll,
   whoFind, whoRefresh
 } from './js/sheets.js';
-import { adminList, buildView, cleanRole, monitorSet, roleName, splitPatch, viewSig } from './js/roles.js';
-import { askAssign, askRole, rMonitor, showMonitorDetail, showMonitorMenu } from './js/monitorui.js';
+import { adminList, buildView, cleanRole, monitorSet, roleName, splitPatch, viewSig, VIEW_PATCH_KEYS } from './js/roles.js';
+import { askRole, rMonitor, showMonitorDetail, showMonitorMenu } from './js/monitorui.js';
 import { firebaseConfig } from './firebase-config.js';
 
 const DAY30 = 30 * 864e5;
@@ -460,6 +460,7 @@ function commitEv(ev, isNew = false) {
   /* sirf isi event ka purana hal yaad rakhte hain, taake rollback doosre changes ko na mitaye */
   const prev = { id: ev.id, was: ctx.allEv.find(x => x.id === ev.id) || null, sig: evSig };
   ctx.allEv = isNew ? [ev, ...ctx.allEv] : ctx.allEv.map(x => x.id === ev.id ? ev : x);
+  queueViews();
   ctx.events = ctx.allEv.filter(e => !e.deletedAt);
   ctx.trash = ctx.allEv.filter(e => e.deletedAt);
   if (ctx.me) lsSet('me_ev_' + ctx.me.email, JSON.stringify(ctx.allEv));
@@ -1136,6 +1137,7 @@ async function purgeEv(id) {
   catch { if (ctx.me?.email === email && ctx.store === store) toast('Nahi hua'); return; }
   if (ctx.me?.email !== email || ctx.store !== store) return;
   ctx.allEv = ctx.allEv.filter(x => x.id !== id);
+  queueViews();
   ctx.events = ctx.events.filter(x => x.id !== id);
   ctx.trash = ctx.trash.filter(x => x.id !== id);
   if (ctx.me) lsSet('me_ev_' + ctx.me.email, JSON.stringify(ctx.allEv));
@@ -1468,6 +1470,7 @@ async function renameParty(old, nw) {
   if (!changed.length) return 0;
   const ids = new Map(changed.map(({ next }) => [next.id, next]));
   ctx.allEv = upd;
+  queueViews();
   ctx.events = ctx.events.map(e => ids.get(e.id) || e);
   render();
   for (const { old, patch } of changed) {
@@ -2078,8 +2081,7 @@ document.addEventListener('click', async ev => {
   if (d.act === 'rmteam') return rmTeam(d.id);
   if (d.act === 'rnteam') return renameTeam(d.id);
   if (d.act === 'roleteam') return setMemberRole(d.id);
-  if (d.act === 'assignmon') return assignMonitor(ctx.editing && ctx.editing.id);
-  if (d.act === 'credteam') return showMemberUsername(d.id);
+    if (d.act === 'credteam') return showMemberUsername(d.id);
   if (d.act === 'pwmember') return resetMemberPw(d.id);
   if (d.act === 'savestudio') { const n = ($('#sStudio')?.value || '').trim(); if (n.length < 2) return toast('Studio ka naam likhein'); await setStudio(n); return toast('Studio naam save ho gaya'); }
   if (d.act === 'close') return closeSheet(ctx);
@@ -3033,6 +3035,7 @@ function applyEvents(l, u) {
   if (sig === evSig) return;
   evSig = sig;
   ctx.allEv = all;
+  queueViews();
   ctx.events = all.filter(e => !e.deletedAt);
   ctx.trash = all.filter(e => e.deletedAt);
   lsSet('me_ev_' + u.email, sig);
@@ -3368,6 +3371,7 @@ function startRoleListeners(u, live) {
   if (ctx.store.onRole && u.email !== ADMIN_EMAIL) {
     unsubR = ctx.store.onRole(u.email, (r, fc) => { if (live()) applyMyRole(r, fc); }, () => {}) || noop;
   }
+  viewsReady = false;
   restartViewListener();
 }
 
@@ -3380,33 +3384,34 @@ function restartViewListener() {
   const gen = ctx.gen;
   unsubV = ctx.store.onViews(kind, me.email, l => {
     if (gen !== ctx.gen || !ctx.me) return;
-    viewMap.clear(); (l || []).forEach(v => viewMap.set(v.id, v));
+    viewMap.clear(); (l || []).forEach(v => viewMap.set(v.id, v)); viewsReady = true;
     queueViews();
   }, () => {}) || noop;
 }
 
-let viewT = 0;
+let viewT = 0, viewsReady = false;
 function queueViews() { clearTimeout(viewT); viewT = setTimeout(syncViews, 1200); }
 const sameView = (a, b) => viewSig({ ...a, updatedAt: '' }) === viewSig({ ...b, updatedAt: '' });
 async function syncViews() {
   const me = ctx.me, store = ctx.store, gen = ctx.gen;
-  if (!me || !store || !store.saveView || !viewMap.size) return;
+  if (!me || !store || !store.saveView || !viewsReady) return;
   const owner = isOwner(me);
   if (!owner && ctx.myRole !== 'admin') return;
+  const mons = [...monitorSet(ctx.team)];
   for (const e of ctx.allEv) {
     if (ctx.gen !== gen || ctx.me !== me) return;
-    const cur = viewMap.get(e.id); if (!cur) continue;
+    const cur = viewMap.get(e.id);
     try {
       if (owner) {
         if (e.ownerEmail !== me.email) continue;
-        if (e.deletedAt || e.block) { await store.delView(e.id); continue; }
-        const want = buildView(e, { admins: adminList(ctx.team), viewers: cur.viewers });
-        if (!sameView(want, cur)) await store.saveView(want);
-      } else if (!e.deletedAt) {
+        if (e.deletedAt || e.block || !mons.length) { if (cur) await store.delView(e.id); continue; }
+        const want = buildView(e, { admins: adminList(ctx.team), viewers: mons });
+        if (!cur || !sameView(want, cur)) await store.saveView(want);
+      } else if (cur && !e.deletedAt) {
         const want = buildView(e, { admins: cur.admins, viewers: cur.viewers });
         if (sameView(want, cur)) continue;
         const patch = {};
-        ['title', 'type', 'kind', 'date', 'start', 'end', 'venue', 'venueMap', 'phase', 'programs', 'updatedAt'].forEach(k => { patch[k] = want[k]; });
+        VIEW_PATCH_KEYS.forEach(k => { patch[k] = want[k]; });
         await store.patchView(e.id, patch);
       }
     } catch { /* retry on next change */ }
@@ -3446,26 +3451,6 @@ async function pruneViewer(email) {
     const viewers = cur.viewers.filter(x => x !== email);
     try { if (viewers.length) await ctx.store.saveView({ ...cur, viewers }); else await ctx.store.delView(cur.id); } catch { /* ignore */ }
   }
-}
-
-async function assignMonitor(id) {
-  if (!ctx.me || !isOwner(ctx.me)) return toast('Sirf studio owner monitor chun sakta hai');
-  const e = ctx.allEv.find(x => x.id === id);
-  if (!e || e.block || e.deletedAt || !isMine(e, ctx.me)) return toast('Ye event monitor ko nahi diya ja sakta');
-  const mons = ctx.team.filter(t => cleanRole(t.role) === 'monitor');
-  if (!mons.length) return toast('Pehle Team mein kisi member ka role Monitor karein');
-  const cur = (viewMap.get(id) || {}).viewers || [];
-  const pick = await askAssign(titleOf(e), mons, cur);
-  if (!pick) return;
-  try {
-    const v = buildView(e, { admins: adminList(ctx.team), viewers: pick });
-    if (pick.length) await ctx.store.saveView(v); else if (cur.length) await ctx.store.delView(id);
-    const added = pick.filter(x => !cur.includes(x)), removed = cur.filter(x => !pick.includes(x));
-    const shell = { id: e.id, title: v.title, date: v.date };
-    if (added.length) sendNotif(added, 'monitor', 'Aap ko ek event ka schedule dikhaya gaya hai.', shell);
-    if (removed.length) sendNotif(removed, 'monitor', 'Ek event ka schedule ab aap ko nahi dikhaya jayega.', shell);
-    toast(pick.length ? 'Monitor ko schedule mil gaya' : 'Monitor hata diya');
-  } catch { toast('Save nahi hua. Dobara koshish karein'); }
 }
 
 async function setMemberRole(email) {
