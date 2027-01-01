@@ -1,5 +1,4 @@
 import { KHI_VENUES, overpassVenues, nominatimVenues, photonVenues, fuzzyPick } from './venues.js';
-import { ROLES_ON, cleanRole, roleInfo, roleName } from './roles.js';
 import {
   CHECKS, KINDS, NATIVE, PAY_METHODS, TYPES, ask, esc, findNum, fmtDate, fmtStamp,
   haptic, ic, intl, lsGet, mapUrl, normPhone, rs, shortDate, t12, telNum, today
@@ -971,41 +970,6 @@ export function showTrash(ctx) {
     </div>`, 'tall');
 }
 
-/* Owner-only preview: members whose role is not chosen yet keep their old access until the owner decides. Never auto-promoted. */
-function rolePreviewHtml(ctx) {
-  if (!ROLES_ON || !ctx.me || !isOwner(ctx.me)) return '';
-  const un = ctx.team.filter(t => /@member\.myevent\.app$/.test(t.email) && !cleanRole(t.role));
-  if (!un.length) return '';
-  return `<div class="dcard" style="margin-top:0"><div class="t">Role chunna baaqi hai (${un.length})</div>
-    <div class="muted" style="font-size:13px;margin-top:4px">${un.map(t => esc(t.name)).join(', ')}.<br>${esc(roleInfo(''))} Role chunne tak ye members purane tareeqe se kaam karte rahenge.</div></div>`;
-}
-
-export function showTeam(ctx) {
-  track('team', () => showTeam(ctx));
-  openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Studio Team (${esc(ctx.me.studio || 'Studio')})</div></div>
-    <div class="sh-body">
-      
-      ${rolePreviewHtml(ctx)}
-      ${ctx.team.length ? `<div class="tmlist">${ctx.team.map(t => {
-        const mem = /@member\.myevent\.app$/.test(t.email);
-        const rl = cleanRole(t.role);
-        const roleBtn = ROLES_ON && mem && isOwner(ctx.me) ? `<button type="button" class="btn-s ${rl ? 'fill' : 'tonal'}" data-act="roleteam" data-id="${esc(t.email)}" style="margin-top:6px">${esc(roleName(rl))}</button>` : '';
-        return `<div class="tmcard">${avatarOf(t.name)}<div class="tmi"><b>${esc(t.name)}</b><small>${mem ? '@' + esc(t.username || t.email.split('@')[0]) + ' · Member' : esc(t.email)}</small>${roleBtn}</div><div class="tmb">
-          <button class="icon-btn" data-act="rnteam" data-id="${esc(t.email)}" aria-label="Naam badlo">${ic('edit')}</button>
-          ${mem && isOwner(ctx.me) ? `<button class="icon-btn" data-act="credteam" data-id="${esc(t.email)}" aria-label="Username">${ic('person')}</button>` : ''}
-          ${mem && isOwner(ctx.me) && ctx.appConfig && ctx.appConfig.flags && ctx.appConfig.flags.backend === true ? `<button class="icon-btn" data-act="pwmember" data-id="${esc(t.email)}" aria-label="Naya password">${ic('lock')}</button>` : ''}
-          <button class="icon-btn bad" data-act="rmteam" data-id="${esc(t.email)}" aria-label="Hatao">${ic('trash')}</button></div></div>`;
-      }).join('')}</div>` : empty('users', 'Abhi koi teammate add nahi')}
-      ${sec('Naya Member')}
-      <div class="tmform">
-        ${fld('mbName', 'Naam', '', 'autocapitalize="words" autocomplete="off"')}
-        ${fld('mbUser', 'Username', '', 'autocapitalize="none" autocomplete="off"')}
-        ${fld('mbPass', 'Password (8+ harf, harf aur number)', '', 'type="password" autocapitalize="none" autocomplete="new-password"')}
-        <button class="btn" data-act="mkmember" style="margin-top:12px">Member Account Banao</button>
-      </div>
-    </div>`, 'tall');
-  attachPw($('#mbPass'), true);
-}
 
 export function planCardHtml(ctx, isAdmin) {
   if (isAdmin) return '';
@@ -1060,7 +1024,6 @@ export function showApprovals(ctx) {
         <div class="row-sw"><div class="tx"><b>Google Drive Backup ON</b></div><label class="sw"><input type="checkbox" id="admFlgDrive" ${flags.drive !== false ? 'checked' : ''}><i></i></label></div>
         <div class="row-sw"><div class="tx"><b>New User Signups ON</b></div><label class="sw"><input type="checkbox" id="admFlgSignup" ${flags.signup !== false ? 'checked' : ''}><i></i></label></div>
         <div class="row-sw"><div class="tx"><b>Cloud Auto-Backup ON</b></div><label class="sw"><input type="checkbox" id="admFlgBackup" ${flags.backup !== false ? 'checked' : ''}><i></i></label></div>
-        <div class="row-sw"><div class="tx"><b>Server Backend ON</b><small>Sirf tab chalu karein jab Functions deploy ho chuke hon</small></div><label class="sw"><input type="checkbox" id="admFlgServer" ${flags.backend === true ? 'checked' : ''}><i></i></label></div>
         <button type="button" class="btn" data-act="saveminbuild" style="margin-top:10px">Save Security &amp; Feature Flags</button>
       </div>
     </div>`, 'full');
@@ -1112,7 +1075,7 @@ export function showSettings(ctx, page) {
     ['abt', 'About', 'aperture'],
     ['cnt', 'Contact Us', 'wa']
   ];
-  const PT = Object.fromEntries(PAGES.map(x => [x[0], x[1]]));
+  const PT = { ...Object.fromEntries(PAGES.map(x => [x[0], x[1]])), prof: 'Profile' };
   const head = page
     ? `<div class="sh-head"><button class="icon-btn" data-act="setback" aria-label="Wapas">${ic('left')}</button><div class="sh-title">${PT[page] || tr('settings_title')}</div>${closeBtn}</div>`
     : `<div class="sh-head">${closeBtn}<div class="sh-title">${tr('settings_title')}</div></div>`;
@@ -1142,13 +1105,18 @@ export function showSettings(ctx, page) {
       </div>
       ${planCardHtml(ctx, isAdmin)}
       <div class="setmenu">
+        <button type="button" class="setrow" data-act="setpage" data-pg="prof"><span>${ic('person', 's')}Profile</span><em>›</em></button>
         ${isAdmin ? `<button type="button" class="setrow" data-act="approvals"><span>${ic('users', 's')}${tr('admin_approvals')}</span><b class="cnt${(ctx.pendingUsers || []).length ? ' hot' : ''}">${(ctx.pendingUsers || []).length}</b><em>›</em></button>` : ''}
         ${isAdmin ? `<button type="button" class="setrow" data-act="errlogs"><span>${ic('bug', 's')}Bug Reports &amp; Logs</span><b class="cnt">${(ctx.errLogs || []).length || ''}</b><em>›</em></button>` : ''}
-        <button type="button" class="setrow" data-act="team"><span>${ic('users', 's')}Partners &amp; Team</span><b class="cnt">${ctx.team.length}</b><em>›</em></button>
         <button type="button" class="setrow" data-act="trash"><span>${ic('trash', 's')}Studio Dustbin</span><b class="cnt">${trashCount}</b><em>›</em></button>
         <button type="button" class="setrow" data-act="exprep"><span>${ic('download', 's')}Export Report (PDF)</span><em>›</em></button>
+      </div>`;
+  } else if (page === 'prof') {
+    body = `
+      <div class="prof">
+        <div class="avatar big">${esc(ini)}</div>
+        <div><b>${esc(ctx.me.name)}</b><div class="muted">${esc(ctx.me.email)}</div></div>
       </div>
-      ${sec('Profile')}
       <div class="fsave">${fld('sStudio', 'Studio ka naam', ctx.me.studio || '', 'autocomplete="off"')}<button class="btn-s fill" data-act="savestudio">Save</button></div>
       <div class="fsave">${fld('sUser', 'Username', lsGet('me_username', ''), 'autocapitalize="none"')}<button class="btn-s fill" data-act="saveuser">Save</button></div>
       <div class="fsave">${fld('sPhone', 'Phone number', lsGet('me_phone', ''), 'type="tel" inputmode="tel"')}<button class="btn-s fill" data-act="savephone">Save</button></div>
