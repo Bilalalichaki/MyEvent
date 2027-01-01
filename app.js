@@ -52,6 +52,7 @@ import {
 import { adminList, buildView, cleanRole, monitorSet, roleName, splitPatch, viewSig, VIEW_PATCH_KEYS } from './js/roles.js';
 import { askRole, rMonitor, showMonitorDetail, showMonitorMenu } from './js/monitorui.js';
 import { firebaseConfig } from './firebase-config.js';
+import { createOnboarding, onbDone, onbMarkDoneFromCloud, onbMarkNew, onbNeeded } from './js/onboard.js';
 
 const DAY30 = 30 * 864e5;
 
@@ -2520,6 +2521,7 @@ $('#btnAuth').onclick = async () => {
       let done; authHold = new Promise(r => { done = r; });
       try {
         await ctx.store.signUp(name, email, pass, uname, studio, getLang());
+        if (email !== ADMIN_EMAIL) onbMarkNew(email);
         if (ctx.store.sendVerifyEmail) ctx.store.sendVerifyEmail().catch(() => {});
       } finally {
         done(); authHold = null;
@@ -2798,6 +2800,7 @@ function showAuth() {
 function currentSettings() {
   return {
     lang: getLang(),
+    onb: ctx.me && onbDone(ctx.me.email) ? '1' : '',
     theme: ctx.themePref,
     accent: ctx.accentPref,
     rem: remList(),
@@ -2861,6 +2864,7 @@ function applyProfileFields(p, u, liveUpdate = false) {
   if (p.phone && !lsGet('me_phone')) lsSet('me_phone', p.phone);
 
   const s = p.settings || {};
+  if (s.onb === '1') onbMarkDoneFromCloud(u.email);
   const targetLang = s.lang || p.lang;
   if (targetLang && (targetLang === 'en' || targetLang === 'ur') && targetLang !== getLang()) {
     setLang(targetLang);
@@ -2901,6 +2905,7 @@ function applyProfileFields(p, u, liveUpdate = false) {
 
 function showGate(status) {
   hideBoot(); showLoader(false);
+  if (!['maintenance', 'outdated', 'rejected', 'expired'].includes(status) && ctx.me && onbNeeded(ctx.me)) { onbStart(); return; }
   try { closeSheet(ctx); } catch { /* ignore */ }
   try { unsubE(); } catch {} try { unsubN(); } catch {} try { unsubS(); } catch {}
   unsubE = unsubN = unsubS = () => {};
@@ -2944,9 +2949,52 @@ function showGate(status) {
   $('#btnGateRefresh').textContent = status === 'maintenance' ? 'Dobara Check Karein' : (trial ? 'Status Check Karein' : 'Plan Check Karein');
 }
 
+/* ===== Signup ke baad onboarding wizard (js/onboard.js) ===== */
+const onb = createOnboarding({
+  ctx: () => ctx, esc, ask, adminEmail: ADMIN_EMAIL, flagOn, isOwner, driveEmail, getLockCfg, saveLockCfg, openPinSetup,
+  calEnable, calPick, driveFindBackup,
+  openWA: t => openWA(t),
+  settingsDirty: () => { try { window.dispatchEvent(new Event('me-settings-dirty')); } catch { /* ignore */ } },
+  markUnlocked: em => { sessionUnlockedFor = em; },
+  setStudio: async n => {
+    ctx.me.studio = n; lsSet('me_studio_' + ctx.me.email, n);
+    await ctx.store.saveProfile({ email: ctx.me.email, name: ctx.me.name, studio: n });
+    setBar();
+  },
+  startTrial: async () => {
+    /* Trial sirf ek baar: server (Firestore rules) plan/trialEnd likhne ki ijazat deta hai, reinstall/relogin par reset nahi hota */
+    await ctx.store.startTrial(ctx.me.email);
+    ctx.me.status = 'approved';
+    lsSet('me_status_' + ctx.me.email, 'approved');
+  },
+  refreshPlan: async () => {
+    const p = await ctx.store.getProfile(ctx.me.email);
+    if (!p) throw new Error('profile');
+    const st = await resolveStatus(ctx.me, p);
+    ctx.me.status = st; lsSet('me_status_' + ctx.me.email, st);
+  },
+  driveConnect: async () => {
+    const ok = await driveConnect(ctx);
+    if (ok) { try { ctx.store.saveProfile({ email: ctx.me.email, name: ctx.me.name, driveEmail: driveEmail(ctx.me) }).catch(() => {}); } catch { /* ignore */ } }
+    return ok;
+  },
+  driveRestoreFile: f => driveRestoreFile(ctx, f, true),
+  onFinish: active => {
+    if (active && ctx.me.status === 'approved') {
+      enterWorkspace(ctx.me, true);
+      connect(ctx.me);
+      if (ctx.myRole !== 'monitor') queueCal(() => ctx);
+    } else showGate(ctx.me.status === 'approved' ? 'pending' : ctx.me.status);
+  }
+});
+const onbStart = () => { if (ctx.me) onb.start(ctx.me); };
+document.addEventListener('visibilitychange', () => { if (!document.hidden) onb.refresh(); });
+
 const WA_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M20.5 3.5A11.8 11.8 0 0 0 .1 11.9c0 2.1.6 4.1 1.6 5.9L0 24l6.4-1.7a11.9 11.9 0 0 0 5.6 1.4h0A11.9 11.9 0 0 0 20.5 3.5zM12 21.7h0a9.8 9.8 0 0 1-5-1.4l-.4-.2-3.8 1 1-3.7-.2-.4A9.8 9.8 0 1 1 12 21.7zm5.4-7.3c-.3-.1-1.7-.9-2-1s-.5-.1-.7.1-.8 1-1 1.2-.4.2-.6.1a8 8 0 0 1-4-3.5c-.3-.5.3-.5.9-1.6.1-.2 0-.4 0-.5l-.9-2.2c-.2-.6-.5-.5-.7-.5h-.6a1.2 1.2 0 0 0-.9.4 3.7 3.7 0 0 0-1.1 2.7 6.4 6.4 0 0 0 1.4 3.4 14.7 14.7 0 0 0 5.6 4.9c2.1.9 2.9 1 4 .8a3.4 3.4 0 0 0 2.2-1.6 2.7 2.7 0 0 0 .2-1.6c-.1-.1-.3-.2-.6-.3z"/></svg>';
 async function enterWorkspace(u, first = true, animate = false) {
   hideBoot(); showLoader(false);
+  if (onb.isOpen()) return;
+  if (onbNeeded(u) && !(ctx.appConfig && ctx.appConfig.maintenanceOn && u.email !== ADMIN_EMAIL)) { onbStart(); return; }
   if (ctx.appConfig && ctx.appConfig.maintenanceOn && u.email !== ADMIN_EMAIL) {
     showGate('maintenance');
     return;
@@ -3689,6 +3737,7 @@ $('#gsGo').onclick = async () => {
     await ctx.store.claimUsername(u.email, uname);
     lsSet('me_username', uname); lsSet('me_studio_' + u.email, studio);
     lsSet('me_status_' + u.email, status); lsSet('me_gok_' + u.email, '1');
+    if (u.email !== ADMIN_EMAIL) onbMarkNew(u.email);
     ctx.me = { ...u, name, studio, role: u.email === ADMIN_EMAIL ? 'admin' : 'user', status };
     ctx.team = [];
     const made = [], failed = [];
