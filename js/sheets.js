@@ -1106,8 +1106,8 @@ export function showSettings(ctx, page) {
     ['sec', 'Security & App Lock', 'shield'],
     ['qset', 'Quotation Settings', 'quote'],
     ['not', 'Notification', 'bell'],
-    ['thm', 'Themes', 'camera'],
-    ...(own ? [['drv', 'Google Drive Backup', 'download']] : []),
+    ['thm', 'Display', 'display'],
+    ...(own ? [['drv', 'Google Drive Backup', 'cloud']] : []),
     ['lng', 'Language', 'chat'],
     ['abt', 'About', 'aperture'],
     ['cnt', 'Contact Us', 'wa']
@@ -1130,7 +1130,7 @@ export function showSettings(ctx, page) {
       <div class="setmenu">${PAGES.map(([k, l, i]) => k === 'lng'
         ? `<div class="setrow lngrow"><span>${ic(i, 's')}${l}</span>${LANGSW(lang)}</div>`
         : `<button type="button" class="setrow" data-act="${k === 'cnt' ? 'openwa' : k === 'qset' ? 'qset' : 'setpage'}" data-pg="${k}"><span>${i === 'wa' ? WAI() : ic(i, 's')}${l}${k === 'drv' && trialLock ? '<b class="lockt">' + LOCKI + 'Purchase</b>' : ''}</span><em>›</em></button>`).join('')}</div>
-      <div class="brandft"><div class="bf-mark">${ic('aperture')}</div><b>Billi&#39;s Tech</b><small>&copy; 2026 Billi&#39;s Tech&reg; &middot; Sab haqooq mehfooz</small><small class="bf-v">MyEvent Studio Pro 4.0 &middot; Build ${window.APP_BUILD || 0}${ctx.store && ctx.store.mode === 'demo' ? ' &middot; Demo' : ''}</small></div>`;
+      <div class="brandft"><img class="bf-mark" src="img/logo.png" width="56" height="56" alt=""><b>Billi&#39;s Tech</b><small>&copy; 2026 Billi&#39;s Tech&reg; &middot; Sab haqooq mehfooz</small><small class="bf-v">MyEvent Studio Pro 4.0 &middot; Build ${window.APP_BUILD || 0}${ctx.store && ctx.store.mode === 'demo' ? ' &middot; Demo' : ''}</small></div>`;
   } else if (page === 'acc') {
     body = `
       <div class="prof">
@@ -1226,10 +1226,8 @@ export function showSettings(ctx, page) {
 `;
   } else if (page === 'thm') {
     body = `
-      ${sec('Mode (Day / Dark / Jet Black)')}
+      ${sec('Mode')}
       <div class="seg" id="thModeSeg" style="margin-top:0">${MODES.map(([k, l]) => `<button type="button" data-th="${k}" class="${ctx.themePref === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-      ${sec('Theme Color (Day &amp; Dark dono mein)')}
-      <div class="th-grid" id="thSeg">${THEMES.map(([k, l, c]) => `<button type="button" data-accent="${k}" class="${ctx.accentPref === k ? 'on' : ''}"><i style="background:${c}"></i><span>${l}</span></button>`).join('')}</div>
       <button class="btn-tonal" style="margin-top:10px" data-act="bgpick">Background Picture lagayein</button>
 `;
   } else if (page === 'drv') {

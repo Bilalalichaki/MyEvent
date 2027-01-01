@@ -249,7 +249,7 @@ function applyTheme() {
     : (['light', 'dark', 'jet'].includes(ctx.themePref) ? ctx.themePref : 'dark');
   const isLight = th === 'light';
   document.documentElement.dataset.theme = th;
-  document.documentElement.dataset.accent = ctx.accentPref || 'teal';
+  document.documentElement.dataset.accent = 'mono';
   let bgCol = THEME_COLORS[th] || '#0d0f12';
   try {
     const cs = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
@@ -2869,7 +2869,7 @@ function applyProfileFields(p, u, liveUpdate = false) {
   }
   let themeChanged = false;
   if (s.theme && s.theme !== ctx.themePref) { ctx.themePref = s.theme; lsSet('me_theme', s.theme); themeChanged = true; }
-  if (s.accent && s.accent !== ctx.accentPref) { ctx.accentPref = s.accent; lsSet('me_accent', s.accent); themeChanged = true; }
+  
   if (themeChanged) applyTheme();
   if (Array.isArray(s.rem)) { lsSet('me_rem', JSON.stringify(s.rem)); resetSchedSig(); }
   if (s.dayRem && typeof s.dayRem === 'object') { lsSet('me_dayrem', JSON.stringify(s.dayRem)); resetSchedSig(); }
