@@ -3419,7 +3419,7 @@ function startRoleListeners(u, live) {
   if (ctx.store.onRole && u.email !== ADMIN_EMAIL) {
     unsubR = ctx.store.onRole(u.email, (r, fc) => { if (live()) applyMyRole(r, fc); }, () => {}) || noop;
   }
-  viewsReady = false;
+  viewsReady = false; viewSent.clear();
   restartViewListener();
 }
 
@@ -3438,6 +3438,7 @@ function restartViewListener() {
 }
 
 let viewT = 0, viewsReady = false;
+const viewSent = new Map(); /* last view signature sent per event: never write the same view twice in a row */
 function queueViews() { clearTimeout(viewT); viewT = setTimeout(syncViews, 1200); }
 const sameView = (a, b) => viewSig({ ...a, updatedAt: '' }) === viewSig({ ...b, updatedAt: '' });
 async function syncViews() {
@@ -3454,15 +3455,19 @@ async function syncViews() {
         if (e.ownerEmail !== me.email) continue;
         if (e.deletedAt || e.block || !mons.length) { if (cur) await store.delView(e.id); continue; }
         const want = buildView(e, { admins: adminList(ctx.team), viewers: mons });
-        if (!cur || !sameView(want, cur)) await store.saveView(want);
+        const sg = viewSig({ ...want, updatedAt: '' });
+        if ((!cur || !sameView(want, cur)) && viewSent.get(e.id) !== sg) { viewSent.set(e.id, sg); await store.saveView(want); }
       } else if (cur && !e.deletedAt) {
         const want = buildView(e, { admins: cur.admins, viewers: cur.viewers });
         if (sameView(want, cur)) continue;
+        const sg = viewSig({ ...want, updatedAt: '' });
+        if (viewSent.get(e.id) === sg) continue;
+        viewSent.set(e.id, sg);
         const patch = {};
         VIEW_PATCH_KEYS.forEach(k => { patch[k] = want[k]; });
         await store.patchView(e.id, patch);
       }
-    } catch { /* retry on next change */ }
+    } catch { viewSent.delete(e.id); /* retry on next change */ }
   }
 }
 

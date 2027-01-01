@@ -72,7 +72,12 @@ export function buildView(ev, { admins = [], viewers = [] } = {}) {
   };
 }
 
-export const viewSig = v => JSON.stringify(VIEW_KEYS.map(k => v[k] === undefined ? null : v[k]));
+/* Canonical JSON: map keys sorted, because Firestore returns map keys in alphabetical order. Without this a saved view never
+   equals the freshly built one and the owner's device would rewrite it again and again. */
+const canon = x => Array.isArray(x) ? x.map(canon)
+  : (x && typeof x === 'object') ? Object.keys(x).sort().reduce((o, k) => { if (x[k] !== undefined) o[k] = canon(x[k]); return o; }, {})
+    : x;
+export const viewSig = v => JSON.stringify(VIEW_KEYS.map(k => v[k] === undefined ? null : canon(v[k])));
 
 /* Split a big update into small chunks (rules cap expressions per write). Audit fields go in every chunk. */
 const AUDIT = new Set(['updatedAt', 'lastBy', 'lastByName']);
