@@ -11,7 +11,9 @@ export const roleInfo = r => r === 'admin'
   : r === 'monitor'
     ? 'Saare events aur crossing dekh sakta hai (kis se li, kis ko di, crew, program). Client ka phone, paisa, khata ya quotation nahi.'
     : 'Purana access chal raha hai. Admin ya Monitor chun lein.';
-export const cleanRole = r => ROLES.includes(r) ? r : '';
+/* Roles (Admin/Monitor) are switched off: every teammate works as a plain member and sees the owner's data. */
+export const ROLES_ON = false;
+export const cleanRole = r => ROLES_ON && ROLES.includes(r) ? r : '';
 
 export const monitorSet = team => new Set((team || []).filter(t => cleanRole(t.role) === 'monitor').map(t => t.email));
 export const adminList = team => (team || []).filter(t => cleanRole(t.role) === 'admin').map(t => t.email);

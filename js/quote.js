@@ -495,7 +495,7 @@ export function rQuote(ctx) {
       <button type="button" data-qflt="wedding" class="${f === 'wedding' ? 'on' : ''}">Wedding</button>
       <button type="button" data-qflt="commercial" class="${f === 'commercial' ? 'on' : ''}">Commercial</button>
     </div>
-    <div class="search">${ic('search')}<input id="qQuoteIn" type="search" placeholder="Search client, quote #, venue..." value="${esc(ctx.qs.quote || '')}"></div>
+    <div class="search">${ic('search')}<input id="qQuoteIn" type="search" placeholder="Client, quote # ya venue dhoondein..." value="${esc(ctx.qs.quote || '')}"></div>
     <div id="quoteList">${rQuoteList(ctx, cfg, all)}</div>`;
 }
 
@@ -540,7 +540,7 @@ export function rQuoteList(ctx, cfg = getQuoteCfg(ctx.me), all = loadQuotes(ctx.
         </div>`;
       }).join('') : `<div class="empty" style="padding:36px 16px">
         <div style="font-weight:700;font-size:15px;margin-bottom:6px">No Quotations Yet</div>
-        <div class="muted" style="margin-bottom:14px">Create client-ready English wedding &amp; commercial quotations with detailed scope of work, studio logo, and single package pricing.</div>
+        <div class="muted" style="margin-bottom:14px">Client ke liye tayar English shaadi aur commercial quotations banayein: poora scope of work, studio logo aur single package price ke saath.</div>
         <button class="btn" style="max-width:240px;margin:0 auto" data-qact="new">+ Create Quotation</button>
       </div>`}
     `;

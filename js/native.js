@@ -3,7 +3,6 @@ import { contactFor } from './msg.js';
 import { attending, live, phaseOf, studioOf, titleOf, isStudioPartner } from './model.js';
 
 export const REPO = 'Bilalalichaki/MyEvent';
-export const RELEASES = `https://github.com/${REPO}/releases/latest`;
 export const APK_URL = `https://github.com/${REPO}/releases/latest/download/MyEvent.apk`;
 export const PUSH_URL = 'https://myevent-push.bilalalichaki.workers.dev/';
 
@@ -584,7 +583,7 @@ export async function checkUpdate(manual, onAvailable) {
       toast('Aap ke paas sab se naya version hai (Build ' + cur + ')');
     }
   } catch (er) {
-    if (manual) toast(er && (er.status === 403 || er.status === 429) ? 'GitHub ne thori der ke liye rok diya hai (limit). 15 minute baad ya dusre internet (WiFi/data) se try karein' : 'Update check nahi ho saka. Internet check karein');
+    if (manual) toast(er && (er.status === 403 || er.status === 429) ? 'Update server thori der ke liye busy hai. 15 minute baad ya dusre internet se try karein' : 'Update check nahi ho saka. Internet check karein');
   }
 }
 
@@ -593,27 +592,34 @@ export function showUpdate(cur, n, body = '', dlUrl = APK_URL) {
   updShown = true;
   const mb = x => (x / 1048576).toFixed(1);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const items = body.split(/\r?\n/).map(x => x.replace(/^\s*(?:[-*#]|\d+[.)])\s+/, '').trim()).filter(Boolean);
+  const items = body.split(/\r?\n/).map(x => x.replace(/^\s*(?:[-*#]|\d+[.)])\s+/, '').trim()).filter(Boolean).slice(0, 8);
   const o = document.createElement('div');
   o.className = 'upd-scrim'; o.id = 'upd';
-  o.innerHTML = `<div class="upd pop">
-    <div class="upd-h"><span class="upd-ic">${ic('rocket')}</span><div><b>Naya Update Tayar Hai</b><small>MyEvent Studio Pro</small></div></div>
-    <div class="upd-v">Build ${cur} <span>&rarr;</span> <b>Build ${n}</b></div>
-    <div class="upd-t">KYA NAYA HAI</div>
-    <ol class="upd-n">${(items.length ? items : ['Behtari, naye features aur speed upgrades']).map(x => `<li>${esc(x)}</li>`).join('')}</ol>
-    <div id="updP" class="upd-p hidden"><div class="upd-l"><span id="updPt">Download ho raha hai...</span><b id="updPc">0%</b></div><div class="upd-bar"><i id="updBar"></i></div><div class="upd-mb" id="updMb"></div></div>
-    <div class="upd-f"><button class="link" id="updGh">GitHub</button><button class="link" id="updLater">Baad mein</button><button class="btn-s fill" id="updGo">Download &amp; Install</button></div>
+  o.innerHTML = `<div class="upd pop" role="dialog" aria-live="polite">
+    <div class="upd-ic">${ic('rocket')}</div>
+    <div class="upd-st" id="updSt">UPDATE TAYAR HAI</div>
+    <h2 class="upd-ti" id="updTi">Naya update tayar hai</h2>
+    <p class="upd-su" id="updSu">Behtari aur naye features ke liye update karein.</p>
+    <div class="upd-pill">Build ${cur} <span>&rarr;</span> <b>Build ${n}</b></div>
+    ${items.length ? `<ol class="upd-n" id="updN">${items.map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}
+    <div id="updP" class="upd-p hidden">
+      <div class="upd-l"><span id="updPt">Download ho raha hai</span><b id="updPc">0%</b></div>
+      <div class="upd-track"><div class="upd-fill" id="updBar"><i></i></div></div>
+      <div class="upd-mb" id="updMb"></div>
+    </div>
+    <div class="upd-f"><button class="btn-tonal" id="updLater">Baad mein</button><button class="btn" id="updGo">Download &amp; Install</button></div>
   </div>`;
   document.body.appendChild(o);
+  const q = id => o.querySelector(id);
   const close = () => { o.remove(); updShown = false; };
-  o.querySelector('#updLater').onclick = () => { updSkip = true; close(); };
-  o.querySelector('#updGh').onclick = () => { location.href = RELEASES; };
+  q('#updLater').onclick = () => { updSkip = true; close(); };
   const AU = Plug('ApkUpdater'); let busy = false;
-  o.querySelector('#updGo').onclick = async () => {
-    if (!AU) { location.href = dlUrl; return; }
+  const head = (st, ti, su) => { q('#updSt').textContent = st; q('#updTi').textContent = ti; q('#updSu').textContent = su; };
+  q('#updGo').onclick = async () => {
+    if (!AU) { toast('Update sirf Android app mein install hota hai'); return; }
     if (busy) return;
-    const go = o.querySelector('#updGo');
-    const set = (t, p, mbt) => { o.querySelector('#updPt').textContent = t; o.querySelector('#updPc').textContent = p; o.querySelector('#updMb').textContent = mbt || ''; };
+    const go = q('#updGo');
+    const set = (t, p, mbt) => { q('#updPt').textContent = t; q('#updPc').textContent = p; q('#updMb').textContent = mbt || ''; };
     try {
       if (go.dataset.ready) {
         const r = await AU.install();
@@ -621,24 +627,28 @@ export function showUpdate(cur, n, body = '', dlUrl = APK_URL) {
         return;
       }
       busy = true; go.disabled = true; go.textContent = 'Download ho raha hai...';
-      o.querySelector('#updP').classList.remove('hidden');
-      o.querySelector('#updLater').classList.add('hidden');
+      head('DOWNLOADING', 'Naya version download ho raha hai', 'Download poora hone tak app khula rakhein.');
+      const nn = q('#updN'); if (nn) nn.classList.add('hidden');
+      q('#updP').classList.remove('hidden');
+      q('#updLater').classList.add('hidden');
       const h = await AU.addListener('progress', e => {
         const pc = e.total > 0 ? Math.min(100, Math.round(e.done * 100 / e.total)) : 0;
-        o.querySelector('#updBar').style.width = pc + '%';
-        set('Download ho raha hai...', e.total > 0 ? pc + '%' : '', e.total > 0 ? `${mb(e.done)} MB / ${mb(e.total)} MB` : `${mb(e.done)} MB`);
+        q('#updBar').style.width = pc + '%';
+        set('Download ho raha hai', e.total > 0 ? pc + '%' : '', e.total > 0 ? `${mb(e.done)} MB / ${mb(e.total)} MB` : `${mb(e.done)} MB`);
       });
       await AU.download({ url: dlUrl });
       try { h && h.remove && h.remove(); } catch { /* ignore */ }
-      o.querySelector('#updBar').style.width = '100%';
-      set('Download mukammal', '100%', 'Ab install shuru ho raha hai...');
+      q('#updBar').style.width = '100%';
+      head('READY', 'Download mukammal', 'Ab install shuru ho raha hai.');
+      set('Download mukammal', '100%', '');
       go.disabled = false; go.dataset.ready = '1'; go.textContent = 'Install karo'; busy = false;
       const r = await AU.install();
       if (r && r.needsPermission) toast('"Allow from this source" on karke wapas aayen, phir "Install karo" dabayen');
     } catch (er) {
       busy = false; go.disabled = false; go.textContent = 'Dobara koshish karo';
-      o.querySelector('#updLater').classList.remove('hidden');
-      toast(String((er && er.message) || 'Update download nahi ho saka').slice(0, 90));
+      head('FAILED', 'Update download nahi hua', 'Internet check karke dobara koshish karein.');
+      q('#updLater').classList.remove('hidden');
+      toast('Update download nahi ho saka');
     }
   };
 }

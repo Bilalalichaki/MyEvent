@@ -49,7 +49,7 @@ import {
   showStudioForm, showSummary, showTeam, showTrash, venueSearch, whoAll,
   whoFind, whoRefresh
 } from './js/sheets.js';
-import { adminList, buildView, cleanRole, monitorSet, roleName, splitPatch, viewSig, VIEW_PATCH_KEYS } from './js/roles.js';
+import { ROLES_ON, adminList, buildView, cleanRole, monitorSet, roleName, splitPatch, viewSig, VIEW_PATCH_KEYS } from './js/roles.js';
 import { askRole, rMonitor, showMonitorDetail, showMonitorMenu } from './js/monitorui.js';
 import { firebaseConfig } from './firebase-config.js';
 import { createOnboarding, onbDone, onbMarkDoneFromCloud, onbMarkNew, onbNeeded } from './js/onboard.js';
@@ -204,7 +204,7 @@ function showBgPicker(startFile) {
   };
 }
 
-/* WhatsApp / GitHub: seedha app mein kholo, browser mein nahi */
+/* WhatsApp: seedha app mein kholo, browser mein nahi */
 function waGo(num, text) {
   pauseAutoLock();
   num = String(num || '').replace(/\D/g, '');
@@ -235,7 +235,6 @@ const unlockedNow = u => {
 setInterval(() => { if (ctx.me && sessionUnlockedFor === ctx.me.email) beatActive(ctx.me); }, 4000);
 let lockedUser = null;
 let workspaceLoadedFor = '';
-function openGH() { window.location.href = 'https://github.com/Bilalalichaki'; }
 
 let bootT0 = (typeof performance !== 'undefined' ? performance.now() : 0);
 function hideBoot() {
@@ -2081,7 +2080,7 @@ document.addEventListener('click', async ev => {
   if (d.act === 'mkmember') return makeMember();
   if (d.act === 'rmteam') return rmTeam(d.id);
   if (d.act === 'rnteam') return renameTeam(d.id);
-  if (d.act === 'roleteam') return setMemberRole(d.id);
+  if (d.act === 'roleteam') return ROLES_ON ? setMemberRole(d.id) : undefined;
     if (d.act === 'credteam') return showMemberUsername(d.id);
   if (d.act === 'pwmember') return resetMemberPw(d.id);
   if (d.act === 'savestudio') { const n = ($('#sStudio')?.value || '').trim(); if (n.length < 2) return toast('Studio ka naam likhein'); await setStudio(n); return toast('Studio naam save ho gaya'); }
@@ -2147,7 +2146,6 @@ document.addEventListener('click', async ev => {
   if (d.act === 'clrgdcid') { setDriveClientId(''); toast('OAuth Client ID clear kar diya — ab Share to Drive chalega'); return showSettings(ctx); }
   if (d.act === 'openwa') return openWA('');
   if (d.act === 'buyplan') return openWA(`Assalamualaikum, mujhe MyEvent ka 1 saal ka package lena / renew karna hai. Naam: ${ctx.me.name}, Studio: ${ctx.me.studio || ''}, Email: ${ctx.me.email}.`);
-  if (d.act === 'opengh') return openGH();
   if (d.act === 'setpage') return showSettings(ctx, d.pg);
   if (d.act === 'setback') return showSettings(ctx, '');
   if (d.act === 'exprep') return void (await exportReport());
@@ -3411,12 +3409,12 @@ function applyMyRole(r, fromCache = false) {
 
 async function resolveMyRole() {
   const email = ctx.me && ctx.me.email;
-  if (!email || !ctx.store || !ctx.store.getRole) return;
+  if (!ROLES_ON || !email || !ctx.store || !ctx.store.getRole) return;
   try { const r = await ctx.store.getRole(email); if (ctx.me && ctx.me.email === email) applyMyRole(r); } catch { /* ignore */ }
 }
 
 function startRoleListeners(u, live) {
-  if (ctx.store.onRole && u.email !== ADMIN_EMAIL) {
+  if (ROLES_ON && ctx.store.onRole && u.email !== ADMIN_EMAIL) {
     unsubR = ctx.store.onRole(u.email, (r, fc) => { if (live()) applyMyRole(r, fc); }, () => {}) || noop;
   }
   viewsReady = false; viewSent.clear();
@@ -3477,7 +3475,7 @@ let recT = 0;
 function queueReconcileRoles() { clearTimeout(recT); recT = setTimeout(reconcileRoles, 800); }
 async function reconcileRoles() {
   const me = ctx.me, store = ctx.store, gen = ctx.gen;
-  if (!me || !store || !store.getRole || !isOwner(me)) return;
+  if (!ROLES_ON || !me || !store || !store.getRole || !isOwner(me)) return;
   const mem = ctx.team.filter(t => /@member\.myevent\.app$/.test(t.email));
   if (!mem.length) return;
   const found = new Map(); let changed = false;
