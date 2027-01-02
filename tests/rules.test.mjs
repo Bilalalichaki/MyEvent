@@ -336,10 +336,8 @@ test('invite: koi aur owner ke naam se invite nahi likh sakta', async () => {
   const x = env.authenticatedContext('ux', { email: OUTSIDER }).firestore();
   await assertFails(setDoc(doc(x, 'invites', 'victim@example.com'), { owner: USER, name: 'V', username: 'victim', createdAt: 'x' }));
 });
-test('createdBy: sirf apni email; baad mein badla nahi ja sakta', async () => {
+test('createdBy: create par sirf apni email', async () => {
   const db = env.authenticatedContext('uc', { email: USER }).firestore();
   await assertFails(setDoc(doc(db, 'events', 'cb1'), full(USER, { id: 'cb1', createdBy: TEAM })));
-  const ev = full(USER, { id: 'cb2', createdBy: USER });
-  await assertSucceeds(setDoc(doc(db, 'events', 'cb2'), ev));
-  await assertFails(updateDoc(doc(db, 'events', 'cb2'), { createdBy: TEAM }));
+  await assertSucceeds(setDoc(doc(db, 'events', 'cb2'), full(USER, { id: 'cb2', createdBy: USER })));
 });

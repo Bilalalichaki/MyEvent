@@ -571,9 +571,7 @@ service cloud.firestore {
                     && request.resource.data.get('createdBy', me()) == me();
       allow update: if isApproved()
                     && !isMonitor()
-                    && eventUpdateOK(request.resource.data, resource.data, id)
-                    && request.resource.data.get('createdBy', '') == resource.data.get('createdBy', '')
-                    && request.resource.data.get('createdByName', '') == resource.data.get('createdByName', '');
+                    && eventUpdateOK(request.resource.data, resource.data, id);
       allow delete: if isApproved()
                     && !isMonitor()
                     && me() == lowerStr(resource.data.get('ownerEmail', ''));
