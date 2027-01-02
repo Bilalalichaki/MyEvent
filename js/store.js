@@ -134,6 +134,15 @@ export function localStore() {
       if (u[email]) { u[email].status = status; set('me_users', u); }
       if (pCb) pCb({ email, ...u[email] });
     },
+    async createMember({ name, username, email, pass, studio, admin }) {
+      const u = get('me_users', {});
+      email = String(email || '').trim().toLowerCase();
+      if (u[email]) throw new Error('Is email se account pehle se mojood hai');
+      if (Object.keys(u).some(k => u[k].username === username)) throw new Error('Ye username kisi aur ne le liya hai');
+      u[email] = { name, pass: await hashPw(pass), username, studio: studio || '', role: 'member', status: 'approved', team: [admin], createdAt: new Date().toISOString() };
+      set('me_users', u);
+      return { email, name, username };
+    },
     async usernameFree(name) {
       const u = get('me_users', {});
       return !Object.keys(u).some(k => u[k].username === name);
@@ -206,6 +215,37 @@ export async function firebaseStore() {
         }, { merge: true });
       } catch { /* retry later */ }
       if (username) { try { await this.claimUsername(email, username); } catch { /* retry later */ } }
+    },
+    /* Member banana: Owner pehle invite likhta hai (rules is ko verify karte hain), phir naya account alag session mein ban-ta hai taake Owner ka login na badle. Password kahin save nahi hota. */
+    async createMember({ name, username, email, pass, studio, admin }) {
+      email = String(email || '').trim().toLowerCase();
+      const t = await F.getDoc(F.doc(db, 'usernames', username));
+      if (t.exists()) throw new Error('Ye username kisi aur ne le liya hai');
+      const inv = F.doc(db, 'invites', email);
+      await F.setDoc(inv, { owner: admin.email, name, username, createdAt: new Date().toISOString() });
+      const sapp = app.initializeApp(firebaseConfig, 'm' + Date.now()), sauth = A.getAuth(sapp), sdb = F.getFirestore(sapp);
+      let done = false;
+      try {
+        let c;
+        try { c = await A.createUserWithEmailAndPassword(sauth, email, pass); }
+        catch (er) {
+          if (er && er.code === 'auth/email-already-in-use') throw new Error('Is email se account pehle se mojood hai');
+          if (er && er.code === 'auth/weak-password') throw new Error('Password kamzor hai');
+          if (er && er.code === 'auth/invalid-email') throw new Error('Email sahi nahi hai');
+          throw er;
+        }
+        await A.updateProfile(c.user, { displayName: name });
+        await F.setDoc(F.doc(sdb, 'users', email), { email, name, username, studio: studio || '', role: 'member', status: 'approved', team: [admin] }, { merge: true });
+        await F.setDoc(F.doc(sdb, 'usernames', username), { email });
+        try { await A.sendEmailVerification(c.user); } catch { /* baad mein */ }
+        await A.signOut(sauth);
+        done = true;
+      } finally {
+        try { await app.deleteApp(sapp); } catch { /* ignore */ }
+        try { await F.deleteDoc(inv); } catch { /* ignore */ }
+        if (!done) { /* invite wapas le liya gaya */ }
+      }
+      return { email, name, username };
     },
     async usernameFree(name) { const t = await F.getDoc(F.doc(db, 'usernames', name)); return !t.exists(); },
     async claimUsername(email, name) {

@@ -8,7 +8,7 @@ import { getLockCfg } from './applock.js';
 import { ADMIN_EMAIL, getLang, tr } from './i18n.js';
 import { driveNative, driveStatus, isOwner } from './backup.js';
 import {
-  VERB, canDelete, canEdit, canPhase, clientPhoneOf, crewClashes, crossOutDue,
+  VERB, actionText, canDelete, canEdit, canPhase, clientPhoneOf, crewClashes, crossOutDue,
   crossOutPaid, crossOutTotal, hireDue, hirePaid, hiresOf, incomeDue, incomeGot,
   incomeTotal, isMine, isPaid, isStudioPartner, live, nameOf, overlap, payOK, payTx,
   pendingIn, phaseOf, sideLabel, sortDesc, studioOf, svcOf, titleOf
@@ -487,7 +487,7 @@ export function showDetail(e, ctx) {
   openSheet(`<div class="sh-head">${closeBtn}<div class="sh-title">Event Tafseel</div><div class="sh-acts">${acts}</div></div>
     <div class="sh-body">
       <div class="kindbar k-${esc(e.kind)}">${ic(K.icon)}<span>${K.label}</span></div>
-      <div class="byline">${ic('person', 's')}<span><b>${esc(nameOf(e, ctx.me))}</b> ${VERB[e.kind] || VERB.personal}${e.createdAt ? ' · ' + (phaseOf(e) === 'hold' ? 'Hold ' : 'Booking ') + fmtStamp(e.createdAt) : ''}</span></div>
+      <div class="byline">${ic('person', 's')}<span>${(() => { const a = actionText(e, getLang()); return (a.name ? `<b>${esc(a.name)}</b> ` : '') + a.text; })()}${e.createdAt ? ' · ' + (phaseOf(e) === 'hold' ? 'Hold ' : 'Booking ') + fmtStamp(e.createdAt) : ''}</span></div>
       ${phaseBar(e, ctx)}${happenedBar(e, ctx)}${quickActs(e)}
       <div class="dcard"><div class="t">${esc(titleOf(e))}</div>
         ${row('Studio', esc(e.kind === 'given' ? (e.assigned || studioOf(e)) : studioOf(e)))}
@@ -1068,6 +1068,7 @@ export function showSettings(ctx, page) {
     ['acc', 'Account Information', 'users'],
     ['sec', 'Security & App Lock', 'shield'],
     ['qset', 'Quotation Settings', 'quote'],
+    ...(own ? [['mem', tr('mem_title'), 'users']] : []),
     ['not', 'Notification', 'bell'],
     ['thm', 'Display', 'display'],
     ...(own ? [['drv', 'Google Drive Backup', 'cloud']] : []),
@@ -1075,7 +1076,7 @@ export function showSettings(ctx, page) {
     ['abt', 'About', 'aperture'],
     ['cnt', 'Contact Us', 'wa']
   ];
-  const SUBT = { acc: tr('st_acc'), sec: tr('st_sec'), qset: tr('st_qset'), drv: tr('st_drv'), not: tr('st_not'), thm: tr('st_thm'), abt: tr('st_abt'), cnt: tr('st_cnt') };
+  const SUBT = { acc: tr('st_acc'), sec: tr('st_sec'), qset: tr('st_qset'), drv: tr('st_drv'), mem: tr('st_mem'), not: tr('st_not'), thm: tr('st_thm'), abt: tr('st_abt'), cnt: tr('st_cnt') };
   const PT = { ...Object.fromEntries(PAGES.map(x => [x[0], x[1]])), prof: 'Profile' };
   const head = page
     ? `<div class="sh-head"><button class="icon-btn" data-act="setback" aria-label="Wapas">${ic('left')}</button><div class="sh-title">${PT[page] || tr('settings_title')}</div>${closeBtn}</div>`
@@ -1091,7 +1092,7 @@ export function showSettings(ctx, page) {
         </div>
         <button type="button" class="lo-btn" data-act="logout">${tr('logout')}</button>
       </div>
-      ${[[tr('set_g_acc'), ['acc', 'sec']], [tr('set_g_studio'), ['qset', 'drv']], [tr('set_g_app'), ['not', 'thm', 'lng']], [tr('set_g_help'), ['abt', 'cnt']]].map(([gt, ks]) => {
+      ${[[tr('set_g_acc'), ['acc', 'sec']], [tr('set_g_studio'), ['qset', 'mem', 'drv']], [tr('set_g_app'), ['not', 'thm', 'lng']], [tr('set_g_help'), ['abt', 'cnt']]].map(([gt, ks]) => {
         const rows = ks.map(k => PAGES.find(x => x[0] === k)).filter(Boolean);
         if (!rows.length) return '';
         return `<div class="setgrp">${gt}</div><div class="setmenu">${rows.map(([k, l, i]) => k === 'lng'
@@ -1208,6 +1209,20 @@ ${(() => {
       <div class="seg" id="thModeSeg" style="margin-top:0">${MODES.map(([k, l]) => `<button type="button" data-th="${k}" class="${ctx.themePref === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <button class="btn-tonal" style="margin-top:10px" data-act="bgpick">Background Picture lagayein</button>
 `;
+  } else if (page === 'mem') {
+    body = `
+      <p class="hint" style="margin:4px 2px 12px">${tr('mem_hint')}</p>
+      ${ctx.team.length ? `<div class="setmenu">${ctx.team.map(t => `<div class="setrow memrow"><span>${avatarOf(t.name)}<i class="rt"><b>${esc(t.name)}</b><small>${t.username ? '@' + esc(t.username) + ' · ' : ''}${esc(t.email)}</small></i></span><button type="button" class="icon-btn bad" data-act="rmteam" data-id="${esc(t.email)}" aria-label="${tr('mem_rm')}">${ic('trash')}</button></div>`).join('')}</div>` : empty('users', tr('mem_none'))}
+      <div class="setgrp">${tr('mem_new')}</div>
+      <div class="pfedit">
+        ${fld('mbName', tr('mem_f_name'), '', 'autocapitalize="words" autocomplete="off"')}
+        ${fld('mbUser', 'Username', '', 'autocapitalize="none" autocomplete="off"')}
+        ${fld('mbEmail', 'Email', '', 'type="email" inputmode="email" autocapitalize="none" autocomplete="off"')}
+        ${fld('mbPass', tr('mem_f_pass'), '', 'type="password" autocapitalize="none" autocomplete="new-password"')}
+        ${fld('mbPass2', tr('mem_f_pass2'), '', 'type="password" autocapitalize="none" autocomplete="new-password"')}
+        <button type="button" class="btn" data-act="mkmember" style="margin-top:12px">${tr('mem_make')}</button>
+        <p class="hint" style="margin:10px 2px 0">${tr('mem_note')}</p>
+      </div>`;
   } else if (page === 'drv') {
     body = trialLock ? `
       ${sec('Google Drive Backup')}
@@ -1249,6 +1264,7 @@ ${(() => {
       `;
   }
   openSheet(`${head}<div class="sh-body">${body}</div>`, page ? 'full' : 'tall');
+  if (page === 'mem') attachPw(document.getElementById('mbPass'), true);
 }
 
 export function askStudio(onSave) {

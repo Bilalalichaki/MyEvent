@@ -1,7 +1,7 @@
 import { MONTHS, MS, waIc, esc, fmtDate, fmtStamp, ic, mapUrl, rs, shortDate, t12, telNum, intl, today, weekRange, ymd } from './utils.js';
 import { ADMIN_EMAIL, getLang, tr } from './i18n.js';
 import {
-  VERB, attending, canPhase, countdown, crewOf, crossOutDue, crossOutTotal,
+  VERB, actionText, attending, canPhase, countdown, crewOf, crossOutDue, crossOutTotal,
   hay, hireDue, hiresOf, incomeDue, incomeGot, incomeTotal, isIn, isMine, isOut, isPaid,
   isPersonal, isStudioPartner, isTeam, isUp, actorOf, live, nameOf, payOK, pendingIn,
   phaseOf, sideLabel, sortDesc, sortUp, split, studioOf, svcOf, titleOf
@@ -18,8 +18,8 @@ const avatarOf = (n, cls = 'sm') => `<span class="avatar ${cls}">${esc(String(n 
 function studioTag(e, me) {
   const st = (e.kind === 'given' && !studioOf(e)) ? (e.assigned || '') : studioOf(e);
   if (!st) return '';
-  const actor = actorOf(e, me);
-  return `<div class="stu">${ic('wallet', 's')}<b>${esc(st)}</b><span><i>${esc(actor)}</i> <em>${VERB[e.kind] || VERB.personal}</em></span></div>`;
+  const a = actionText(e, getLang());
+  return `<div class="stu">${ic('wallet', 's')}<b>${esc(st)}</b><span>${a.name ? `<i>${esc(a.name)}</i> ` : ''}<em>${a.text}</em></span></div>`;
 }
 
 export function evItem(e, i = 0, acts = false, past = false, ctx = {}) {
@@ -117,7 +117,7 @@ const hhmm = t => { const x = t12(t).split(' '); return `<b>${x[0]}</b><small>${
 function roleLine(e, me, team) {
   const b = [], crew = hiresOf(e).map(h => h.name).filter(Boolean);
   if (isTeam(e, me, team)) {
-    b.push(`<span class="mi">${ic('person', 's')}<i>${esc(actorOf(e, me))}</i> <em>${e.kind === 'given' ? 'ne crossing di' : e.kind === 'received' ? 'ne crossing li' : 'ne event dala'}</em></span>`);
+    { const a = actionText(e, getLang()); b.push(`<span class="mi">${ic('person', 's')}${a.name ? `<i>${esc(a.name)}</i> ` : ''}<em>${a.text}</em></span>`); }
   } else if (isOut(e, me, team)) {
     b.push(`<span class="mi">${ic('out', 's')}${esc(e.assigned || e.inviteeEmail || 'Studio')} ko cross kiya</span>`);
   } else if (isPersonal(e, me, team)) {

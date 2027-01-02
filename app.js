@@ -286,7 +286,7 @@ function syncWhen() {
 function rotTick() {
   if (!ctx.me || ctx.view !== 'dash') return;
   const d = new Date(), en = getLang() === 'en';
-  const role = ctx.me.email === ADMIN_EMAIL ? tr('role_platform') : tr('role_owner');
+  const role = ctx.me.email === ADMIN_EMAIL ? tr('role_platform') : ctx.me.role === 'member' ? tr('role_admin') : tr('role_owner');
   const l1 = `${(en ? WK_EN : WK_UR)[d.getDay()]}, ${d.getDate()} ${MO_S[d.getMonth()]}`;
   const l2 = `${esc(ctx.me.name || '')} · ${role}`;
   const st = syncErr ? 'err' : (typeof navigator !== 'undefined' && navigator.onLine === false) ? 'off' : lastSync || !firebaseConfig ? 'ok' : 'ing';
@@ -1195,6 +1195,94 @@ async function setStudio(n) {
   setBar(); if (ctx.view === 'dash') render();
 }
 
+/* ================= Members (Studio Admin) ================= */
+function saveTeam() {
+  lsSet('me_team_' + ctx.me.email, JSON.stringify(ctx.team));
+  try { ctx.store.saveProfile({ email: ctx.me.email, name: ctx.me.name, team: ctx.team }).catch(() => {}); } catch { /* ignore */ }
+}
+
+async function syncMembers() {
+  const email = ctx.me?.email, store = ctx.store;
+  if (!email || !store) return;
+  for (const e of ctx.events.filter(x => isMine(x, ctx.me))) {
+    if (ctx.me?.email !== email || ctx.store !== store) return;
+    const wantM = membersFor(e), wantT = teamEmailsFor(e);
+    if (wantM.length === (e.members || []).length && wantM.every(m => (e.members || []).includes(m))
+      && wantT.length === (e.teamEmails || []).length && wantT.every(m => (e.teamEmails || []).includes(m))) continue;
+    try { await writeExistingEvent(e, { teamEmails: wantT, members: wantM, updatedAt: new Date().toISOString() }); } catch { /* ignore */ }
+  }
+  const wantTeam = teamEmailsFor({ ownerEmail: email });
+  for (const st of ctx.studios) {
+    if (ctx.me?.email !== email || ctx.store !== store) return;
+    if (st.owner !== email) continue;
+    const cur = st.teamEmails || [];
+    if (wantTeam.length === cur.length && wantTeam.every(m => cur.includes(m))) continue;
+    try { await store.saveStudio({ ...st, teamEmails: wantTeam }); } catch { /* ignore */ }
+  }
+}
+
+const validEmail = v => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v) && v.length <= 150;
+
+async function makeMember() {
+  if (!ctx.me || !isOwner(ctx.me)) return toast(tr('mem_owner_only'));
+  const g = id => ($(id)?.value || '');
+  const name = g('#mbName').trim(), user = cleanUser(g('#mbUser')), email = g('#mbEmail').trim().toLowerCase(), pass = g('#mbPass'), pass2 = g('#mbPass2');
+  if (!name) return toast(tr('mem_need_name'));
+  if (!user) return toast('Username 3-20 harf ka ho: a-z, 0-9, . ya _');
+  if (!validEmail(email)) return toast(tr('mem_bad_email'));
+  if (email === ctx.me.email || ctx.team.some(t => t.email === email)) return toast(tr('mem_dup'));
+  if (pass.length < 8 || pwScore(pass).n < 2) return toast('Password kamzor hai: 8+ harf, harf aur number mila kar likhein');
+  if (pass !== pass2) return toast(tr('mem_pass_mismatch'));
+  if (!ctx.me.studio) return toast('Pehle Studio ka naam save karein');
+  const actor = ctx.me.email, store = ctx.store;
+  const b = document.querySelector('[data-act=mkmember]');
+  if (b) { b.disabled = true; b.textContent = tr('mem_creating'); }
+  try {
+    const m = await store.createMember({ name, username: user, email, pass, studio: ctx.me.studio, admin: { email: actor, name: ctx.me.name, username: lsGet('me_username', '') } });
+    if (ctx.me?.email !== actor || ctx.store !== store) return;
+    ['#mbPass', '#mbPass2'].forEach(i => { const el = $(i); if (el) el.value = ''; });
+    ctx.team = [...ctx.team, { email: m.email, name: m.name, username: m.username }];
+    saveTeam();
+    await sendNotif([m.email], 'team_add', `${ctx.me.name} ne aap ko ${ctx.me.studio} ki team mein Studio Admin banaya.`, null);
+    syncMembers(); showSettings(ctx, 'mem'); render();
+    ask(`<b>${esc(name)}</b>: ${esc(tr('mem_made'))}<br>Username: <b>${esc(m.username)}</b>`, tr('ok'), tr('close'));
+  } catch (er) {
+    if (b) { b.disabled = false; b.textContent = tr('mem_make'); }
+    toast((er && er.message) || tr('mem_fail'));
+  }
+}
+
+async function rmTeam(email) {
+  const actor = ctx.me?.email, store = ctx.store;
+  if (!actor || !store || !isOwner(ctx.me)) return;
+  const t = ctx.team.find(x => x.email === email); if (!t) return;
+  if (!(await ask(`${esc(t.name)} ${tr('mem_rm_q')}`, tr('mem_rm'), tr('no')))) return;
+  if (ctx.me?.email !== actor || ctx.store !== store) return;
+  ctx.team = ctx.team.filter(x => x.email !== email); saveTeam();
+  sendNotif([email], 'team_rm', `${ctx.me.name} ne aap ko studio team se hata diya.`, null);
+  const now = new Date().toISOString();
+  const ups = [];
+  ctx.allEv = ctx.allEv.map(e => {
+    if (!isMine(e, ctx.me)) return e;
+    const hadT = (e.teamEmails || []).includes(email);
+    const keep = email === e.ownerEmail || email === e.inviteeEmail || (e.watchers || []).includes(email);
+    const hadM = !keep && (e.members || []).includes(email);
+    if (!hadT && !hadM) return e;
+    const patch = { teamEmails: (e.teamEmails || []).filter(m => m !== email), members: keep ? e.members : (e.members || []).filter(m => m !== email), updatedAt: now };
+    ups.push({ old: e, patch });
+    return { ...e, ...patch };
+  });
+  ctx.events = ctx.allEv.filter(e => !e.deletedAt); ctx.trash = ctx.allEv.filter(e => e.deletedAt);
+  ctx.studios = ctx.studios.map(s => {
+    if (s.owner !== ctx.me.email || !(s.teamEmails || []).includes(email)) return s;
+    const upd = { ...s, teamEmails: (s.teamEmails || []).filter(m => m !== email) };
+    Promise.resolve(store.saveStudio(upd)).catch(() => {});
+    return upd;
+  });
+  ups.forEach(({ old, patch }) => writeExistingEvent(old, patch).catch(() => {}));
+  showSettings(ctx, 'mem'); schedRender();
+}
+
 
 
 /* ===== Member usernames and legacy credential cleanup ===== */
@@ -1887,6 +1975,8 @@ document.addEventListener('click', async ev => {
   }
   if (d.act === 'profile') return showSettings(ctx);
   if (d.act === 'qset') return showQuoteSettings(ctx, openSheet, closeBtn);
+  if (d.act === 'mkmember') return makeMember();
+  if (d.act === 'rmteam') return rmTeam(d.id);
   if (d.act === 'profedit') { ctx.profEdit = d.f; return showSettings(ctx, 'prof'); }
   if (d.act === 'profcancel') {
     const inp = document.querySelector('#sheetBody [data-orig]');
@@ -2673,6 +2763,10 @@ function applyProfileFields(p, u, liveUpdate = false) {
     lsSet('me_studio_' + u.email, p.studio);
     closeStudioPromptIfOpen();
   }
+  if (Array.isArray(p.team) && JSON.stringify(p.team) !== JSON.stringify(ctx.team)) {
+    ctx.team = p.team; lsSet('me_team_' + u.email, JSON.stringify(ctx.team));
+    if (liveUpdate) schedRender();
+  }
   if (p.username) lsSet('me_username', p.username);
   if (p.driveEmail) lsSet('me_gd_hint_' + u.email, p.driveEmail); else lsDel('me_gd_hint_' + u.email);
   if (p.phone && !lsGet('me_phone')) lsSet('me_phone', p.phone);
@@ -2828,7 +2922,7 @@ async function enterWorkspace(u, first = true, animate = false) {
   }
   if (first || workspaceLoadedFor !== u.email) {
     workspaceLoadedFor = u.email;
-    ctx.team = [];
+    ctx.team = jget('me_team_' + u.email, []);
     evSig = '';
     ctx.allEv = jget('me_ev_' + u.email, []).map(norm).filter(e => (e.members || []).includes(u.email));
     ctx.events = ctx.allEv.filter(e => !e.deletedAt);
@@ -3463,7 +3557,7 @@ document.addEventListener('input', e => {
 (() => {
   const v = document.getElementById('view');
   if (!v) return;
-  let y0 = 0, dy = 0, on = false, busy = false, ind = null;
+  let y0 = 0, dy = 0, on = false, busy = false, ind = null, lastPull = 0;
   const mk = () => { if (!ind) { ind = document.createElement('div'); ind.className = 'ptr'; ind.innerHTML = '<i></i>'; document.getElementById('app').appendChild(ind); } return ind; };
   v.addEventListener('touchstart', e => { if (busy || v.scrollTop > 0 || document.querySelector('#sheet.open,.dlg-open')) return; y0 = e.touches[0].clientY; dy = 0; on = true; }, { passive: true });
   v.addEventListener('touchmove', e => {
@@ -3476,8 +3570,9 @@ document.addEventListener('input', e => {
   }, { passive: true });
   v.addEventListener('touchend', () => {
     if (!on) return; on = false;
-    if (dy > 75 && ctx.me && ctx.store) {
-      busy = true; const el = mk(); el.classList.add('spin'); el.style.opacity = 1; el.style.transform = 'translate(-50%, 56px)';
+    if (dy > 75 && ctx.me && ctx.store && Date.now() - lastPull < 45000) { toast(tr('ptr_wait')); if (ind) { ind.style.opacity = 0; ind.classList.remove('ready'); } }
+    else if (dy > 75 && ctx.me && ctx.store) {
+      lastPull = Date.now(); busy = true; const el = mk(); el.classList.add('spin'); el.style.opacity = 1; el.style.transform = 'translate(-50%, 56px)';
       const before = lastSync;
       try { connect(ctx.me); } catch { /* ignore */ }
       let n = 0;

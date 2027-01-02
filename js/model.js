@@ -134,6 +134,16 @@ export const svcOf = e => {
   return [f('photo') && 'Photo', f('video') && 'Video', f('drone') && 'Drone', f('male') && 'Male', f('female') && 'Female'].filter(Boolean);
 };
 
+/* Kis ne kya kiya: asli actor (createdBy = login email, rules se verify) ka naam; purane records mein actor unknown ho to naam nahi banaya jata */
+const ACT = {
+  ur: { who: { personal: 'ne event dala', received: 'ne crossing li', given: 'ne crossing di' }, anon: { personal: 'Event dala gaya', received: 'Crossing li gayi', given: 'Crossing di gayi' } },
+  en: { who: { personal: 'added the event', received: 'received the crossing', given: 'sent the crossing' }, anon: { personal: 'Event added', received: 'Crossing received', given: 'Crossing sent' } }
+};
+export const actionText = (e, lang = 'ur') => {
+  const L = ACT[lang === 'en' ? 'en' : 'ur'], k = ACT.ur.who[e.kind] ? e.kind : 'personal';
+  const n = e.createdBy && e.createdByName ? String(e.createdByName).trim() : '';
+  return n ? { name: n, text: L.who[k] } : { name: '', text: L.anon[k] };
+};
 export const VERB = { personal: 'ne event dala', received: 'ne crossing li', given: 'ne crossing di' };
 
 /* Khata debit rule: jab tak event ki tareekh guzar na jaye aur "Hua" confirm na ho, khate mein debit nahi hoga */

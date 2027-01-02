@@ -1,17 +1,15 @@
-Dashboard par studio ka naam, date, aapka naam aur asli sync status
-Khata (Ledger) ka naya saaf layout
-Settings groups mein, Profile ab Edit/Save/Cancel ke saath
-WhatsApp ka asli hara logo
-Crossing wale events par studio ka naam pehle dikhta hai
-Chhoti screens par layout theek
+Members wapas: Owner naye Studio Admin bana sakta hai (email, username, password)
+Member username ya email dono se login kar sakta hai
+Crossing par asli member ka naam: "Ali ne crossing li"
 7 rangon ki theme (Display mein)
 Neeche kheench kar refresh
+Naya header, Ledger aur Settings
+WhatsApp ka asli logo
 ---
-Studio name, date, your name and real sync status on the dashboard
-New clean Ledger layout
-Settings in groups, Profile with Edit/Save/Cancel
-Real green WhatsApp logo
-Crossing events show the studio name first
-Layout fixes for small screens
+Members are back: the Owner can create Studio Admins (email, username, password)
+Members can sign in with username or email
+Crossings show the real member: "Ali received the crossing"
 7 accent colour themes (in Display)
 Pull down to refresh
+New header, Ledger and Settings
+Real WhatsApp logo

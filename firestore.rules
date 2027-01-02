@@ -453,6 +453,14 @@ service cloud.firestore {
           && (!('read' in d) || d.read is bool);
     }
 
+    // Owner ne is email ke liye invite likha ho (invites/{email}.owner == member ki team[0].email)
+    function inviteOK(email, d) {
+      return exists(/databases/$(database)/documents/invites/$(email))
+          && d.get('team', []) is list && d.get('team', []).size() == 1
+          && d.team[0] is map && d.team[0].get('email', '') is string
+          && get(/databases/$(database)/documents/invites/$(email)).data.owner == d.team[0].email.lower();
+    }
+
     function isValidUsername(d) {
       return d.keys().hasOnly(['email'])
           && 'email' in d && validStr(d.email, 3, 150);
@@ -558,10 +566,14 @@ service cloud.firestore {
                     && !isMonitor()
                     && isValidEvent(request.resource.data, id)
                     && me() == lowerStr(request.resource.data.ownerEmail)
-                    && me() in request.resource.data.members;
+                    && me() in request.resource.data.members
+                    // Kis ne banaya: sirf apni authenticated email (nakli naam nahi)
+                    && request.resource.data.get('createdBy', me()) == me();
       allow update: if isApproved()
                     && !isMonitor()
-                    && eventUpdateOK(request.resource.data, resource.data, id);
+                    && eventUpdateOK(request.resource.data, resource.data, id)
+                    && request.resource.data.get('createdBy', '') == resource.data.get('createdBy', '')
+                    && request.resource.data.get('createdByName', '') == resource.data.get('createdByName', '');
       allow delete: if isApproved()
                     && !isMonitor()
                     && me() == lowerStr(resource.data.get('ownerEmail', ''));
@@ -643,6 +655,20 @@ service cloud.firestore {
       allow create, update: if false;
     }
 
+    // Member invites: sirf owner (approved, non-member) likhta/parhta/hatata hai; list band
+    match /invites/{email} {
+      allow get: if hasEmail() && (me() == resource.data.owner || isAdmin());
+      allow create: if isApproved() && !isMonitor()
+                    && request.resource.data.keys().hasOnly(['owner', 'name', 'username', 'createdAt'])
+                    && request.resource.data.owner == me()
+                    && request.resource.data.name is string && request.resource.data.name.size() <= 120
+                    && request.resource.data.username is string && request.resource.data.username.matches('^[a-z0-9._]{3,20}$')
+                    && email.matches('^[^@ ]+@[^@ ]+$') && email.size() <= 150
+                    && get(userDoc()).data.get('role', '') != 'member';
+      allow update: if false;
+      allow delete: if hasEmail() && (me() == resource.data.owner || isAdmin());
+    }
+
     // Usernames: sirf single-doc get (login/availability ke liye); list band hai
     match /usernames/{name} {
       allow get: if true;
@@ -697,7 +723,7 @@ service cloud.firestore {
                             && request.resource.data.get('status', '') == 'pending'
                             && request.resource.data.get('role', 'user') == 'user')
                         || (!request.resource.data.keys().hasAny(['plan', 'trialEnd', 'paidUntil', 'approvedBy', 'approvedAt'])
-                            && email.matches('^[a-z0-9._]{3,20}@member[.]myevent[.]app$')
+                            && (email.matches('^[a-z0-9._]{3,20}@member[.]myevent[.]app$') || inviteOK(email, request.resource.data))
                             && request.resource.data.get('role', '') == 'member'
                             && request.resource.data.get('status', '') == 'approved'
                             && request.resource.data.get('team', []) is list

@@ -327,3 +327,30 @@ test('capacity guard: member/owner ek update mein kam az kam itni keys badal sak
   if (m < MIN_MEMBER) throw new Error('member edit capacity ' + m + ' < ' + MIN_MEMBER + ': rule ne 1000-expression budget kha liya');
   if (o < MIN_OWNER) throw new Error('owner edit capacity ' + o + ' < ' + MIN_OWNER + ': rule ne 1000-expression budget kha liya');
 });
+
+// ===== Invite-based members (real email) =====
+const NEWM = 'newmember@example.com';
+const memberDoc = owner => ({ email: NEWM, name: 'New', username: 'newm', role: 'member', status: 'approved', team: [{ email: owner, name: 'Owner' }] });
+
+test('member: invite ke baghair real-email member ban nahi sakta', async () => {
+  await assertFails(setDoc(doc(env.authenticatedContext('m1', { email: NEWM }).firestore(), 'users', NEWM), memberDoc(USER)));
+});
+test('member: owner ka invite ho to member ban sakta hai, doosre owner ka invite kaam nahi aata', async () => {
+  const o = env.authenticatedContext('uo', { email: USER }).firestore();
+  await assertSucceeds(setDoc(doc(o, 'invites', NEWM), { owner: USER, name: 'New', username: 'newm', createdAt: 'x' }));
+  const m = env.authenticatedContext('m2', { email: NEWM }).firestore();
+  await assertFails(setDoc(doc(m, 'users', NEWM), memberDoc(OWNER2)));
+  await assertSucceeds(setDoc(doc(m, 'users', NEWM), memberDoc(USER)));
+  await assertSucceeds(deleteDoc(doc(o, 'invites', NEWM)));
+});
+test('invite: koi aur owner ke naam se invite nahi likh sakta', async () => {
+  const x = env.authenticatedContext('ux', { email: OUTSIDER }).firestore();
+  await assertFails(setDoc(doc(x, 'invites', 'victim@example.com'), { owner: USER, name: 'V', username: 'victim', createdAt: 'x' }));
+});
+test('createdBy: sirf apni email; baad mein badla nahi ja sakta', async () => {
+  const db = env.authenticatedContext('uc', { email: USER }).firestore();
+  await assertFails(setDoc(doc(db, 'events', 'cb1'), full(USER, { id: 'cb1', createdBy: TEAM })));
+  const ev = full(USER, { id: 'cb2', createdBy: USER });
+  await assertSucceeds(setDoc(doc(db, 'events', 'cb2'), ev));
+  await assertFails(updateDoc(doc(db, 'events', 'cb2'), { createdBy: TEAM }));
+});
