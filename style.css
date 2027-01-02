@@ -1605,3 +1605,20 @@ body.on-dash #abTitle{display:block;font-size:24px;font-weight:800;letter-spacin
 .nav button{min-width:0;padding-left:0;padding-right:0}
 .nav button .lbl{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10.5px}
 @media (max-width:350px){.nav button .lbl{font-size:9px}.tile b{font-size:26px}.greet h1{font-size:26px}}
+
+/* ===== v93 accents (7) ===== */
+:root[data-theme=light][data-accent=amber]{--bg:#fffaf2;--surface:#fff;--surface2:#fdf0da;--ink:#261a07;--muted:#74603d;--line:rgba(180,83,9,.15);--primary:#b45309;--on-primary:#fff;--primary-soft:#fef3c7;--on-soft:#92400e;--hero-bg:#3a1d05;--hero-bg2:#b45309}
+:root[data-theme=dark][data-accent=amber],:root[data-theme=jet][data-accent=amber]{--primary:#fbbf24;--on-primary:#2b1a02;--primary-soft:rgba(251,191,36,.18);--on-soft:#fde68a;--hero-bg:#2a1a05;--hero-bg2:#92400e}
+:root[data-theme=dark][data-accent=amber]{--bg:#120d05;--surface:#1e1609;--surface2:#2c2010;--line:rgba(252,211,77,.16)}
+:root:not([data-accent=mono]){--wash1:color-mix(in srgb,var(--primary) 26%,transparent);--wash2:color-mix(in srgb,var(--primary) 10%,transparent)}
+:root:not([data-accent=mono]) .fab{background:linear-gradient(135deg,var(--primary),color-mix(in srgb,var(--primary) 55%,#fff))!important;color:var(--on-primary)!important;box-shadow:0 10px 26px color-mix(in srgb,var(--primary) 40%,transparent)!important}
+.swrow{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin:6px 0 4px}
+.sw7{border:1px solid var(--line);background:var(--surface);border-radius:14px;padding:8px 2px 6px;display:flex;flex-direction:column;align-items:center;gap:5px;color:var(--ink);min-width:0}
+.sw7 i{width:28px;height:28px;border-radius:50%;box-shadow:inset 0 0 0 2px rgba(255,255,255,.35)}
+.sw7 small{font-size:9.5px;color:var(--muted);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sw7.on{border:2px solid var(--primary);padding:7px 1px 5px}.sw7.on small{color:var(--ink);font-weight:700}
+.ptr{position:absolute;left:50%;top:70px;width:38px;height:38px;margin-left:0;border-radius:50%;background:var(--surface);box-shadow:var(--card-sh);display:grid;place-items:center;opacity:0;z-index:20;pointer-events:none;transform:translate(-50%,0)}
+.ptr i{width:18px;height:18px;border-radius:50%;border:2.5px solid var(--muted);border-top-color:var(--primary)}
+.ptr.ready i{border-color:var(--primary);border-top-color:transparent}
+.ptr.spin i{animation:ptrs .8s linear infinite}
+@keyframes ptrs{to{transform:rotate(360deg)}}

@@ -91,8 +91,7 @@ const ctx = {
     if (c) return c;
     const m = lsGet('me_theme', 'auto');
     if (['purple', 'blue', 'emerald', 'crimson'].includes(m)) return m;
-    if (m === 'black') return 'mono';
-    return 'teal';
+    return 'mono';
   })(),
   qs: { cross: '', mine: '', khata: '', quote: '' },
   qFilter: 'all',
@@ -247,7 +246,7 @@ function applyTheme() {
     : (['light', 'dark', 'jet'].includes(ctx.themePref) ? ctx.themePref : 'dark');
   const isLight = th === 'light';
   document.documentElement.dataset.theme = th;
-  document.documentElement.dataset.accent = 'mono';
+  document.documentElement.dataset.accent = ['mono', 'teal', 'blue', 'purple', 'emerald', 'crimson', 'amber'].includes(ctx.accentPref) ? ctx.accentPref : 'mono';
   let bgCol = THEME_COLORS[th] || '#0d0f12';
   try {
     const cs = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
@@ -3459,3 +3458,36 @@ document.addEventListener('input', e => {
   if (!t || !t.dataset || t.dataset.orig === undefined) return;
   const b = document.getElementById('pfSave'); if (b) b.disabled = t.value.trim() === t.dataset.orig.trim();
 });
+
+/* Neeche kheench kar refresh (pull-to-refresh) */
+(() => {
+  const v = document.getElementById('view');
+  if (!v) return;
+  let y0 = 0, dy = 0, on = false, busy = false, ind = null;
+  const mk = () => { if (!ind) { ind = document.createElement('div'); ind.className = 'ptr'; ind.innerHTML = '<i></i>'; document.getElementById('app').appendChild(ind); } return ind; };
+  v.addEventListener('touchstart', e => { if (busy || v.scrollTop > 0 || document.querySelector('#sheet.open,.dlg-open')) return; y0 = e.touches[0].clientY; dy = 0; on = true; }, { passive: true });
+  v.addEventListener('touchmove', e => {
+    if (!on) return;
+    dy = e.touches[0].clientY - y0;
+    if (dy <= 0 || v.scrollTop > 0) { if (ind) ind.style.opacity = 0; return; }
+    const el = mk(), p = Math.min(dy, 110);
+    el.style.opacity = Math.min(1, p / 70); el.style.transform = `translate(-50%, ${p * 0.6}px) rotate(${p * 3}deg)`;
+    el.classList.toggle('ready', dy > 75);
+  }, { passive: true });
+  v.addEventListener('touchend', () => {
+    if (!on) return; on = false;
+    if (dy > 75 && ctx.me && ctx.store) {
+      busy = true; const el = mk(); el.classList.add('spin'); el.style.opacity = 1; el.style.transform = 'translate(-50%, 56px)';
+      const before = lastSync;
+      try { connect(ctx.me); } catch { /* ignore */ }
+      let n = 0;
+      const t = setInterval(() => {
+        n++;
+        if (lastSync !== before || n > 16) {
+          clearInterval(t); el.classList.remove('spin', 'ready'); el.style.opacity = 0; busy = false;
+          toast(lastSync !== before ? tr('ptr_done') : tr('ptr_fail'));
+        }
+      }, 500);
+    } else if (ind) { ind.style.opacity = 0; ind.classList.remove('ready'); }
+  }, { passive: true });
+})();

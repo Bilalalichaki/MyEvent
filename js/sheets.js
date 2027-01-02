@@ -1202,6 +1202,8 @@ ${(() => {
 `;
   } else if (page === 'thm') {
     body = `
+      ${sec(tr('th_color'))}
+      <div class="swrow" id="thSeg">${[['mono', '#18181b', tr('ac_mono')], ['teal', '#0f766e', 'Teal'], ['blue', '#1d4ed8', tr('ac_blue')], ['purple', '#7e22ce', tr('ac_purple')], ['emerald', '#059669', tr('ac_green')], ['crimson', '#e11d48', tr('ac_red')], ['amber', '#d97706', tr('ac_amber')]].map(([k, c, l]) => `<button type="button" data-accent="${k}" class="sw7${ctx.accentPref === k ? ' on' : ''}" aria-label="${l}"><i style="background:${c}"></i><small>${l}</small></button>`).join('')}</div>
       ${sec('Mode')}
       <div class="seg" id="thModeSeg" style="margin-top:0">${MODES.map(([k, l]) => `<button type="button" data-th="${k}" class="${ctx.themePref === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <button class="btn-tonal" style="margin-top:10px" data-act="bgpick">Background Picture lagayein</button>
