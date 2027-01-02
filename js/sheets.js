@@ -1,7 +1,7 @@
 import { KHI_VENUES, overpassVenues, nominatimVenues, photonVenues, fuzzyPick } from './venues.js';
 import {
   CHECKS, KINDS, NATIVE, PAY_METHODS, TYPES, ask, esc, findNum, fmtDate, fmtStamp,
-  haptic, ic, intl, lsGet, mapUrl, normPhone, rs, shortDate, t12, telNum, today
+  haptic, ic, intl, waIc, lsGet, mapUrl, normPhone, rs, shortDate, t12, telNum, today
 } from './utils.js';
 import { needsAction, planInfo, planLabel } from './plan.js';
 import { getLockCfg } from './applock.js';
@@ -393,7 +393,7 @@ function quickActs(e) {
     if (!n) return;
     const dg = normPhone(n).slice(-10);
     if (dg.length >= 7) { if (seen.has(dg)) return; seen.add(dg); }
-    rows.push(`<div class="qrow"><span>${esc(label)}</span><a class="btn-s tonal qi" aria-label="Call" href="tel:${telNum(n)}">${ic('call', 's')}</a><button type="button" class="btn-s tonal qi" aria-label="WhatsApp" data-wa="${esc(n)}" data-wn="${esc(nm || '')}">${ic('chat', 's')}</button></div>`);
+    rows.push(`<div class="qrow"><span>${esc(label)}</span><a class="btn-s tonal qi" aria-label="Call" href="tel:${telNum(n)}">${ic('call', 's')}</a><button type="button" class="btn-s tonal qi" aria-label="WhatsApp" data-wa="${esc(n)}" data-wn="${esc(nm || '')}">${waIc('s')}</button></div>`);
   };
   addP('Client' + (e.client ? ': ' + e.client.replace(findNum(e.client), '').trim() : ''), clientPhoneOf(e), e.client ? e.client.replace(findNum(e.client), '').trim() : '');
   addP(e.assigned || 'Crossing Studio', e.assignedPhone, e.assigned);
@@ -407,7 +407,7 @@ function detailBar(e) {
   const ph = [clientPhoneOf(e), e.assignedPhone, findNum(e.fromContact || '') || e.fromContact].find(x => normPhone(x).length >= 7) || '';
   const nm = e.client ? e.client.replace(findNum(e.client), '').trim() : (e.assigned || e.fromName || '');
   const b = [];
-  if (ph) b.push(`<a class="dbtn" href="tel:${telNum(ph)}">${ic('call')}<span>Call</span></a>`, `<button type="button" class="dbtn" data-wa="${esc(ph)}" data-wn="${esc(nm)}">${ic('chat')}<span>WhatsApp</span></button>`);
+  if (ph) b.push(`<a class="dbtn" href="tel:${telNum(ph)}">${ic('call')}<span>Call</span></a>`, `<button type="button" class="dbtn" data-wa="${esc(ph)}" data-wn="${esc(nm)}">${waIc()}<span>WhatsApp</span></button>`);
   if (e.venue || e.venueMap) b.push(`<a class="dbtn" target="_blank" rel="noopener" href="${esc(mapUrl(e.venue, e.venueMap))}">${ic('pin')}<span>Map</span></a>`);
   b.push(`<button type="button" class="dbtn" data-act="share">${ic('share')}<span>Share</span></button>`);
   return `<div class="dbar">${b.join('')}</div>`;
@@ -750,7 +750,7 @@ export function showKhata(key, ctx) {
   if (!o) return;
   ctx.khCur = key;
   const qacts = `<div class="qrow" style="margin-bottom:10px">
-    ${o.phone ? `<a class="btn-s tonal" href="tel:${telNum(o.phone)}">${ic('call', 's')}Call</a><a class="btn-s tonal" href="https://wa.me/${intl(o.phone)}">${ic('chat', 's')}WhatsApp</a>` : ''}
+    ${o.phone ? `<a class="btn-s tonal" href="tel:${telNum(o.phone)}">${ic('call', 's')}Call</a><a class="btn-s tonal" aria-label="WhatsApp" href="https://wa.me/${intl(o.phone)}">${waIc('s')}WhatsApp</a>` : ''}
     <button type="button" class="btn-s fill" data-sharekh="${esc(o.key)}">${ic('share', 's')}Hisab Share</button>
     ${(o.st.recv > 0 || o.st.owe > 0) ? `<button type="button" class="btn-s tonal" data-bulk="${esc(o.key)}|${o.st.recv > 0 ? 'in' : 'out'}">${ic('money', 's')}Ek Sath Payment</button>` : ''}
   </div>`;
@@ -1057,7 +1057,7 @@ const LOCKI = '<svg class="i s" viewBox="0 0 24 24" fill="none" stroke="currentC
 
 export function showSettings(ctx, page) {
   if (page !== undefined) ctx.setPage = page;
-  page = ctx.setPage || '';
+  page = ctx.setPage || ''; if (page !== 'prof') ctx.profEdit = '';
   const ini = (ctx.me.name || '?').trim().charAt(0).toUpperCase();
   const lang = getLang();
   const isAdmin = ctx.me.email === ADMIN_EMAIL;
@@ -1075,6 +1075,7 @@ export function showSettings(ctx, page) {
     ['abt', 'About', 'aperture'],
     ['cnt', 'Contact Us', 'wa']
   ];
+  const SUBT = { acc: tr('st_acc'), sec: tr('st_sec'), qset: tr('st_qset'), drv: tr('st_drv'), not: tr('st_not'), thm: tr('st_thm'), abt: tr('st_abt'), cnt: tr('st_cnt') };
   const PT = { ...Object.fromEntries(PAGES.map(x => [x[0], x[1]])), prof: 'Profile' };
   const head = page
     ? `<div class="sh-head"><button class="icon-btn" data-act="setback" aria-label="Wapas">${ic('left')}</button><div class="sh-title">${PT[page] || tr('settings_title')}</div>${closeBtn}</div>`
@@ -1090,9 +1091,13 @@ export function showSettings(ctx, page) {
         </div>
         <button type="button" class="lo-btn" data-act="logout">${tr('logout')}</button>
       </div>
-      <div class="setmenu">${PAGES.map(([k, l, i]) => k === 'lng'
-        ? `<div class="setrow lngrow"><span>${ic(i, 's')}${l}</span>${LANGSW(lang)}</div>`
-        : `<button type="button" class="setrow" data-act="${k === 'cnt' ? 'openwa' : k === 'qset' ? 'qset' : 'setpage'}" data-pg="${k}"><span>${i === 'wa' ? WAI() : ic(i, 's')}${l}${k === 'drv' && trialLock ? '<b class="lockt">' + LOCKI + 'Purchase</b>' : ''}</span><em>›</em></button>`).join('')}</div>
+      ${[[tr('set_g_acc'), ['acc', 'sec']], [tr('set_g_studio'), ['qset', 'drv']], [tr('set_g_app'), ['not', 'thm', 'lng']], [tr('set_g_help'), ['abt', 'cnt']]].map(([gt, ks]) => {
+        const rows = ks.map(k => PAGES.find(x => x[0] === k)).filter(Boolean);
+        if (!rows.length) return '';
+        return `<div class="setgrp">${gt}</div><div class="setmenu">${rows.map(([k, l, i]) => k === 'lng'
+          ? `<div class="setrow lngrow"><span>${ic(i, 's')}<i class="rt"><b>${l}</b></i></span>${LANGSW(lang)}</div>`
+          : `<button type="button" class="setrow" data-act="${k === 'cnt' ? 'openwa' : k === 'qset' ? 'qset' : 'setpage'}" data-pg="${k}"><span>${i === 'wa' ? WAI() : ic(i, 's')}<i class="rt"><b>${l}</b>${SUBT[k] ? `<small>${SUBT[k]}</small>` : ''}</i>${k === 'drv' && trialLock ? '<b class="lockt">' + LOCKI + 'Purchase</b>' : ''}</span><em>›</em></button>`).join('')}</div>`;
+      }).join('')}
       <div class="brandft"><img class="bf-mark" src="img/logo.png" width="56" height="56" alt=""><b>Billi&#39;s Tech</b><small>&copy; 2026 Billi&#39;s Tech&reg; &middot; Sab haqooq mehfooz</small><small class="bf-v">MyEvent Studio Pro 4.0 &middot; Build ${window.APP_BUILD || 0}${ctx.store && ctx.store.mode === 'demo' ? ' &middot; Demo' : ''}</small></div>`;
   } else if (page === 'acc') {
     body = `
@@ -1117,10 +1122,13 @@ export function showSettings(ctx, page) {
         <div class="avatar big">${esc(ini)}</div>
         <div><b>${esc(ctx.me.name)}</b><div class="muted">${esc(ctx.me.email)}</div></div>
       </div>
-      <div class="fsave">${fld('sStudio', 'Studio ka naam', ctx.me.studio || '', 'autocomplete="off"')}<button class="btn-s fill" data-act="savestudio">Save</button></div>
-      <div class="fsave">${fld('sUser', 'Username', lsGet('me_username', ''), 'autocapitalize="none"')}<button class="btn-s fill" data-act="saveuser">Save</button></div>
-      <div class="fsave">${fld('sPhone', 'Phone number', lsGet('me_phone', ''), 'type="tel" inputmode="tel"')}<button class="btn-s fill" data-act="savephone">Save</button></div>
-      <button class="btn-del" data-act="delacc">Account Delete Karo</button>`;
+${(() => {
+        const F = { studio: ['sStudio', tr('pf_studio'), ctx.me.studio || '', 'autocomplete="off"', 'savestudio'], user: ['sUser', tr('pf_user'), lsGet('me_username', ''), 'autocapitalize="none"', 'saveuser'], phone: ['sPhone', tr('pf_phone'), lsGet('me_phone', ''), 'type="tel" inputmode="tel"', 'savephone'] };
+        const pe = F[ctx.profEdit];
+        if (pe) return `<div class="pfedit"><b class="pf-h">${pe[1]}</b>${fld(pe[0], pe[1], pe[2], pe[3] + ' data-orig="' + esc(pe[2]) + '"')}<div class="pf-act"><button type="button" class="btn-s tonal" data-act="profcancel">${tr('cancel')}</button><button type="button" class="btn-s fill" id="pfSave" data-act="${pe[4]}" disabled>${tr('save')}</button></div></div>`;
+        return `<div class="setmenu">${Object.entries(F).map(([k, f]) => `<button type="button" class="setrow" data-act="profedit" data-f="${k}"><span><i class="rt"><small>${f[1]}</small><b>${esc(f[2]) || '<u class="nv">' + tr('pf_notset') + '</u>'}</b></i></span><em>${tr('edit')}</em></button>`).join('')}</div>`;
+      })()}
+      ${ctx.profEdit ? '' : '<button class="btn-del" data-act="delacc">Account Delete Karo</button>'}`;
   } else if (page === 'sec') {
     const lk = getLockCfg(ctx.me);
     const verified = !ctx.store || !ctx.store.isEmailVerified || ctx.store.isEmailVerified();

@@ -1,4 +1,4 @@
-import { MONTHS, MS, esc, fmtDate, fmtStamp, ic, mapUrl, rs, shortDate, t12, telNum, intl, today, weekRange, ymd } from './utils.js';
+import { MONTHS, MS, waIc, esc, fmtDate, fmtStamp, ic, mapUrl, rs, shortDate, t12, telNum, intl, today, weekRange, ymd } from './utils.js';
 import { ADMIN_EMAIL, getLang, tr } from './i18n.js';
 import {
   VERB, attending, canPhase, countdown, crewOf, crossOutDue, crossOutTotal,
@@ -151,7 +151,7 @@ function agendaRow(e, i, ctx) {
       ${e.venue ? `<div class="m"><span class="mi">${ic('pin', 's')}${esc(e.venue)}</span></div>` : ''}
       ${c.length ? `<div class="chips">${c.join('')}</div>` : ''}
       ${pendingIn(e, me) ? `<div class="acts"><button class="btn-s fill" data-ans="accepted" data-id="${esc(e.id)}">Qubool</button><button class="btn-s tonal" data-ans="declined" data-id="${esc(e.id)}">Radd</button></div>` : ''}
-      ${ph1 ? `<div class="acts"><a class="btn-s tonal" href="tel:${telNum(ph1)}">${ic('call', 's')}Call</a><a class="btn-s tonal" href="https://wa.me/${intl(ph1)}">${ic('chat', 's')}WhatsApp</a></div>` : ''}
+      ${ph1 ? `<div class="acts"><a class="btn-s tonal" href="tel:${telNum(ph1)}">${ic('call', 's')}Call</a><a class="btn-s tonal" aria-label="WhatsApp" href="https://wa.me/${intl(ph1)}">${waIc('s')}WhatsApp</a></div>` : ''}
     </div>
   </div>`;
 }
@@ -224,10 +224,16 @@ function greetHtml(me) {
     <h1>${tr(k)}<span>${esc(first)}</span></h1></div>`;
 }
 
+function partyOf(e) {
+  if (!e.kind || e.kind === 'personal') return '';
+  return (e.kind === 'given' && !studioOf(e)) ? (e.assigned || '') : (studioOf(e) || '');
+}
+
 function curCard(e, label, nowTxt) {
-  const sub = [e.start ? t12(e.start) : '', e.venue || ''].filter(Boolean).join(' · ');
+  const pt = partyOf(e);
+  const sub = [pt ? titleOf(e) : '', e.start ? t12(e.start) : '', e.venue || ''].filter(Boolean).join(' · ');
   return `<div class="curc" data-open="${esc(e.id)}">
-    <div class="cc-tx"><small>${label}</small><b>${esc(titleOf(e))}</b>${sub ? `<em>${esc(sub)}</em>` : ''}</div>
+    <div class="cc-tx"><small>${label}</small><b>${esc(pt || titleOf(e))}</b>${sub ? `<em>${esc(sub)}</em>` : ''}</div>
     <span class="nowp">${nowTxt}</span><span class="cc-ar">${ic('chev', 's')}</span></div>`;
 }
 
@@ -235,7 +241,7 @@ function hcard(e) {
   const d = e.date ? new Date(e.date + 'T00:00') : null;
   return `<div class="hcard" data-open="${esc(e.id)}">
     <div class="ci-h"><b>${d ? String(d.getDate()).padStart(2, '0') + ' ' + MS[d.getMonth()] : ''}</b><span class="ci-t">${e.start ? t12(e.start) : ''}</span></div>
-    <div class="ibody"><div class="t">${esc(titleOf(e))}</div>${e.venue ? `<div class="m"><span class="mi">${ic('pin', 's')}${esc(e.venue)}</span></div>` : ''}</div></div>`;
+    <div class="ibody"><div class="t">${esc(partyOf(e) || titleOf(e))}</div>${partyOf(e) ? `<div class="m">${esc(titleOf(e))}</div>` : ''}${e.venue ? `<div class="m"><span class="mi">${ic('pin', 's')}${esc(e.venue)}</span></div>` : ''}</div></div>`;
 }
 
 export function rDash(ctx) {
@@ -253,8 +259,7 @@ export function rDash(ctx) {
   const tile = (n, l, icon, k) =>
     `<div class="tile tap" data-stat="${k}"><div class="tl-h">${ic(icon)}<span class="tl-ar">${ic('chev', 's')}</span></div><b data-n="${n}">${n}</b><span>${l}</span></div>`;
 
-  return `${greetHtml(me)}
-    ${me.email === ADMIN_EMAIL && pendingUsers.length ? `<button class="alert upd-ban" data-act="approvals">${ic('users')}<span>${pendingUsers.length} account par aap ki approval / plan ka intezar hai</span>${ic('chev')}</button>` : ''}
+  return `    ${me.email === ADMIN_EMAIL && pendingUsers.length ? `<button class="alert upd-ban" data-act="approvals">${ic('users')}<span>${pendingUsers.length} account par aap ki approval / plan ka intezar hai</span>${ic('chev')}</button>` : ''}
     ${ctx.planBan ? `<button class="alert upd-ban" data-act="buyplan">${ic('rocket')}<span>${ctx.planBan}</span>${ic('chev')}</button>` : ''}
     ${latestUpdate ? `<button class="alert upd-ban" data-act="updshow">${ic('rocket')}<span>Update Build ${latestUpdate.n} tayar hai — Download karein</span>${ic('chev')}</button>` : ''}
     ${past ? `<button class="alert" data-act="pastask">${ic('check')}<span>${past} ${tr('past_ask')}</span>${ic('chev')}</button>` : ''}
@@ -437,19 +442,16 @@ export function rKhata(ctx) {
   }).join('');
 
   return `<div class="ktabs top" id="ktabs">${ktabs}</div>
-    <div class="big kh-hero">
-      <div class="big-top">
-        <small>${tr('kh_hero_lbl')}</small>
-        <button class="big-btn" data-act="summary">${ic('chart', 's')}${tr('kh_summary_btn')}</button>
+    <div class="kh2">
+      <div class="kh2-top"><div><small>${tr('kh_hero_lbl')}</small><b>${rs(totalRecv)}</b></div>
+        <button class="kh2-btn" data-act="summary">${ic('chart', 's')}<span>${tr('kh_summary_btn')}</span></button></div>
+      <div class="kh2-grid">
+        <div><i style="background:var(--warn)"></i><span>${tr('kh_studio_recv')}</span><b>${rs(kb.studioRecv)}</b></div>
+        <div><i style="background:var(--ok)"></i><span>${tr('kh_client_rem')}</span><b>${rs(kb.clientRecv)}</b></div>
+        <div><i style="background:var(--bad)"></i><span>${tr('kh_hire_owe')}</span><b>${rs(kb.hireOwe)}</b></div>
       </div>
-      <b>${rs(totalRecv)}</b>
-      <div class="kh-hero-grid">
-        <div><span>${tr('kh_studio_recv')}</span><b style="color:#fde68a">${rs(kb.studioRecv)}</b></div>
-        <div><span>${tr('kh_client_rem')}</span><b style="color:#a7f3d0">${rs(kb.clientRecv)}</b></div>
-        <div><span>${tr('kh_hire_owe')}</span><b style="color:#fecdd3">${rs(kb.hireOwe)}</b></div>
-      </div>
-      ${kb.studioOwe > 0 ? `<div class="kh-hero-foot">Studios ko Dena Baqi (Maine Di): <b>${rs(kb.studioOwe)}</b></div>` : ''}
-      ${kb.upcomingCount > 0 ? `<div class="kh-hero-foot">${kb.upcomingCount} upcoming event(s) — date guzarne ke baad khate mein debit honge</div>` : ''}
+      ${kb.studioOwe > 0 ? `<div class="kh2-foot">Studios ko Dena Baqi (Maine Di): <b>${rs(kb.studioOwe)}</b></div>` : ''}
+      ${kb.upcomingCount > 0 ? `<div class="kh2-foot">${kb.upcomingCount} upcoming event(s) — date guzarne ke baad khate mein debit honge</div>` : ''}
     </div>
     <div class="kh-toolbar">
       ${searchBar(ctx.qs.khata, 'Studio, hire ya client dhoondein')}

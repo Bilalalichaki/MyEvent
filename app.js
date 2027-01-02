@@ -267,15 +267,31 @@ function applyTheme() {
 if (mq && mq.addEventListener) mq.addEventListener('change', applyTheme);
 
 /* ================= Header & Render ================= */
-let lastSync = 0;
+let lastSync = 0, syncErr = false;
+const WK_UR = ['Itwaar', 'Peer', 'Mangal', 'Budh', 'Jumerat', 'Jumma', 'Hafta'];
+const WK_EN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const MO_S = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function syncLine() {
+  const off = typeof navigator !== 'undefined' && navigator.onLine === false;
+  if (!firebaseConfig) return tr('sync_local');
+  if (off) return tr('sync_off') + (lastSync ? ' · ' + syncWhen() : '');
+  if (syncErr) return tr('sync_err') + (lastSync ? ' · ' + syncWhen() : '');
+  if (!lastSync) return tr('sync_ing');
+  return tr('sync_last') + ' ' + syncWhen();
+}
+function syncWhen() {
+  const d = new Date(lastSync);
+  const tm = t12(String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'));
+  return `${d.getDate()} ${MO_S[d.getMonth()]}, ${tm}`;
+}
 function rotTick() {
   if (!ctx.me || ctx.view !== 'dash') return;
-  const isAdmin = ctx.me.email === ADMIN_EMAIL;
-  const d = lastSync ? new Date(lastSync) : null;
-  const tm = d ? t12(String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0')) : '';
-  const off = typeof navigator !== 'undefined' && navigator.onLine === false;
-  const chip = off ? '<span class="role" style="background:var(--surface2);color:var(--muted)">Offline</span>' : (tm ? `<span class="role">Synced ${tm}</span>` : '');
-  const h = `<span class="rot"><i class="live"></i>${esc(ctx.me.name)}${isAdmin ? ` <span class="role">${tr('admin_badge')}</span>` : ''} ${chip}</span>`;
+  const d = new Date(), en = getLang() === 'en';
+  const role = ctx.me.email === ADMIN_EMAIL ? tr('role_platform') : tr('role_owner');
+  const l1 = `${(en ? WK_EN : WK_UR)[d.getDay()]}, ${d.getDate()} ${MO_S[d.getMonth()]}`;
+  const l2 = `${esc(ctx.me.name || '')} · ${role}`;
+  const st = syncErr ? 'err' : (typeof navigator !== 'undefined' && navigator.onLine === false) ? 'off' : lastSync || !firebaseConfig ? 'ok' : 'ing';
+  const h = `<span class="hd1">${l1} · ${l2}</span><span class="hd2 sy-${st}"><i></i>${esc(syncLine())}</span>`;
   const el = $('#abSub');
   if (el && el.dataset.k !== h) { el.dataset.k = h; el.innerHTML = h; }
 }
@@ -283,7 +299,7 @@ function rotTick() {
 function setBar() {
   if (!ctx.me) return;
   const titles = { dash: null, cross: tr('nav_cross'), mine: tr('nav_events'), cal: tr('nav_cal'), khata: tr('nav_khata'), quote: tr('nav_quote') };
-  $('#abTitle').textContent = ctx.view === 'dash' ? '' : titles[ctx.view];
+  $('#abTitle').textContent = ctx.view === 'dash' ? (ctx.me.studio || ctx.me.name || 'MyEvent') : titles[ctx.view];
   document.body.classList.toggle('on-dash', ctx.view === 'dash');
   if (ctx.view === 'dash') rotTick();
   else {
@@ -1872,7 +1888,19 @@ document.addEventListener('click', async ev => {
   }
   if (d.act === 'profile') return showSettings(ctx);
   if (d.act === 'qset') return showQuoteSettings(ctx, openSheet, closeBtn);
-  if (d.act === 'savestudio') { const n = ($('#sStudio')?.value || '').trim(); if (n.length < 2) return toast('Studio ka naam likhein'); await setStudio(n); return toast('Studio naam save ho gaya'); }
+  if (d.act === 'profedit') { ctx.profEdit = d.f; return showSettings(ctx, 'prof'); }
+  if (d.act === 'profcancel') {
+    const inp = document.querySelector('#sheetBody [data-orig]');
+    if (inp && inp.value !== inp.dataset.orig && !(await ask(tr('pf_discard'), tr('pf_leave'), tr('pf_stay')))) return;
+    ctx.profEdit = ''; return showSettings(ctx, 'prof');
+  }
+  if (d.act === 'savestudio') {
+    const n = ($('#sStudio')?.value || '').trim(); if (n.length < 2) return toast('Studio ka naam likhein');
+    const b = $('#pfSave'); if (b) { b.disabled = true; b.textContent = tr('pf_saving'); }
+    try { await setStudio(n); toast('Studio naam save ho gaya'); ctx.profEdit = ''; showSettings(ctx, 'prof'); }
+    catch { toast('Save nahi hua'); if (b) { b.disabled = false; b.textContent = tr('save'); } }
+    return;
+  }
   if (d.act === 'close') return closeSheet(ctx);
   if (d.act === 'picker') return showPicker(ctx);
   if (d.act === 'save') return saveForm();
@@ -1894,14 +1922,16 @@ document.addEventListener('click', async ev => {
   if (d.act === 'updshow' && latestUpdate) return showUpdate(latestUpdate.cur, latestUpdate.n, latestUpdate.body, latestUpdate.url);
   if (d.act === 'saveuser') {
     const n = cleanUser($('#sUser')?.value); if (!n) return toast('Username 3 se 20 harf: a-z, 0-9, . _');
-    try { await ctx.store.claimUsername(ctx.me.email, n); lsSet('me_username', n); $('#sUser').value = n; toast('Username save: @' + n); }
-    catch (er) { toast((er && er.message) || 'Save nahi hua'); }
+    const b = $('#pfSave'); if (b) { b.disabled = true; b.textContent = tr('pf_saving'); }
+    try { await ctx.store.claimUsername(ctx.me.email, n); lsSet('me_username', n); toast('Username save: @' + n); ctx.profEdit = ''; showSettings(ctx, 'prof'); }
+    catch (er) { toast((er && er.message) || 'Save nahi hua'); if (b) { b.disabled = false; b.textContent = tr('save'); } }
     return;
   }
   if (d.act === 'savephone') {
-    const p = ($('#sPhone')?.value || '').trim(); lsSet('me_phone', p);
-    try { await ctx.store.saveProfile({ email: ctx.me.email, name: ctx.me.name, phone: normPhone(p) }); toast('Number save ho gaya'); }
-    catch { toast('Number save nahi hua'); }
+    const p = ($('#sPhone')?.value || '').trim();
+    const b = $('#pfSave'); if (b) { b.disabled = true; b.textContent = tr('pf_saving'); }
+    try { await ctx.store.saveProfile({ email: ctx.me.email, name: ctx.me.name, phone: normPhone(p) }); lsSet('me_phone', p); toast('Number save ho gaya'); ctx.profEdit = ''; showSettings(ctx, 'prof'); }
+    catch { toast('Number save nahi hua'); if (b) { b.disabled = false; b.textContent = tr('save'); } }
     return;
   }
   if (d.act === 'del') {
@@ -1936,7 +1966,14 @@ document.addEventListener('click', async ev => {
   if (d.act === 'openwa') return openWA('');
   if (d.act === 'buyplan') return openWA(`Assalamualaikum, mujhe MyEvent ka 1 saal ka package lena / renew karna hai. Naam: ${ctx.me.name}, Studio: ${ctx.me.studio || ''}, Email: ${ctx.me.email}.`);
   if (d.act === 'setpage') return showSettings(ctx, d.pg);
-  if (d.act === 'setback') return showSettings(ctx, ctx.setPage === 'prof' ? 'acc' : '');
+  if (d.act === 'setback') {
+    if (ctx.setPage === 'prof' && ctx.profEdit) {
+      const inp = document.querySelector('#sheetBody [data-orig]');
+      if (inp && inp.value !== inp.dataset.orig && !(await ask(tr('pf_discard'), tr('pf_leave'), tr('pf_stay')))) return;
+      ctx.profEdit = ''; return showSettings(ctx, 'prof');
+    }
+    return showSettings(ctx, ctx.setPage === 'prof' ? 'acc' : '');
+  }
   if (d.act === 'exprep') return void (await exportReport());
   if (d.act === 'delacc') {
     if (!await ask('Account hamesha ke liye delete ho jaye ga. Delete se pehle aap ka poora record (events, hisab, khata) PDF mein save hoga. Jari rakhein?', 'Aage Barho', 'Nahi')) return;
@@ -3176,15 +3213,17 @@ function connect(u, { deferEnter = false } = {}) {
   }
 
   const denied = er => {
+    syncErr = true; rotTick();
     rEv();
     if (!live()) return;
     if (er && er.code === 'permission-denied') {
       loadProfile(ctx.me, { deferEnter: waitingRestore }).then(() => { if (ctx.me && !blockedSt(ctx.me.status)) toast('Firestore Rules update karein'); });
     } else toast('Data load nahi hua');
   };
+  lastSync = +lsGet('me_lastsync_' + u.email, '0') || 0; syncErr = false;
   unsubE = ctx.store.onEvents(l => {
     if (!live()) return;
-    lastSync = Date.now(); rotTick(); applyEvents(l, u); rEv();
+    lastSync = Date.now(); syncErr = false; lsSet('me_lastsync_' + u.email, String(lastSync)); rotTick(); applyEvents(l, u); rEv();
   }, denied) || (() => {});
 
   try { ctx.studios = JSON.parse(lsGet('me_st_' + u.email, '[]')) || []; } catch { ctx.studios = []; }
@@ -3414,3 +3453,9 @@ $('#btnGoogle').onclick = async () => {
     });
   }
 })();
+
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (!t || !t.dataset || t.dataset.orig === undefined) return;
+  const b = document.getElementById('pfSave'); if (b) b.disabled = t.value.trim() === t.dataset.orig.trim();
+});
