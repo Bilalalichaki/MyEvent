@@ -1,4 +1,5 @@
 import { NATIVE, Plug, hash, ic, jget, lsGet, lsSet, t12, toast } from './utils.js';
+import { getLang } from './i18n.js';
 import { contactFor } from './msg.js';
 import { attending, live, phaseOf, studioOf, titleOf, isStudioPartner } from './model.js';
 
@@ -592,7 +593,9 @@ export function showUpdate(cur, n, body = '', dlUrl = APK_URL) {
   updShown = true;
   const mb = x => (x / 1048576).toFixed(1);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const items = body.split(/\r?\n/).map(x => x.replace(/^\s*(?:[-*#]|\d+[.)])\s+/, '').trim()).filter(Boolean).slice(0, 8);
+  const parts = String(body).split(/^\s*---+\s*$/m);
+  const pick = (parts.length > 1 ? (getLang() === 'en' ? parts[1] : parts[0]) : body);
+  const items = pick.split(/\r?\n/).map(x => x.replace(/^\s*(?:[-*#]|\d+[.)])\s+/, '').trim()).filter(x => x && !/^(update|billi|myevent)/i.test(x)).slice(0, 10);
   const o = document.createElement('div');
   o.className = 'upd-scrim'; o.id = 'upd';
   o.innerHTML = `<div class="upd pop" role="dialog" aria-live="polite">

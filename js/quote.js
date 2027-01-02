@@ -1,3 +1,4 @@
+import { getLang } from './i18n.js';
 import { assertSafeImage } from './imgsafe.js';
 import { $, ask, esc, fmtDate, ic, jget, lsGet, lsSet, num, rs, today, toast } from './utils.js';
 import { Pdf, prepPdfImage } from './pdf.js';
@@ -485,7 +486,7 @@ export function rQuote(ctx) {
         ${cfg.logo ? `<img class="qt-logo-sm" src="${esc(cfg.logo)}" alt="Logo">` : `<div class="avatar sm">${esc((cfg.studioName || 'S').charAt(0).toUpperCase())}</div>`}
         <div>
           <b>${esc(cfg.studioName || 'Set Studio Branding')}</b>
-          <small>${cfg.templateMode === 'custom' && cfg.templateImg ? 'Custom Picture Active' : `Style: ${cfg.templateTheme.toUpperCase()}`} · Comm: ${cfg.commVal ? (cfg.commType === 'pct' ? cfg.commVal + '%' : rs(cfg.commVal)) : 'None'} · ${cfg.showItemPrices ? 'Item Prices ON' : 'Single Package Price'}</small>
+          <small>${cfg.templateMode === 'custom' && cfg.templateImg ? (getLang() === 'en' ? 'Custom Picture Active' : 'Custom Tasveer Active') : `Style: ${cfg.templateTheme.toUpperCase()}`} · ${getLang() === 'en' ? 'Comm' : 'Commission'}: ${cfg.commVal ? (cfg.commType === 'pct' ? cfg.commVal + '%' : rs(cfg.commVal)) : (getLang() === 'en' ? 'None' : 'Nahi')} · ${cfg.showItemPrices ? 'Item Prices ON' : (getLang() === 'en' ? 'Single Package Price' : 'Ek Package Price')}</small>
         </div>
       </div>
       <button class="btn-s tonal" data-qact="settings">Configure</button>

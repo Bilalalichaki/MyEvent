@@ -283,7 +283,8 @@ function rotTick() {
 function setBar() {
   if (!ctx.me) return;
   const titles = { dash: null, cross: tr('nav_cross'), mine: tr('nav_events'), cal: tr('nav_cal'), khata: tr('nav_khata'), quote: tr('nav_quote') };
-  $('#abTitle').textContent = ctx.view === 'dash' ? (ctx.me.studio || ctx.me.name || 'MyEvent') : titles[ctx.view];
+  $('#abTitle').textContent = ctx.view === 'dash' ? '' : titles[ctx.view];
+  document.body.classList.toggle('on-dash', ctx.view === 'dash');
   if (ctx.view === 'dash') rotTick();
   else {
     const el = $('#abSub'); el.dataset.k = '';
@@ -302,7 +303,7 @@ function updateBell() {
 
 function countUp() {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  document.querySelectorAll('.stat b[data-n]').forEach(el => {
+  document.querySelectorAll('.tile b[data-n], .stat b[data-n]').forEach(el => {
     const to = +el.dataset.n || 0; if (!to) return;
     const t0 = performance.now();
     const f = t => {

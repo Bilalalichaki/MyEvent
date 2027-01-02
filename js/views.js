@@ -1,5 +1,5 @@
 import { MONTHS, MS, esc, fmtDate, fmtStamp, ic, mapUrl, rs, shortDate, t12, telNum, intl, today, weekRange, ymd } from './utils.js';
-import { ADMIN_EMAIL, tr } from './i18n.js';
+import { ADMIN_EMAIL, getLang, tr } from './i18n.js';
 import {
   VERB, attending, canPhase, countdown, crewOf, crossOutDue, crossOutTotal,
   hay, hireDue, hiresOf, incomeDue, incomeGot, incomeTotal, isIn, isMine, isOut, isPaid,
@@ -26,10 +26,9 @@ export function evItem(e, i = 0, acts = false, past = false, ctx = {}) {
   const { me, team = [] } = ctx;
   const d = e.date ? new Date(e.date + 'T00:00') : null;
   const ph = phaseOf(e), off = !live(e), st = e.status;
-  const lead = d ? `<b>${d.getDate()}</b><small>${MS[d.getMonth()]}</small>` : ic('cal');
   const incoming = me && e.inviteeEmail === me.email && !isMine(e, me);
   const meta = [];
-  if (e.start) meta.push(`<span class="mi">${ic('clock', 's')}${t12(e.start)}${e.end ? ' – ' + t12(e.end) : ''}</span>`);
+  const when = e.start ? `${t12(e.start)}${e.end ? ' – ' + t12(e.end) : ''}` : '';
   if (e.venue) meta.push(`<span class="mi">${ic('pin', 's')}${esc(e.venue)}</span>`);
 
   const chips = [];
@@ -99,7 +98,7 @@ export function evItem(e, i = 0, acts = false, past = false, ctx = {}) {
   const showStuTop = !!studioOf(e) && (e.kind === 'received' || e.kind === 'given');
   const autoT = showStuTop && String(e.title || '').trim() === studioOf(e) + ' ki crossing';
   return `<div class="item k-${esc(e.kind)}${past || off ? ' past' : ''}${ph === 'hold' ? ' hold' : ''}" style="--i:${Math.min(i, 8)}" data-open="${esc(e.id)}">
-    <div class="leadw"><div class="lead">${lead}</div>${hired ? '<span class="hbadge">HIRED</span>' : ''}</div>
+    <div class="ci-h"><b>${d ? String(d.getDate()).padStart(2, '0') + ' ' + MS[d.getMonth()] : ic('cal')}</b>${hired ? '<span class="hbadge">HIRED</span>' : ''}<span class="ci-t">${when}</span></div>
     <div class="ibody">
       ${showStuTop ? studioTag(e, me) : ''}
       ${(crew.length && !incoming) ? `<div class="t">${esc(crew.join(', '))}</div>${autoT ? '' : `<div class="t2">${ic('camera', 's')}${esc(titleOf(e))}</div>`}` : (autoT && showStuTop ? '' : `<div class="t">${esc(titleOf(e))}</div>`)}
@@ -108,7 +107,6 @@ export function evItem(e, i = 0, acts = false, past = false, ctx = {}) {
       ${keep.length ? `<div class="chips">${keep.join('')}</div>` : ''}
       ${btn.length ? `<div class="acts">${btn.join('')}</div>` : ''}
     </div>
-    <span class="chev">${ic('chev')}</span>
   </div>`;
 }
 
@@ -144,7 +142,7 @@ function agendaRow(e, i, ctx) {
   }
   const showStuTop = !!studioOf(e) && (e.kind === 'received' || e.kind === 'given');
   return `<div class="item k-${esc(e.kind)}${ph === 'hold' ? ' hold' : ''}" style="--i:${Math.min(i, 8)}" data-open="${esc(e.id)}">
-    <div class="lead">${e.start ? hhmm(e.start) : ic('cal')}</div>
+    <div class="ci-h"><b>${e.start ? t12(e.start) : ic('cal')}</b><span class="ci-t">${e.end ? t12(e.end) : ''}</span></div>
     <div class="ibody">
       ${showStuTop ? studioTag(e, me) : ''}
       <div class="t">${esc(titleOf(e))}</div>
@@ -155,7 +153,6 @@ function agendaRow(e, i, ctx) {
       ${pendingIn(e, me) ? `<div class="acts"><button class="btn-s fill" data-ans="accepted" data-id="${esc(e.id)}">Qubool</button><button class="btn-s tonal" data-ans="declined" data-id="${esc(e.id)}">Radd</button></div>` : ''}
       ${ph1 ? `<div class="acts"><a class="btn-s tonal" href="tel:${telNum(ph1)}">${ic('call', 's')}Call</a><a class="btn-s tonal" href="https://wa.me/${intl(ph1)}">${ic('chat', 's')}WhatsApp</a></div>` : ''}
     </div>
-    <span class="chev">${ic('chev')}</span>
   </div>`;
 }
 
@@ -190,41 +187,6 @@ export function statItems(k, events, me, team) {
   return [tr('hold_dates'), sortUp(events.filter(e => live(e) && phaseOf(e) === 'hold' && isUp(e)))];
 }
 
-function payDueHtml(events, me, team) {
-  const base = events.filter(e => isStudioPartner(e, me, team) && live(e) && phaseOf(e) !== 'hold' && payOK(e) && (e.kind === 'received' || e.kind === 'personal'));
-  const L = base.filter(e => incomeDue(e, me, team) > 0).sort((a, b) => (a.date < b.date ? -1 : 1));
-  const R = base.filter(e => !incomeTotal(e) && !e.paid && !incomeGot(e, me, team)).sort((a, b) => (a.date < b.date ? -1 : 1));
-  if (!L.length && !R.length) return '';
-  const tgt = e => e.kind === 'received' ? 'studio_in' : 'client';
-  const rowLabels = e => {
-    const party = studioOf(e) || e.assigned || e.client || '';
-    const t = titleOf(e);
-    if (!party) return { top: t, sub: '' };
-    const cleanSub = (e.type && t.toLowerCase().startsWith(party.toLowerCase())) ? e.type : (t.toLowerCase() === party.toLowerCase() ? (e.type || 'Event') : t);
-    return { top: party, sub: cleanSub };
-  };
-  return `<div class="payd">
-    <div class="pdh">${ic('money', 's')}<b>Baqi Payment (Due)</b><span>${rs(L.reduce((x, e) => x + incomeDue(e, me, team), 0))}</span></div>
-    ${L.slice(0, 4).map(e => {
-      const { top, sub } = rowLabels(e);
-      return `<div class="pdr" data-open="${esc(e.id)}">
-      <div><b>${esc(top)}</b><small>${sub ? esc(sub) + ' · ' : ''}${shortDate(e.date)}</small></div>
-      <span class="pa">${rs(incomeDue(e, me, team))}</span>
-      <button class="btn-s fill" data-payadd="${esc(e.id)}|${tgt(e)}|0">Payment Mili</button>
-    </div>`;
-    }).join('')}
-    ${L.length > 4 ? `<div class="pdm" data-v="khata">+${L.length - 4} aur · Khata mein dekhein</div>` : ''}
-    ${R.slice(0, 3).map(e => {
-      const { top, sub } = rowLabels(e);
-      return `<div class="pdr" data-open="${esc(e.id)}">
-      <div><b>${esc(top)}</b><small>${sub ? esc(sub) + ' · ' : ''}${shortDate(e.date)} · Rate likha nahi</small></div>
-      <span class="pa" style="color:var(--warn,#b45309)">Rate?</span>
-      <button class="btn-s tonal" data-open="${esc(e.id)}">Rate likhein</button>
-    </div>`;
-    }).join('')}
-  </div>`;
-}
-
 function hisabHtml(ctx) {
   const { events, studios, me, team } = ctx;
   const T = [['all', 'Sab'], ['client', 'Client'], ['studio', 'Studio'], ['hire', 'Hire']];
@@ -236,9 +198,9 @@ function hisabHtml(ctx) {
   const monEvs = events.filter(e => live(e) && phaseOf(e) !== 'hold' && e.date && e.date.slice(0, 7) === curYm && isStudioPartner(e, me, team) && (e.kind === 'personal' || e.kind === 'received'));
   const monBooked = monEvs.reduce((s, e) => s + incomeTotal(e), 0);
   const monGot = monEvs.reduce((s, e) => s + incomeGot(e, me, team), 0);
-  const top = L.filter(o => o.st.recv > 0 || o.st.owe > 0).slice(0, 4);
+  const top = L.filter(o => o.st.recv > 0 || o.st.owe > 0).slice(0, 6);
   return `<div class="money hisab">
-    <div class="mh">${ic('wallet', 's')}<span>Hisab &amp; Monthly Snapshot</span><button class="link" data-v="khata">${tr('nav_khata')} &rarr;</button></div>
+    <div class="mh">${ic('wallet', 's')}<span>Party-wise Khata</span><button class="link" data-v="khata">${tr('nav_khata')} &rarr;</button></div>
     <div class="seg dkt">${T.map(([x, l]) => `<button type="button" data-dkt="${x}" class="${k === x ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="mg two">
       <div><b style="color:var(--warn)">${rs(recv)}</b><span>Milna baqi</span></div>
@@ -246,43 +208,67 @@ function hisabHtml(ctx) {
     </div>
     ${monEvs.length ? `<div class="mrev"><span>Is Mahine (${monEvs.length} events)</span><b>Booked ${rs(monBooked)} · Collected ${rs(monGot)}</b></div>` : ''}
     ${(upR || upO) ? `<div class="hint" style="margin:6px 2px 0">Aane wale events ke baad: ${upR ? 'Milna ' + rs(upR) : ''}${upR && upO ? ' · ' : ''}${upO ? 'Dena ' + rs(upO) : ''}</div>` : ''}
-    ${top.length ? `<div class="hsl">${top.map(o => `<button type="button" class="hsr" data-kh="${esc(o.key)}"><span class="hsn">${esc(o.name)}</span><span class="hsa ${o.st.owe > 0 && !o.st.recv ? 'bad' : ''}">${o.st.recv > 0 ? 'Milna ' + rs(o.st.recv) : ''}${o.st.recv > 0 && o.st.owe > 0 ? ' · ' : ''}${o.st.owe > 0 ? 'Dena ' + rs(o.st.owe) : ''}</span></button>`).join('')}</div>` : '<div class="hint" style="margin:8px 2px 0">Koi baqi hisab nahi</div>'}
+    ${top.length ? `<div class="hsl">${top.map(o => `<button type="button" class="hsr" data-kh="${esc(o.key)}"><span class="hsn">${esc(o.name)}</span><span class="hsa ${o.st.owe > 0 && !o.st.recv ? 'bad' : ''}">${o.st.recv > 0 ? 'Lene hain ' + rs(o.st.recv) : ''}${o.st.recv > 0 && o.st.owe > 0 ? ' · ' : ''}${o.st.owe > 0 ? 'Dene hain ' + rs(o.st.owe) : ''}</span></button>`).join('')}</div>` : '<div class="hint" style="margin:8px 2px 0">Koi baqi hisab nahi</div>'}
   </div>`;
 }
 
+const DAYS_UR = ['Itwaar', 'Peer', 'Mangal', 'Budh', 'Jumerat', 'Jumma', 'Hafta'];
+const DAYS_EN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+function greetHtml(me) {
+  const h = new Date().getHours(), d = new Date();
+  const k = h < 12 ? 'g_m' : h < 17 ? 'g_a' : h < 21 ? 'g_e' : 'g_n';
+  const days = getLang() === 'en' ? DAYS_EN : DAYS_UR;
+  const first = String(me.name || '').trim().split(/\s+/)[0] || '';
+  return `<div class="greet"><div class="gdate">${days[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()]}</div>
+    <h1>${tr(k)}<span>${esc(first)}</span></h1></div>`;
+}
+
+function curCard(e, label, nowTxt) {
+  const sub = [e.start ? t12(e.start) : '', e.venue || ''].filter(Boolean).join(' · ');
+  return `<div class="curc" data-open="${esc(e.id)}">
+    <div class="cc-tx"><small>${label}</small><b>${esc(titleOf(e))}</b>${sub ? `<em>${esc(sub)}</em>` : ''}</div>
+    <span class="nowp">${nowTxt}</span><span class="cc-ar">${ic('chev', 's')}</span></div>`;
+}
+
+function hcard(e) {
+  const d = e.date ? new Date(e.date + 'T00:00') : null;
+  return `<div class="hcard" data-open="${esc(e.id)}">
+    <div class="ci-h"><b>${d ? String(d.getDate()).padStart(2, '0') + ' ' + MS[d.getMonth()] : ''}</b><span class="ci-t">${e.start ? t12(e.start) : ''}</span></div>
+    <div class="ibody"><div class="t">${esc(titleOf(e))}</div>${e.venue ? `<div class="m"><span class="mi">${ic('pin', 's')}${esc(e.venue)}</span></div>` : ''}</div></div>`;
+}
+
 export function rDash(ctx) {
-  const { events, studios, me, team, pastQ, latestUpdate, pendingUsers = [] } = ctx;
+  const { events, me, team, pastQ, latestUpdate, pendingUsers = [] } = ctx;
   const t = today(), agenda = agendaSet(events, me, team);
   const [wm, wk] = weekRange();
   const inc = sortUp(events.filter(e => isIn(e, me) && live(e) && phaseOf(e) !== 'hold' && isUp(e)));
   const holds = sortUp(events.filter(e => live(e) && phaseOf(e) === 'hold' && isUp(e)));
   const pend = events.filter(e => pendingIn(e, me));
-  const nx = sortUp(agenda.filter(e => isUp(e) && e.date > t && phaseOf(e) !== 'hold')).find(e => e.date);
+  const upAll = sortUp(agenda.filter(e => isUp(e) && phaseOf(e) !== 'hold' && e.date));
+  const todayEv = byTime(agenda.filter(e => e.date === t && phaseOf(e) !== 'hold'))[0];
+  const nx = upAll.find(e => e.date > t);
   const past = pastQ().length;
 
-  const stat = (n, l, c, i, k) =>
-    `<div class="stat tap s${i}" data-stat="${k}" style="--i:${i}"><b style="color:${c}" data-n="${n}">${n}</b><span>${l}</span></div>`;
+  const tile = (n, l, icon, k) =>
+    `<div class="tile tap" data-stat="${k}"><div class="tl-h">${ic(icon)}<span class="tl-ar">${ic('chev', 's')}</span></div><b data-n="${n}">${n}</b><span>${l}</span></div>`;
 
-  return `${me.email === ADMIN_EMAIL && pendingUsers.length ? `<button class="alert upd-ban" data-act="approvals">${ic('users')}<span>${pendingUsers.length} account par aap ki approval / plan ka intezar hai</span>${ic('chev')}</button>` : ''}
+  return `${greetHtml(me)}
+    ${me.email === ADMIN_EMAIL && pendingUsers.length ? `<button class="alert upd-ban" data-act="approvals">${ic('users')}<span>${pendingUsers.length} account par aap ki approval / plan ka intezar hai</span>${ic('chev')}</button>` : ''}
     ${ctx.planBan ? `<button class="alert upd-ban" data-act="buyplan">${ic('rocket')}<span>${ctx.planBan}</span>${ic('chev')}</button>` : ''}
     ${latestUpdate ? `<button class="alert upd-ban" data-act="updshow">${ic('rocket')}<span>Update Build ${latestUpdate.n} tayar hai — Download karein</span>${ic('chev')}</button>` : ''}
     ${past ? `<button class="alert" data-act="pastask">${ic('check')}<span>${past} ${tr('past_ask')}</span>${ic('chev')}</button>` : ''}
     ${pend.length ? `<button class="alert" data-v="cross">${ic('bell')}<span>${pend.length} crossing invite ka jawab baqi hai</span>${ic('chev')}</button>` : ''}
-    ${todayHtml(ctx)}
-    <div class="stats" style="margin-top:10px">
-      ${stat(agenda.filter(e => e.date === t && phaseOf(e) !== 'hold').length, tr('today_events'), 'var(--primary)', 0, 'today')}
-      ${stat(agenda.filter(e => e.date && e.date >= wm && e.date <= wk && phaseOf(e) !== 'hold').length, tr('this_week'), 'var(--ink)', 1, 'week')}
-      ${stat(inc.length, tr('cross_in'), 'var(--out)', 2, 'cross')}
-      ${stat(holds.length, tr('hold_dates'), 'var(--warn)', 3, 'hold')}
+    ${todayEv ? curCard(todayEv, tr('cur_event'), tr('now_w')) : nx ? curCard(nx, tr('next_event_s'), countdown(nx)) : ''}
+    <div class="tiles">
+      ${tile(agenda.filter(e => e.date === t && phaseOf(e) !== 'hold').length, tr('today_events'), 'cal', 'today')}
+      ${tile(agenda.filter(e => e.date && e.date >= wm && e.date <= wk && phaseOf(e) !== 'hold').length, tr('this_week'), 'calm', 'week')}
+      ${tile(inc.length, tr('cross_in'), 'inn', 'cross')}
+      ${tile(holds.length, tr('hold_dates'), 'hold', 'hold')}
     </div>
-    ${payDueHtml(events, me, team)}
-    ${nx ? `<div class="hero" data-open="${esc(nx.id)}">
-      <div class="hero-top"><small>${tr('next_event')}</small><span class="h-c">${ic('clock', 's')}${countdown(nx)}</span></div>
-      ${studioOf(nx) && (nx.kind === 'received' || nx.kind === 'given') ? `<div class="hero-stu">${esc(studioOf(nx))}</div>` : ''}
-      <div class="hero-row"><div class="h-t">${esc(titleOf(nx))}</div><span class="hero-arr">${ic('chev', 's')}</span></div>
-      <div class="h-m">${fmtDate(nx.date)}${nx.start ? ' · ' + t12(nx.start) : ''}${nx.venue ? ' · ' + esc(nx.venue) : ''}</div>
-      ${heroQuick(nx)}
-    </div>` : ''}
+    ${upAll.length ? `<div class="sec bigh"><span>${tr('upcoming_h')}</span><button class="link" data-v="mine">${ic('chev', 's')}</button></div>
+      <div class="hscroll">${upAll.slice(0, 10).map(hcard).join('')}</div>` : ''}
+    ${todayEv ? todayHtml(ctx) : ''}
     ${upcoming7Html(ctx)}
     ${hisabHtml(ctx)}
     ${holds.length ? sec('Hold par Dates (Partners Alert)', holds.length > 3 ? '<button class="link" data-v="cross" data-cf="hold">Sab dekho</button>' : '') + list(holds.slice(0, 3), true, ctx) : ''}
